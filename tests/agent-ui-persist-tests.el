@@ -33,7 +33,7 @@ window shown, saves at once; what it makes, killed after."
                ((symbol-function 'agent-shell-cwd) (lambda () default-directory))
                ((symbol-function 'agent-shell-session-id)
                 (lambda (&key shell-buffer) (cdr (assq shell-buffer agent-ui-test-aups-ids)))))
-       (unwind-protect (let ((name (agent-ui--session-name session))) (ignore name) ,@body)
+       (unwind-protect (let ((name (agent-ui-session-name session))) (ignore name) ,@body)
          (dolist (b (buffer-list))
            (unless (memq b before) (kill-buffer b)))
          (kill-buffer session)))))

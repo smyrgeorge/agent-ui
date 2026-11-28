@@ -331,6 +331,16 @@ See `agent-ui-dashboard-name-function'."
   "\"NAME (PROJECT)\", PROJECT ROOT's folder (no session's: tied to none)."
   (format "%s (%s)" name (file-name-nondirectory (directory-file-name root))))
 
+(defun agent-ui-dashboard-of (canvas)
+  "The project dashboard open in CANVAS: (:name NAME :file FILE :root ROOT).
+NAME is its name, FILE its file, ROOT its project's root.  Nil if CANVAS
+isn't a live dashboard's canvas."
+  (when-let* (((buffer-live-p canvas))
+              (dashboard (buffer-local-value 'agent-ui-dashboards--state canvas)))
+    (list :name (agent-ui-dashboards--name dashboard)
+          :file (agent-ui-dashboards--file dashboard)
+          :root (agent-ui-dashboards--root dashboard))))
+
 ;; ====== PICKING ONE ======
 ;; `agent-ui-open-dashboard''s list: a row each, in columns lined up, fitted
 ;; to the minibuffer's width: its icon, its name, its title (what it shows,

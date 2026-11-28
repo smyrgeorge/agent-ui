@@ -223,6 +223,12 @@ selected; opened again: the same; closed, opened again anew (doom-3q5.2)."
                 (should (equal (agent-ui-dashboards--name agent-ui-dashboards--state) "service"))
                 (should (equal (agent-ui-dashboards--root agent-ui-dashboards--state) root)))
               (should (equal (buffer-local-value 'agent-ui--order canvas) '("service")))
+              ;; What it is, asked of its canvas.
+              (should (equal (agent-ui-dashboard-of canvas)
+                             (list :name "service"
+                                   :file (expand-file-name "service.el" (expand-file-name agent-ui-dashboard-directory root))
+                                   :root root)))
+              (should-not (agent-ui-dashboard-of (get-buffer-create "*scratch*")))
               (should (equal (plist-get (agent-ui-get "ci" :canvas canvas) :columns) '("Run" "Status")))
               ;; Open already: its pane, the same canvas.
               (select-window (split-window))

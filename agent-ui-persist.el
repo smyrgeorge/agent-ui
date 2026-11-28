@@ -301,7 +301,7 @@ again, their sources not started.  Returns how many; nil if none was."
 If kept and empty: how many of its components; nil if not."
   (when-let* ((file (agent-ui-persist-file session part))
               ((file-readable-p file))
-              (name (agent-ui-sub-canvas (agent-ui--session-name session) part))
+              (name (agent-ui-sub-canvas (agent-ui-session-name session) part))
               ((not (agent-ui-components :canvas name))))
     (let* ((saved (agent-ui-persist--read-saved file))
            (components (cdr saved))

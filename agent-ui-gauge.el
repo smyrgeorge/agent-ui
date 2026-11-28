@@ -190,7 +190,7 @@ It is of the half circle at CX, CY, radius R, at fraction F."
          (zones (agent-ui-gauge--zones props))
          (face (agent-ui-gauge--face zones value))
          (bg (agent-ui-background))
-         (font (agent-ui--svg-font))
+         (font (agent-ui-svg-font))
          (svg (svg-create w h)))
     (if (< r (* 2 cw))
         (agent-ui-gauge--text props ctx)

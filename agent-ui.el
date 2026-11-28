@@ -120,7 +120,7 @@
 (declare-function map-nested-elt "map" (map keys &optional default))
 (declare-function agent-shell-cwd "agent-shell-project")
 ;; Its parts'.
-(declare-function agent-ui--session-name "agent-ui-agent" (buffer))
+(declare-function agent-ui-session-name "agent-ui-agent" (buffer))
 (declare-function agent-ui--type-files "agent-ui-core" (directory))
 (declare-function agent-ui--require "agent-ui-core" (feature))
 (declare-function agent-ui-load-kept "agent-ui-staging" ())
@@ -159,7 +159,7 @@ its buffer."
     (args . ("--batch" "-Q" "-l" ,(expand-file-name "agent-ui-mcp.el" agent-ui--directory)
              "-f" "agent-ui-mcp-main"))
     (env . (((name . "AGENT_UI_SESSION")
-             (value . ,(lambda () (agent-ui--session-name (current-buffer)))))
+             (value . ,(lambda () (agent-ui-session-name (current-buffer)))))
             ((name . "AGENT_UI_DIR")
              (value . ,(lambda () (if (fboundp 'agent-shell-cwd)
                                       (agent-shell-cwd)

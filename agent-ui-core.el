@@ -1330,7 +1330,7 @@ timelines, gauges, chips, panels' rows, snapshots, Mermaid diagrams): 400
 regular, 600 SemiBold.  Bold text stays bold."
   :type 'integer :group 'agent-ui)
 
-(defun agent-ui--svg-font ()
+(defun agent-ui-svg-font ()
   "The default face's family, for SVG text."
   (let ((family (face-attribute 'default :family nil t)))
     (if (and (stringp family) (not (member family '("default" "unspecified")))) family "monospace")))
@@ -1501,7 +1501,7 @@ the GUI (CTX), a rounded tag over it."
                        :fill (if filled color (agent-ui-blend bg color 0.14))
                        :stroke color :stroke-width 1)
         (svg-text svg inner :x (/ w 2.0) :y (* 0.72 lh) :text-anchor "middle"
-                  :font-size (round (* 0.7 lh)) :font-family (agent-ui--svg-font)
+                  :font-size (round (* 0.7 lh)) :font-family (agent-ui-svg-font)
                   :font-weight agent-ui-svg-font-weight :fill (if filled bg color))
         (propertize text 'display (agent-ui-svg-image svg))))))
 

@@ -26,7 +26,7 @@
        (cl-letf (((symbol-function 'agent-ui--sessions) (lambda () sessions))
                  ((symbol-function 'message) #'ignore))
          (switch-to-buffer session)
-         (let ((name (agent-ui--session-name session)))
+         (let ((name (agent-ui-session-name session)))
            (unwind-protect (progn ,@body)
              (dolist (canvas (agent-ui-canvases)) (kill-buffer canvas))
              (when (buffer-live-p session)

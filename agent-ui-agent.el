@@ -42,6 +42,7 @@
 
 (require 'cl-lib)
 (require 'subr-x)
+(require 'text-property-search)
 (require 'agent-ui-core)
 (require 'agent-ui-canvas)
 (require 'agent-ui-request)
@@ -68,7 +69,7 @@ session's canvas.")
 
 ;; ====== THE SESSION'S ENVIRONMENT ======
 
-(defun agent-ui--session-name (buffer)
+(defun agent-ui-session-name (buffer)
   "BUFFER's session name (`agent-ui-session'): given once, its name then.
 Its own: a name another live session has (its buffer renamed since, or
 restarted: its client made before its buffer was renamed back) gets the
@@ -96,7 +97,7 @@ environment when it has a context buffer (the session's)."
   (let ((buffer (plist-get args :context-buffer)))
     (if (buffer-live-p buffer)
         (plist-put (copy-sequence args) :environment-variables
-                   (cons (concat "AGENT_UI_SESSION=" (agent-ui--session-name buffer))
+                   (cons (concat "AGENT_UI_SESSION=" (agent-ui-session-name buffer))
                          (plist-get args :environment-variables)))
       args)))
 
@@ -152,7 +153,7 @@ SESSION, else the default.  Made when a component is first shown in it
 \(`agent-ui--link-session' then ties it to its session)."
   (let ((buffer (agent-ui--session-buffer session cwd)))
     (if buffer
-        (agent-ui--session-name buffer)
+        (agent-ui-session-name buffer)
       (agent-ui-request-canvas session cwd))))
 
 
@@ -224,6 +225,60 @@ A session's canvas, or one of its other canvases (SESSION / NAME)."
   (and (buffer-live-p canvas)
        (buffer-local-boundp 'agent-ui--session-buffer canvas)
        (buffer-local-value 'agent-ui--session-buffer canvas)))
+
+(defun agent-ui-canvas-name (canvas)
+  "CANVAS's name, or nil if it isn't a canvas.
+Its session's (\"ada\"), or SESSION / PART for another of its session's
+\(\"ada / tests\")."
+  (and (buffer-live-p canvas)
+       (buffer-local-boundp 'agent-ui--canvas-name canvas)
+       (buffer-local-value 'agent-ui--canvas-name canvas)))
+
+(defun agent-ui-canvas-part (canvas)
+  "CANVAS's name within its session.
+\"tests\" for one of its other canvases; nil for the session's canvas
+\(or not a session's)."
+  (and (buffer-live-p canvas)
+       (buffer-local-boundp 'agent-ui--canvas-part canvas)
+       (buffer-local-value 'agent-ui--canvas-part canvas)))
+
+;; ====== ITS PERMISSIONS ======
+;; agent-shell draws a permission request as a row of buttons in its session
+;; (Allow, Always allow, Reject...): read and pressed here, for a package
+;; answering it elsewhere (a pane of its own, a key).
+
+(defun agent-ui-permission-buttons (buffer)
+  "The permission buttons waiting in agent-shell's session BUFFER.
+Its latest row: ((LABEL POSITION . ACTION)...), ACTION its own command,
+run with point at POSITION."
+  (with-current-buffer buffer
+    (save-excursion
+      (goto-char (point-max))
+      (when-let* ((last (text-property-search-backward 'button 'permission t)))
+        (let ((start (save-excursion (goto-char (prop-match-beginning last)) (line-beginning-position)))
+              (end (save-excursion (goto-char (prop-match-beginning last)) (line-end-position)))
+              buttons match)
+          (goto-char start)
+          (while (and (setq match (text-property-search-forward 'button 'permission t))
+                      (< (prop-match-beginning match) end))
+            (let* ((from (prop-match-beginning match))
+                   (label (string-trim (buffer-substring-no-properties from (prop-match-end match))
+                                       "[[ ]+" "[] ]+"))
+                   (map (get-text-property from 'keymap))
+                   (action (and (keymapp map) (lookup-key map (kbd "RET")))))
+              (when (functionp action)
+                (push (cons label (cons from action)) buttons))))
+          (nreverse buttons))))))
+
+(defun agent-ui-press-permission (buffer label)
+  "Press the permission button LABEL waiting in agent-shell's session BUFFER.
+As RET on it does.  nil if there's none of that label."
+  (when-let* ((button (assoc label (agent-ui-permission-buttons buffer))))
+    (with-current-buffer buffer
+      (save-excursion
+        (goto-char (cadr button))
+        (funcall-interactively (cddr button))))
+    t))
 
 (defun agent-ui--key-hosts (canvas key)
   "Return the canvas hosted by the section of key KEY in CANVAS.
@@ -515,7 +570,7 @@ ID)...): said then, not again.")
 (defvar-local agent-ui--question-turn nil
   "In a session: its last turn's end, (EVENT . QUESTIONS-SAID).")
 
-(defun agent-ui--waiting (session &optional except)
+(defun agent-ui-waiting (session &optional except)
   "Return SESSION's questions waiting on its canvases.
 
 SESSION's questions waiting on its canvases (a panel's children too; in
@@ -541,7 +596,7 @@ a section hosting its canvas too), but EXCEPT's (a canvas being killed):
 shows it (agent-ui-pane.el: in its session's pane, the session shown
 first, its Agent UI even if hidden).")
 
-(defun agent-ui--show-question (canvas id &optional select)
+(defun agent-ui-show-question (canvas id &optional select)
   "Show CANVAS's pane at its question ID.
 
 CANVAS's pane shown (SELECT: selected), the cursor on question ID (a
@@ -603,7 +658,7 @@ for everyone looking at EVENT (its notification too)."
   (with-current-buffer session
     (if (and agent-ui--question-turn (eq (car agent-ui--question-turn) event))
         (cdr agent-ui--question-turn)
-      (let* ((waiting (agent-ui--waiting session))
+      (let* ((waiting (agent-ui-waiting session))
              (new (cl-remove-if (lambda (q) (member q agent-ui--question-said)) waiting)))
         (setq agent-ui--question-said waiting
               agent-ui--question-turn (cons event new))
@@ -616,12 +671,12 @@ SESSION's questions waiting looked at again (but EXCEPT's, a canvas being
 killed): its mode line's mark set or cleared; at its turn's end (EVENT), the
 first new one shown and said."
   (when (buffer-live-p session)
-    (let ((waiting (agent-ui--waiting session except)))
+    (let ((waiting (agent-ui-waiting session except)))
       (with-current-buffer session
         (setq agent-ui--question-waiting (and waiting t))
         (force-mode-line-update))
       (when-let* ((new (and event (car (agent-ui-questions-new session event)))))
-        (agent-ui--show-question (car new) (cdr new))
+        (agent-ui-show-question (car new) (cdr new))
         (run-hook-with-args 'agent-ui-question-waiting-functions session (car new) (cdr new))))))
 
 (defun agent-ui--watch-questions-h ()
@@ -723,7 +778,7 @@ the canvas's keys)."
       ;; As `agent-ui-goto-question' would: a command going there (a pane shown with none
       ;; running stays behind the one on the screen, tiling's fullscreen).
       (let ((this-command 'agent-ui-goto-question))
-        (agent-ui--show-question canvas id t))))))
+        (agent-ui-show-question canvas id t))))))
 
 (defun agent-ui--focus-question-h (id component)
   "Focus question ID, just shown as COMPONENT.
@@ -821,10 +876,10 @@ session's; else any session's): its pane selected, the cursor on it."
   (let ((found (cl-loop for session in (cond ((derived-mode-p 'agent-shell-mode) (list (current-buffer)))
                                              (agent-ui--session-buffer (list agent-ui--session-buffer))
                                              (t (agent-ui--sessions)))
-                        thereis (car (agent-ui--waiting session)))))
+                        thereis (car (agent-ui-waiting session)))))
     (unless found
       (user-error "No question waits"))
-    (agent-ui--show-question (car found) (cdr found) t)))
+    (agent-ui-show-question (car found) (cdr found) t)))
 
 
 (provide 'agent-ui-agent)

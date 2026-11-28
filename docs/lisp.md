@@ -84,6 +84,12 @@ button is hovered, as `RET: HELP`. A section hosting a session's canvas still an
 | `(agent-ui-key-section KEY)`, `(agent-ui-key-id KEY)` | The section (nil: the canvas's own) and the id of the component an answer's KEY names. |
 | `(agent-ui-canvas-asks-p CANVAS)` | Whether a question waits in CANVAS, in one of its sections too. |
 | `(agent-ui-canvas-session CANVAS)` | The session buffer whose canvas CANVAS is, or nil. |
+| `(agent-ui-canvas-name CANVAS)`, `(agent-ui-canvas-part CANVAS)` | Its name (`ada`, `ada / tests`), and its name within its session (`tests`; nil for the session's canvas). |
+| `(agent-ui-dashboard-of CANVAS)` | The project dashboard open in CANVAS, `(:name NAME :file FILE :root ROOT)`, or nil. |
+| `(agent-ui-session-name BUFFER)` | The name of session BUFFER's canvas: its buffer's, given once (`ada`, `ada<2>` beside another `ada`). |
+| `(agent-ui-waiting SESSION &optional EXCEPT)` | SESSION's questions waiting on its canvases, `((CANVAS . KEY)...)`, but EXCEPT's. |
+| `(agent-ui-show-question CANVAS ID &optional SELECT)` | CANVAS's pane shown (SELECT: selected), the cursor on question ID. |
+| `(agent-ui-permission-buttons BUFFER)`, `(agent-ui-press-permission BUFFER LABEL)` | The permission buttons waiting in agent-shell's session BUFFER, `((LABEL POSITION . ACTION)...)`; one pressed by its label, as `RET` on it does. |
 
 `agent-ui-closes-with`, set (buffer-local) to the key of one of the canvas's components, closes the whole canvas,
 sections too, when that component's countdown ends ([Finished components close](canvas.md#finished-components-close)).
@@ -109,6 +115,7 @@ What Agent UI draws with, for code of your own that shows things beside it:
 | Function | What it does |
 |---|---|
 | `(agent-ui-truncate STRING WIDTH)`, `(agent-ui-pad STRING WIDTH &optional ALIGN)` | Fitted to a width in columns, cut with `…`. |
+| `(agent-ui-svg-font)` | The font family its SVG drawings use (the default face's). |
 | `(agent-ui-format-duration SECONDS)`, `(agent-ui-format-compact N)` | `4m 05s`; `12.3k`. |
 | `(agent-ui-time-seconds STRING)` | An ISO 8601 or RFC 822 date and time as epoch seconds, or nil. |
 | `(agent-ui-log-level TEXT)` | A line's level as a log finds it by its words: `error`, `warning`, `info`, `debug` or nil. |

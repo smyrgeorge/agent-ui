@@ -273,7 +273,7 @@ element's children: all the cells in one, the drawing was quadratic)."
          (muted (agent-ui-chart--color 'agent-ui-muted)) (fg (agent-ui-chart--color 'default)))
     (cl-loop for c in (car heads) for j from 0
              do (svg-text svg c :x (+ label-w (* j cell-w) (/ cell-w 2)) :y (* 0.9 lh)
-                          :font-size (round size) :font-family (agent-ui--svg-font) :font-weight agent-ui-svg-font-weight
+                          :font-size (round size) :font-family (agent-ui-svg-font) :font-weight agent-ui-svg-font-weight
                           :fill muted :text-anchor "middle"))
     (svg--append
      svg

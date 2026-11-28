@@ -473,8 +473,8 @@ its components there gone, the section staying."
       ;; Its questions, its.
       (agent-ui-show '(:id "mock" :type "text" :text "A mockup") :canvas "Claude Agent @ job / ask")
       (agent-ui-show '(:id "go" :type "confirm" :question "Merge?") :canvas "Claude Agent @ job / ask")
-      (should (equal (agent-ui--waiting session) (list (cons canvas "job/go"))))
-      (should-not (agent-ui--waiting other))
+      (should (equal (agent-ui-waiting session) (list (cons canvas "job/go"))))
+      (should-not (agent-ui-waiting other))
       (agent-ui--question-check session)
       (should (buffer-local-value 'agent-ui--question-waiting session))
       (let ((agent-ui-action-function #'ignore))

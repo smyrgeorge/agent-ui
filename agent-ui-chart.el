@@ -687,7 +687,7 @@ In the editor's font at CTX's size, its weight
 `agent-ui-svg-font-weight' unless ARGS (svg-text's) give one."
   (apply #'svg-text svg text :x x :y y
          :font-size (round (* 0.8 (plist-get ctx :line-height)))
-         :font-family (agent-ui--svg-font)
+         :font-family (agent-ui-svg-font)
          (append (unless (plist-member args :font-weight)
                    (list :font-weight agent-ui-svg-font-weight))
                  args)))

@@ -519,7 +519,7 @@ STILL: its last frame also saved as STILL.png."
                   (lambda ()
                     (agent-shell-insert :text "Release v2.4: run the tests, build it, and publish it if all's well."
                                         :submit t :no-focus t :shell-buffer buffer)
-                    (media--release-tick buffer (media--release-steps (agent-ui--session-name buffer)))))))
+                    (media--release-tick buffer (media--release-steps (agent-ui-session-name buffer)))))))
     (agent-shell-subscribe-to
      :shell-buffer buffer :event 'turn-complete
      :on-event (lambda (_event)

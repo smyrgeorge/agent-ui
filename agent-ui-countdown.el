@@ -148,7 +148,7 @@ whole line was cut: \"Rate limit resets in  4…\")."
                                       (agent-ui-svg-text-width word word-size))
                                    room)
                           word))
-               (font (agent-ui--svg-font))
+               (font (agent-ui-svg-font))
                (svg (svg-create w h)))
     (if (< (plist-get ctx :width) 16)
         (agent-ui-countdown--text props ctx state)

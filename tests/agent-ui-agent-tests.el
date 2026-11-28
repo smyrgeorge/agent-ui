@@ -81,12 +81,12 @@ as no."
   "A session given a name another live session has: its own, <2> (doom-ht6.125)."
   (agent-ui-test-aua
     (let ((a (agent-ui-test-aua-session "Claude Agent @ proj" "/tmp/proj/")))
-      (should (equal (agent-ui--session-name a) "Claude Agent @ proj"))
+      (should (equal (agent-ui-session-name a) "Claude Agent @ proj"))
       (with-current-buffer a (rename-buffer "Renamed"))
       (let* ((b (agent-ui-test-aua-session "Claude Agent @ proj" "/tmp/proj/"))
              (c (agent-ui-test-aua-session "Claude Agent @ proj<2>" "/tmp/proj/")))
-        (should (equal (agent-ui--session-name b) "Claude Agent @ proj<2>"))
-        (should (equal (agent-ui--session-name c) "Claude Agent @ proj<3>"))
+        (should (equal (agent-ui-session-name b) "Claude Agent @ proj<2>"))
+        (should (equal (agent-ui-session-name c) "Claude Agent @ proj<3>"))
         (should (equal (map-elt (agent-shell--make-acp-client :command "true" :context-buffer b)
                                 :environment-variables)
                        '("AGENT_UI_SESSION=Claude Agent @ proj<2>")))
@@ -98,7 +98,7 @@ as no."
         (kill-buffer a)
         (with-current-buffer b (rename-buffer "B"))
         (let ((d (agent-ui-test-aua-session "Claude Agent @ proj" "/tmp/proj/")))
-          (should (equal (agent-ui--session-name d) "Claude Agent @ proj")))))))
+          (should (equal (agent-ui-session-name d) "Claude Agent @ proj")))))))
 
 ;; ====== FINDING THE SESSION ======
 
@@ -152,12 +152,36 @@ as no."
         (kill-buffer session)
         (should-not (buffer-live-p canvas))))))
 
+(ert-deftest agent-ui-agent/its-permission-buttons ()
+  "The latest row of permission buttons agent-shell drew in a session: their
+labels, each pressed as RET on it does; none of a label: nil."
+  (with-temp-buffer
+    (let ((pressed nil))
+      (cl-flet ((button (label)
+                  (let ((map (make-sparse-keymap)))
+                    (define-key map (kbd "RET") (lambda () (interactive) (push (cons label (point)) pressed)))
+                    (insert (propertize (format "[ %s ]" label) 'button 'permission 'keymap map) " "))))
+        (insert "An old request\n")
+        (button "Allow")
+        (insert "\nA tool wants to run: ls\n")
+        (let ((start (point)))
+          (button "Allow")
+          (button "Always allow")
+          (button "Reject")
+          (insert "\n")
+          (should (equal (mapcar #'car (agent-ui-permission-buttons (current-buffer)))
+                         '("Allow" "Always allow" "Reject")))
+          (should (agent-ui-press-permission (current-buffer) "Reject"))
+          (should (equal (car (car pressed)) "Reject"))
+          (should (> (cdr (car pressed)) start))
+          (should-not (agent-ui-press-permission (current-buffer) "Deny")))))))
+
 (ert-deftest agent-ui-agent/the-sessions-other-canvases ()
   (agent-ui-test-aua
     (let* ((session (agent-ui-test-aua-session "Claude Agent @ proj" "/tmp/proj/"))
            (other (agent-ui-test-aua-session "Claude Agent @ proj / x" "/tmp/x/")))
       ;; Named as their agents start.
-      (mapc #'agent-ui--session-name (list session other))
+      (mapc #'agent-ui-session-name (list session other))
       (agent-ui-show '(:id "a" :type "text" :text "x") :canvas "Claude Agent @ proj")
       (agent-ui-show '(:id "a" :type "text" :text "y") :canvas "Claude Agent @ proj / tests")
       (let ((main (get-buffer "Agent UI: Claude Agent @ proj"))
@@ -166,6 +190,12 @@ as no."
         (should (eq (buffer-local-value 'agent-ui--session-buffer tests) session))
         (should (equal (buffer-local-value 'agent-ui--canvas-part tests) "tests"))
         (should-not (buffer-local-value 'agent-ui--canvas-part main))
+        ;; Asked from code of its own (a package laying its canvases out).
+        (should (equal (agent-ui-canvas-name tests) "Claude Agent @ proj / tests"))
+        (should (equal (agent-ui-canvas-name main) "Claude Agent @ proj"))
+        (should (equal (agent-ui-canvas-part tests) "tests"))
+        (should-not (agent-ui-canvas-part main))
+        (should-not (agent-ui-canvas-name (get-buffer-create "*scratch*")))
         (should (equal (sort (mapcar #'buffer-name (agent-ui-session-canvases session)) #'string<)
                        '("Agent UI: Claude Agent @ proj" "Agent UI: Claude Agent @ proj / tests")))
         ;; A session whose name looks like another's canvas: its own.
@@ -311,7 +341,7 @@ the prompt of the session that made it, sent; none: nothing (doom-ht6.127)."
   (agent-ui-test-aua
     (should (memq 'agent-ui--tell-type-reviewed agent-ui--type-reviewed-handlers))
     (let* ((session (agent-ui-test-aua-session "Claude Agent @ proj" "/tmp/proj/"))
-           (name (agent-ui--session-name session))
+           (name (agent-ui-session-name session))
            (inserted nil))
       (cl-letf (((symbol-function 'agent-shell-insert) (lambda (&rest args) (push args inserted))))
         (agent-ui--tell-type-reviewed 'dial "Agent UI: the user kept your type dial." name)
@@ -328,7 +358,7 @@ the prompt of the session that made it, sent; none: nothing (doom-ht6.127)."
   (agent-ui-test-aua
     (should (eq agent-ui-action-function #'agent-ui--act))
     (let* ((session (agent-ui-test-aua-session "Claude Agent @ act" "/tmp/act/"))
-           (name (agent-ui--session-name session))
+           (name (agent-ui-session-name session))
            (inserted nil))
       (agent-ui-show '(:id "t" :type "text" :text "2 failed"
                        :actions ((:label "Retry" :prompt "Run the 2 failing tests again" :submit t)))
@@ -365,7 +395,7 @@ window: the user typing elsewhere keeps their window, doom-ht6.128); a
 button pressed: as before."
   (agent-ui-test-aua
     (let* ((session (agent-ui-test-aua-session "Claude Agent @ live" "/tmp/live/"))
-           (name (agent-ui--session-name session))
+           (name (agent-ui-session-name session))
            (agent-ui-slider-live-delay 0.05)
            (inserted nil))
       (agent-ui-show '(:id "th" :type "slider" :min 0 :max 10 :value 5 :live t) :canvas name)
@@ -396,7 +426,7 @@ left asking, its buttons there, the mode line's mark on), the session's
 buffer still where agent-shell put it (doom-vb9)."
   (agent-ui-test-aua
     (let* ((session (agent-ui-test-aua-session "Claude Agent @ answer" "/tmp/answer/"))
-           (name (agent-ui--session-name session))
+           (name (agent-ui-session-name session))
            (canvas (agent-ui-canvas-buffer-name name))
            (sent nil))
       (agent-ui-show '(:id "plan" :type "steps" :approve t :steps ("Reproduce it" "Fix it")) :canvas name)
@@ -426,7 +456,7 @@ sending its prompt queues it; one putting it into the prompt offers it,
 changed or not, to queue. Never agent-shell's \"Busy, try later\"."
   (agent-ui-test-aua
     (let* ((session (agent-ui-test-aua-shell (agent-ui-test-aua-session "Claude Agent @ busy" "/tmp/busy/")))
-           (name (agent-ui--session-name session))
+           (name (agent-ui-session-name session))
            (busy t) inserted queued offered)
       (agent-ui-show '(:id "t" :type "text" :text "2 failed"
                        :actions ((:label "Retry" :prompt "Run them again" :submit t)
@@ -463,7 +493,7 @@ try later\", the answer neither sent nor queued (doom-nw7). A button putting
 its text into the prompt: there, as the prompt takes it."
   (agent-ui-test-aua
     (let* ((session (agent-ui-test-aua-shell (agent-ui-test-aua-session "Claude Agent @ working" "/tmp/working/")))
-           (name (agent-ui--session-name session))
+           (name (agent-ui-session-name session))
            (ask (agent-ui-sub-canvas name "ask"))
            (agent-ui-focus-questions nil)
            (agent-ui-close-answered nil)
@@ -521,7 +551,7 @@ asking: doesn't."
   (declare (indent 0))
   `(agent-ui-test-aua
      (let* ((session (agent-ui-test-aua-session "Claude Agent @ ask" "/tmp/ask/"))
-            (name (agent-ui--session-name session))
+            (name (agent-ui-session-name session))
             (shown nil) (said nil) (on-event nil)
             (agent-ui-display-function (lambda (b) (push b shown)))
             ;; A question's canvas, in no window, shown so (agent-ui-pane.el).
@@ -631,9 +661,9 @@ looking at the same turn's end (its notification) gets the same."
     ;; Another session's canvas: not this one's.
     (let* ((other (agent-ui-test-aua-session "Claude Agent @ other" "/tmp/other/")))
       (agent-ui-show '(:id "q3" :type "choice" :question "Three?" :options ("c"))
-                     :canvas (agent-ui--session-name other))
-      (should (equal (mapcar #'cdr (agent-ui--waiting session)) '("q1" "q2")))
-      (should (equal (mapcar #'cdr (agent-ui--waiting other)) '("q3"))))))
+                     :canvas (agent-ui-session-name other))
+      (should (equal (mapcar #'cdr (agent-ui-waiting session)) '("q1" "q2")))
+      (should (equal (mapcar #'cdr (agent-ui-waiting other)) '("q3"))))))
 
 (ert-deftest agent-ui-agent/going-to-the-question-waiting ()
   "C-c C-q in a session: its canvas shown (in the session's pane) and
@@ -675,7 +705,7 @@ not with the option off (on: its own default)."
   (should (eq (default-value 'agent-ui-focus-questions) t))
   (agent-ui-test-aua
     (let* ((session (agent-ui-test-aua-session "Claude Agent @ focus" "/tmp/focus/"))
-           (name (agent-ui--session-name session))
+           (name (agent-ui-session-name session))
            (ask (concat name " / ask"))
            (agent-ui-focus-questions t)
            (agent-ui-display-function #'agent-ui-display-canvas)
@@ -714,7 +744,7 @@ it waits for a longer one (`agent-ui-focus-questions-typing-delay'), and
 takes it then."
   (agent-ui-test-aua
     (let* ((session (agent-ui-test-aua-session "Claude Agent @ typing" "/tmp/typing/"))
-           (ask (concat (agent-ui--session-name session) " / ask"))
+           (ask (concat (agent-ui-session-name session) " / ask"))
            (agent-ui-focus-questions t)
            (agent-ui-display-function #'agent-ui-display-canvas)
            (num-input-keys num-input-keys)
@@ -747,7 +777,7 @@ q killed it); once it's closed, its pane opens, and it takes the focus once
 Emacs is idle a moment again."
   (agent-ui-test-aua
     (let* ((session (agent-ui-test-aua-session "Claude Agent @ mini" "/tmp/mini/"))
-           (ask (concat (agent-ui--session-name session) " / ask"))
+           (ask (concat (agent-ui-session-name session) " / ask"))
            (agent-ui-focus-questions t)
            (agent-ui-display-function #'agent-ui-display-canvas)
            (open t)
@@ -792,7 +822,7 @@ own default), all stay."
   (should (eq (default-value 'agent-ui-close-answered) t))
   (agent-ui-test-aua
     (let* ((session (agent-ui-test-aua-session "Claude Agent @ close" "/tmp/close/"))
-           (name (agent-ui--session-name session))
+           (name (agent-ui-session-name session))
            (ask (concat name " / ask"))
            (agent-ui-close-answered t)
            (agent-ui-display-function #'agent-ui-display-canvas)
@@ -840,7 +870,7 @@ question (with) goes, another stays; one naming another question stays
 until that's answered. A with that isn't an id is refused."
   (agent-ui-test-aua
     (let* ((session (agent-ui-test-aua-session "Claude Agent @ with" "/tmp/with/"))
-           (name (agent-ui--session-name session))
+           (name (agent-ui-session-name session))
            (ask (concat name " / ask"))
            (agent-ui-close-answered t)
            (agent-ui-display-function #'agent-ui-display-canvas)
@@ -897,7 +927,7 @@ back in the session; made again by the next component shown there. The
 session's own canvas emptied: kept."
   (agent-ui-test-aua
     (let* ((session (agent-ui-test-aua-session "Claude Agent @ emptied" "/tmp/emptied/"))
-           (name (agent-ui--session-name session))
+           (name (agent-ui-session-name session))
            (tests (agent-ui-sub-canvas name "tests"))
            (agent-ui-display-function #'agent-ui-display-canvas)
            (agent-ui-close-finished 1))
