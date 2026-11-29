@@ -289,7 +289,9 @@ can't be had."
   "Return TEXT, a component's drawing, as an SVG document (a string).
 Each line in its faces' colours, on the theme's background; a line
 that's an SVG image (a chart's) that image.  CTX: its :width (columns),
-:char-width, :line-height."
+:char-width, :line-height; :transparent, no background of its own: drawn
+in a canvas (a panel row's children), on the buffer's, which may not be
+the theme's (solaire-mode's, darker)."
   (let* ((cw (plist-get ctx :char-width))
          (lh (plist-get ctx :line-height))
          (fg (agent-ui-snapshot--css (agent-ui-snapshot--color 'default :foreground "#bbc2cf")))
@@ -354,7 +356,8 @@ that's an SVG image (a chart's) that image.  CTX: its :width (columns),
     (let ((height (+ y pad)))
       (concat (format "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%d\" height=\"%d\" font-family=\"%s\" font-size=\"%d\" font-weight=\"%s\" xml:space=\"preserve\" style=\"white-space:pre\">"
                       width height (xml-escape-string family) (round (* 0.8 lh)) agent-ui-svg-font-weight)
-              (format "<rect width=\"100%%\" height=\"100%%\" rx=\"6\" fill=\"%s\"/>" bg)
+              (unless (plist-get ctx :transparent)
+                (format "<rect width=\"100%%\" height=\"100%%\" rx=\"6\" fill=\"%s\"/>" bg))
               (string-join (nreverse parts))
               "</svg>"))))
 

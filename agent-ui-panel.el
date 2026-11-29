@@ -27,8 +27,9 @@
 ;;
 ;; CHILDREN, ordinary components (each with its type, its title, its id),
 ;; laid out as a ROW (side by side, a │ between, each its share of the
-;; width: WEIGHTS, equal by default) or a COLUMN (one under another), in a
-;; BORDER.  Panels nest: rows of columns, columns of rows.  A row too narrow for
+;; width: WEIGHTS, equal by default) or a COLUMN (one under another, a
+;; blank line between; DIVIDERS, a ─ line across instead), in a BORDER.
+;; Panels nest: rows of columns, columns of rows.  A row too narrow for
 ;; its children (under MIN-WIDTH each) stacks them.  In the GUI, a row with an
 ;; image taller than a line among its children (a chart, stats' tiles) is
 ;; drawn as one SVG, each child's drawing in its column (their buttons not
@@ -342,8 +343,9 @@ component's."
 (defun agent-ui-panel--svg-row (texts widths ctx border)
   "Return TEXTS, a row's children drawn for the GUI at WIDTHS, as one SVG image.
 A string showing it: each child its column (its SVG nested; its text as
-SVG text: `agent-ui-snapshot-svg'), a line between them, the border's
-sides if BORDER.  CTX is the drawing's context.  Nil if
+SVG text: `agent-ui-snapshot-svg', with no background of its own: the
+buffer's shows, not a block of the theme's), a line between them, the
+border's sides if BORDER.  CTX is the drawing's context.  Nil if
 `agent-ui-snapshot-svg' isn't there."
   (when (fboundp 'agent-ui-snapshot-svg)
     (let* ((cw (plist-get ctx :char-width))
@@ -353,7 +355,8 @@ sides if BORDER.  CTX is the drawing's context.  Nil if
            ;; ran across the line between them, or over the border).
            (svgs (cl-mapcar (lambda (text w)
                               (agent-ui-snapshot-svg (string-join (agent-ui-panel--lines text w ctx) "\n")
-                                                     (plist-put (copy-sequence ctx) :width w)))
+                                                     (plist-put (plist-put (copy-sequence ctx) :width w)
+                                                                :transparent t)))
                             texts widths))
            (heights (mapcar (lambda (svg) (if (string-match "height=\"\\([0-9.]+\\)\"" svg)
                                               (string-to-number (match-string 1 svg)) lh))
@@ -464,11 +467,15 @@ it (see `agent-ui-panel--top')."
                                                      columns widths)
                                           (propertize " │ " 'face 'agent-ui-muted)))))
            (t
-            ;; One under another, a blank line between.
-            (cdr (apply #'append
-                        (mapcar (lambda (child) (cons (make-string inner ?\s)
-                                                      (agent-ui-panel--lines (agent-ui-panel--child child ctx inner) inner ctx)))
-                                children)))))))
+            ;; One under another, a blank line between; with dividers, a
+            ;; muted line across.
+            (let ((between (if (plist-get props :dividers)
+                               (propertize (make-string inner ?─) 'face 'agent-ui-muted)
+                             (make-string inner ?\s))))
+              (cdr (apply #'append
+                          (mapcar (lambda (child) (cons between
+                                                        (agent-ui-panel--lines (agent-ui-panel--child child ctx inner) inner ctx)))
+                                  children))))))))
     (setq body (agent-ui-panel--cap body inner))
     ;; In the GUI, a bordered line taller than a text line: cut in lines.
     (when (and border (plist-get ctx :graphic) (plist-get ctx :char-width) (plist-get ctx :line-height))
@@ -505,16 +512,17 @@ it (see `agent-ui-panel--top')."
 (agent-ui-define panel
   "Components laid out together, as a row or a column, in a border.
 CHILDREN, ordinary components (each its type, title, id), as a ROW (side by
-side, each its share of the width, WEIGHTS equal by default) or a COLUMN,
-in a BORDER, its title in its top border.  Panels nest (rows of columns,
-columns of rows).  A row too
-narrow (under MIN-WIDTH a child) stacks its children.  In a row with a chart
-or an image (in the GUI), the row is one SVG: its children's buttons aren't
+side, each its share of the width, WEIGHTS equal by default) or a COLUMN
+\(DIVIDERS: a line across between them), in a BORDER, its title in its top
+border.  Panels nest (rows of columns, columns of rows).  A row too narrow
+\(under MIN-WIDTH a child) stacks its children.  In a row with a chart or an
+image (in the GUI), the row is one SVG: its children's buttons aren't
 clickable there (chips, a line high, stay text)."
   :props ((children list "The components: {\"type\": ..., \"id\": ..., ...}")
           (layout (choice row column) "Side by side (row) or one under another (column)" :default column)
           (weights list "Each child's share of a row's width (default: equal)")
           (border boolean "A border around it" :default t)
+          (dividers boolean "A line across between its children, one under another" :default nil)
           (min-width integer "The narrowest a child of a row may be before it stacks" :default 24))
   :example (:title "Release" :layout "row"
             :children ((:id "build" :type "progress" :title "Build" :value 8 :max 12)

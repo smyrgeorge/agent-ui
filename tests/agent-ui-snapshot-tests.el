@@ -41,6 +41,11 @@
     (should (string-match-p "<text x=\"8\" y=\"36\" [^>]*>second</text><text x=\"64\" y=\"36\" [^>]*>line</text>" svg))
     ;; Wide as its longest line, two lines high, padded.
     (should (string-match-p "width=\"104\" height=\"48\"" svg))
+    ;; On the theme's background; :transparent, on none of its own.
+    (should (string-match-p "<rect width=\"100%\" height=\"100%\" rx=\"6\" fill=" svg))
+    (should-not (string-match-p "<rect "
+                                (agent-ui-snapshot-svg text (plist-put (agent-ui-context :width 40 :char-width 8 :line-height 16)
+                                                                       :transparent t))))
     ;; It reads as an image.
     (should (create-image svg 'svg t))))
 

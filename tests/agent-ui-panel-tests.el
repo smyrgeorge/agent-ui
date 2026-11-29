@@ -40,6 +40,28 @@ an SVG's data size is scaled by a number."
     (should-not (string-search "⚠" (substring-no-properties text)))
     (should (string-search "under it" (substring-no-properties text)))))
 
+(ert-deftest agent-ui-components/panel-a-column-its-dividers ()
+  "A column's children one under another, a blank line between; with
+dividers, a muted line across instead (in its border, as wide as its
+inside); false, as none."
+  (let* ((component (lambda (&rest more)
+                      (append (list :type "panel" :layout "column"
+                                    :children '((:type "text" :id "a" :text "first")
+                                                (:type "text" :id "b" :text "second")))
+                              more)))
+         (lines (lambda (component) (split-string (substring-no-properties
+                                                   (agent-ui-render component (agent-ui-context :width 20)))
+                                                  "\n"))))
+    (should (equal (funcall lines (funcall component :border :false)) '("first" "" "second")))
+    (should (equal (funcall lines (funcall component :border :false :dividers :false)) '("first" "" "second")))
+    (should (equal (funcall lines (funcall component :border :false :dividers t))
+                   (list "first" (make-string 20 ?─) "second")))
+    (let* ((text (agent-ui-render (funcall component :dividers t) (agent-ui-context :width 20)))
+           ;; The divider's line, the third (not the top border's ─).
+           (divider (nth 2 (split-string text "\n"))))
+      (should (equal (substring-no-properties divider) (concat "│ " (make-string 16 ?─) " │")))
+      (should (eq (get-text-property (string-search "──" divider) 'face divider) 'agent-ui-muted)))))
+
 (ert-deftest agent-ui-components/panel-past-the-cap-its-frame-whole ()
   "A panel past `agent-ui-max-chars' (doom-coj): each child cut, inside the
 frame, the children after it shown, the bottom border kept."
@@ -363,7 +385,10 @@ title ran across the line between them into the next child)."
     (should-not (string-match-p "…\\|&#8230;" svg))
     (should (string-match-p ">week<" svg))
     (should (string-match-p "y=\"20\"[^>]*>Slowest<" svg))
-    (should (string-match-p "y=\"36\"[^>]*>parser<" svg))))
+    (should (string-match-p "y=\"36\"[^>]*>parser<" svg))
+    ;; Its children on the buffer's background, none of their own: a
+    ;; block of the theme's where the buffer's isn't it (solaire-mode's).
+    (should-not (string-match-p "<rect width=\"100%\" height=\"100%\" rx=\"6\"" svg))))
 
 (ert-deftest agent-ui-components/panel-its-border-beside-an-image ()
   "An image in a bordered panel, in the GUI: both sides kept for a
