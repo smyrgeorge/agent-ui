@@ -90,6 +90,34 @@ FACE is a face, a list of them or a plist; FALLBACK where it has none."
         color
       fallback)))
 
+(defun agent-ui-snapshot--css (color)
+  "Return COLOR as an SVG reads it.
+#RRGGBB as it is, a name Emacs knows as the #RRGGBB it shows (a
+terminal's theme gives names: brightblack isn't CSS's, and its text was
+drawn black), else as it is."
+  (if (or (not (stringp color)) (string-prefix-p "#" color))
+      color
+    (if-let* ((rgb (ignore-errors (color-name-to-rgb color))))
+        (apply #'color-rgb-to-hex (append rgb '(2)))
+      color)))
+
+;; IN A TERMINAL
+;; A picture of what a terminal draws (a snapshot, a PDF made there): its
+;; cells are a column and a line, 1 pixel each to an SVG (a PDF of 1-pixel
+;; letters); it's drawn with cells of `agent-ui-snapshot--text-cell'.
+(defconst agent-ui-snapshot--text-cell '(8 . 17)
+  "A character cell's width and height in pixels, in a picture.
+That's a picture of text drawn for a terminal (see IN A TERMINAL).")
+
+(defun agent-ui-snapshot--sized (ctx)
+  "Return CTX, its cells a picture's.
+A terminal's (not graphic) given `agent-ui-snapshot--text-cell' (see IN
+A TERMINAL); the GUI's as it is."
+  (if (plist-get ctx :graphic)
+      ctx
+    (plist-put (plist-put (copy-sequence ctx) :char-width (car agent-ui-snapshot--text-cell))
+               :line-height (cdr agent-ui-snapshot--text-cell))))
+
 (defun agent-ui-snapshot--bold-p (face)
   "Return non-nil if FACE (a face, a list of them or a plist) is bold."
   (cond ((null face) nil)
@@ -264,8 +292,8 @@ that's an SVG image (a chart's) that image.  CTX: its :width (columns),
 :char-width, :line-height."
   (let* ((cw (plist-get ctx :char-width))
          (lh (plist-get ctx :line-height))
-         (fg (agent-ui-snapshot--color 'default :foreground "#bbc2cf"))
-         (bg (agent-ui-snapshot--color 'default :background "#282c34"))
+         (fg (agent-ui-snapshot--css (agent-ui-snapshot--color 'default :foreground "#bbc2cf")))
+         (bg (agent-ui-snapshot--css (agent-ui-snapshot--color 'default :background "#282c34")))
          (family (let ((f (face-attribute 'default :family nil t)))
                    (if (and (stringp f) (not (member f '("default" "unspecified")))) f "monospace")))
          (pad cw)
@@ -307,7 +335,7 @@ that's an SVG image (a chart's) that image.  CTX: its :width (columns),
              (t
               (dolist (run (agent-ui-snapshot--runs (substring line pos next)))
                 ;; A run on a colour of its own (a GUI bar's): that colour.
-                (let ((back (agent-ui-snapshot--color (cdr run) :background nil)))
+                (let ((back (agent-ui-snapshot--css (agent-ui-snapshot--color (cdr run) :background nil))))
                   (when (and back (not (equal back bg)))
                     (push (format "<rect x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" fill=\"%s\"/>"
                                   (+ pad (* col cw)) (+ y (round (* 0.15 lh)))
@@ -315,7 +343,7 @@ that's an SVG image (a chart's) that image.  CTX: its :width (columns),
                                   (xml-escape-string (format "%s" back)))
                           spans)))
                 (push (agent-ui-snapshot--run (car run) col y
-                                              (agent-ui-snapshot--color (cdr run) :foreground fg)
+                                              (agent-ui-snapshot--css (agent-ui-snapshot--color (cdr run) :foreground fg))
                                               (agent-ui-snapshot--bold-p (cdr run)) cw lh height)
                       spans)
                 (cl-incf col (string-width (car run))))))
@@ -393,10 +421,10 @@ Returns (:file FILE :markdown \"![TITLE](FILE)\")."
   (let* ((component (agent-ui-get id :canvas canvas))
          (frame (selected-frame))
          ;; Still: its buttons would do nothing in the conversation.
-         (ctx (agent-ui-context :width (agent-ui-snapshot--width canvas) :graphic (display-graphic-p frame)
-                                :char-width (if (display-graphic-p frame) (frame-char-width frame) 8)
-                                :line-height (if (display-graphic-p frame) (frame-char-height frame) 17)
-                                :still t))
+         (ctx (agent-ui-snapshot--sized
+               (agent-ui-context :width (agent-ui-snapshot--width canvas) :graphic (display-graphic-p frame)
+                                 :char-width (frame-char-width frame) :line-height (frame-char-height frame)
+                                 :still t)))
          (dir (expand-file-name agent-ui-snapshot-directory (or directory default-directory)))
          (stem (format "agent-ui-%s-%s" id (format-time-string "%Y%m%d-%H%M%S")))
          ;; Two in a second (a change between them): another name, not over it.
@@ -464,7 +492,8 @@ See `agent-ui-pdf-file' for where.  Returns its file."
     (let ((order (buffer-local-value 'agent-ui--order buffer)))
       (unless order
         (user-error "Nothing to export: this canvas shows nothing"))
-      (let* ((ctx (plist-put (with-current-buffer buffer (agent-ui--context)) :still t))
+      ;; Its cells a picture's in a terminal (see IN A TERMINAL).
+      (let* ((ctx (agent-ui-snapshot--sized (plist-put (with-current-buffer buffer (agent-ui--context)) :still t)))
              (text (mapconcat (lambda (id)
                                 (agent-ui--in buffer
                                   (agent-ui-render (agent-ui-get id :canvas buffer)

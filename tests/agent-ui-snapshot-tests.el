@@ -131,6 +131,29 @@
     (should (string-match-p "<rect x=\"8\" y=\"[0-9]+\" width=\"24\" height=\"11\" fill=\"#51afef\"/>" svg))
     (should (string-match-p ">50%</text>" svg))))
 
+(ert-deftest agent-ui-snapshot/colours-as-svg-reads-them ()
+  "A colour a terminal's theme names (brightblack isn't CSS's: drawn black)
+as the #RRGGBB Emacs shows; #RRGGBB as it is; one Emacs doesn't know as it
+is."
+  (should (equal (agent-ui-snapshot--css "#51afef") "#51afef"))
+  (should (equal (agent-ui-snapshot--css "red") "#ff0000"))
+  (should (equal (agent-ui-snapshot--css "no-such-colour") "no-such-colour"))
+  (should-not (agent-ui-snapshot--css nil))
+  (let ((svg (agent-ui-snapshot-svg (concat (propertize "ok" 'face '(:foreground "red"))
+                                            (propertize "  " 'face '(:background "blue")))
+                                    (agent-ui-context :width 20 :char-width 8 :line-height 16))))
+    (should (string-match-p "fill=\"#ff0000\"" svg))
+    (should (string-match-p "fill=\"#0000ff\"" svg))
+    (should-not (string-match-p "fill=\"\\(red\\|blue\\)\"" svg))))
+
+(ert-deftest agent-ui-snapshot/a-terminal-s-cells-a-picture-s ()
+  "Drawn for a terminal (cells of a column and a line, 1 pixel each to an
+SVG): a picture's cells; the GUI's as they are."
+  (let ((tty (agent-ui-snapshot--sized (agent-ui-context :width 40 :char-width 1 :line-height 1))))
+    (should (equal (list (plist-get tty :char-width) (plist-get tty :line-height)) '(8 17))))
+  (let ((gui (agent-ui-snapshot--sized (agent-ui-context :width 40 :graphic t :char-width 11 :line-height 25))))
+    (should (equal (list (plist-get gui :char-width) (plist-get gui :line-height)) '(11 25)))))
+
 ;; ====== A SNAPSHOT ======
 
 (ert-deftest agent-ui-snapshot/saved-for-the-reply ()
@@ -335,6 +358,10 @@ one): what it shows now, its components still, a PDF in its directory's
             (dolist (text '("first" "lexer" "passed"))
               (should (string-search (format ">%s<" text) svg-text)))
             (should-not (string-search ">Fix<" svg-text))
+            ;; Made in a terminal (a batch Emacs's frame is one), its cells
+            ;; a picture's, not the terminal's column and line: its letters
+            ;; were 1 pixel.
+            (should (string-match-p "<svg [^>]*font-size=\"14\"" svg-text))
             (should (= (agent-ui-test-messages "Agent UI: Claude exported: .*Claude-.*\\.pdf") 1))))
       (kill-buffer canvas)
       (delete-directory dir t))))

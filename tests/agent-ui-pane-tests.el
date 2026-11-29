@@ -192,6 +192,26 @@ UI's own, without `agent-ui-pane-mode-line'."
         (should (eq (car (agent-ui--pane-cells (selected-frame))) cell))))))
 
 
+(ert-deftest agent-ui-pane/its-bar-in-a-terminal ()
+  "In a terminal, a view whose vertical border is at its right (a column
+left of another) has its bar filled to a column short of it: filled to its
+edge, a - showed in that column, before the border.  The rightmost, and
+every view in the GUI, to its edge; the keys, where they are, as ever."
+  (cl-flet ((fill-to (footer) (nth 2 (get-text-property 0 'display (nth 1 footer)))))
+    (should (equal (fill-to (agent-ui--pane-footer 2 t nil)) '(- right 0)))
+    (should (equal (fill-to (agent-ui--pane-footer 2 t nil t)) '(- right 1)))
+    (let ((agent-ui-pane-keys "q close"))
+      (should (equal (fill-to (agent-ui--pane-footer 2 nil t t)) '(- right 8)))))
+  (save-window-excursion
+    (delete-other-windows)
+    (let* ((left (selected-window))
+           (right (split-window-right)))
+      ;; A batch Emacs's frame: a terminal's.
+      (should (agent-ui--pane-tty-border-p left))
+      (should-not (agent-ui--pane-tty-border-p right))
+      (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t)))
+        (should-not (agent-ui--pane-tty-border-p left))))))
+
 (ert-deftest agent-ui-pane/their-buffers-mode-line-under-its-views ()
   "With `agent-ui-pane-mode-line' (the config's): the views at the bottom
 keep their buffer's own mode line (the editor's, as tall as the windows'

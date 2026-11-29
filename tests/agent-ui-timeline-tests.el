@@ -96,7 +96,8 @@ later, 22 hours wide); one still running: to now."
                                            (:name "deploy" :start 20 :duration 10 :status "queued")))))
     (should (equal (agent-ui-test-aue-draw component :width 50)
                    (concat "build   ██████████                      10s\n"
-                           "test              ██████████            10s\n"
+                           ;; Failed: marked, not by its colour alone.
+                           "test              ██████████            10s ✗\n"
                            "deploy                      ░░░░░░░░░░  10s\n"
                            "        0s            15s          30s")))
     (should (eq (agent-ui-test-aue-face-at component "░") 'agent-ui-muted))
@@ -136,7 +137,7 @@ threshold `agent-ui-milliseconds-below'."
                                            (:name "emit" :start 0.46 :duration 0.54)))))
     (let ((text (agent-ui-test-aue-draw component :width 50)))
       (should (string-match-p "  120ms\n" text))
-      (should (string-match-p "  340ms\n" text))
+      (should (string-match-p "  340ms ✗\n" text))
       (should (string-match-p "  540ms\n" text))
       ;; The scale in milliseconds, its start too.
       (should (string-match-p "^ +0ms +500ms +1000ms\\'" (car (last (split-string text "\n")))))

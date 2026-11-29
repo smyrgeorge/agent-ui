@@ -99,8 +99,10 @@ doom-cbj)."
 
 (ert-deftest agent-ui-components/heatmap-numbers ()
   (let ((component '(:type "heatmap" :rows ("a" "b") :columns ("mon" "tue") :values ((1 5) (nil 9)))))
+    ;; Each number's level its glyph too (it reads without colours), the
+    ;; legend each level's once.
     (should (equal (agent-ui-test-aue-draw component)
-                   "   mon tue\na  ███ ███\nb  ··· ███\n1 █████ 9"))
+                   "   mon tue\na  ░░░ ▓▓▓\nb  ··· ███\n1 ░▒▓█ 9"))
     ;; Coloured on the scale: the lowest faint, the highest strong.
     (let* ((text (agent-ui-render component (agent-ui-context :width 60)))
            (colour (lambda (n) (plist-get (get-text-property (+ (string-search "\na  " text) 4 (* n 4)) 'face text) :foreground))))
@@ -109,6 +111,27 @@ doom-cbj)."
     ;; green-red: low good, high bad.
     (let ((text (agent-ui-render (plist-put (copy-sequence component) :scale "green-red") (agent-ui-context))))
       (should (stringp (plist-get (get-text-property (+ (string-search "\na  " text) 4) 'face text) :foreground))))))
+
+(ert-deftest agent-ui-components/heatmap-text-in-a-terminal-of-few-colours ()
+  "As text, a word's cell is in its state's face, its legend's swatch too:
+in a terminal of 8 colours a face's colour is a name (\"green\"), and the
+doom-one hexes fallen back on were all that terminal's yellow, passed,
+flaky and failed alike.  A number's level is its glyph, ░▒▓█, whatever the
+colours."
+  (let* ((component '(:type "heatmap" :rows ("a") :columns ("x" "y" "z" "w" "v")
+                      :values (("passed" "flaky" "failed" "skipped" "queued"))))
+         (text (agent-ui-render component (agent-ui-context :width 60)))
+         (row (+ (string-search "\na  " text) 4))
+         (face-at (lambda (n) (get-text-property (+ row (* n 3)) 'face text))))
+    (should (equal (mapcar face-at '(0 1 2 3 4))
+                   '(agent-ui-success agent-ui-warning agent-ui-error agent-ui-muted agent-ui-accent)))
+    ;; The legend's swatches: the same faces.
+    (let ((legend (string-search "█ passed" text)))
+      (should (eq (get-text-property legend 'face text) 'agent-ui-success))))
+  ;; Numbers: the lowest quarter ░, then ▒, ▓, the highest █.
+  (should (string-search "a  ░░ ▒▒ ▓▓ ██\n"
+                         (agent-ui-test-aue-draw '(:type "heatmap" :rows ("a") :columns ("w" "x" "y" "z")
+                                                   :values ((0 30 60 100)))))))
 
 (ert-deftest agent-ui-components/heatmap-states ()
   (let ((text (agent-ui-test-aue-draw '(:type "heatmap" :rows ("lexer") :columns ("linux" "macos") :values (("passed" "failed"))))))

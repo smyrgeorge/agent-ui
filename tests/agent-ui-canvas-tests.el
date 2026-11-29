@@ -435,6 +435,43 @@ size change with the same width in columns but other cells too."
         (with-current-buffer canvas
           (should (equal agent-ui--cell (list (frame-char-width) (frame-char-height)))))))))
 
+(ert-deftest agent-ui-canvas/in-a-terminal-and-the-gui-at-once ()
+  "Shown in a graphic frame and a terminal's at once (emacsclient -c and
+-t), a canvas is drawn for the terminal's window, its text showing in both
+\(drawn for the selected one's, the GUI's, the terminal showed its images'
+text, \"chart\", and its glyphs evened out with spaces as wide as pixels
+say, a column a pixel there).  Drawn for other cells than before (the
+GUI's, now a terminal's): all of it drawn again, not only what changed."
+  (agent-ui-test-auc
+    (agent-ui-show '(:id "a" :type "meter"))
+    (agent-ui-show '(:id "b" :type "meter"))
+    (save-window-excursion
+      (delete-other-windows)
+      (switch-to-buffer canvas)
+      (let* ((gui (selected-window))
+             (tty (split-window-right)))
+        (set-window-buffer tty canvas)
+        (cl-letf* ((window-frame (symbol-function 'window-frame))
+                   ((symbol-function 'window-frame)
+                    (lambda (&optional window) (if (eq window tty) 'tty (funcall window-frame window))))
+                   ((symbol-function 'display-graphic-p) (lambda (&optional frame) (not (eq frame 'tty)))))
+          ;; The selected window the GUI's: the terminal's first.
+          (with-current-buffer canvas (should (eq (agent-ui--window) tty))))
+        ;; Both alike: the selected one's first, as ever.
+        (with-current-buffer canvas (should (eq (agent-ui--window) gui)))))
+    (agent-ui-test-auc-flush)
+    (with-current-buffer canvas
+      (setq agent-ui--cell '(11 25)
+            agent-ui-test-auc-draws 0)
+      (agent-ui-update "a" '(:value 1))
+      (agent-ui--flush)
+      (should (= agent-ui-test-auc-draws 2))
+      (should (equal agent-ui--cell (list (frame-char-width) (frame-char-height))))
+      ;; One drawn at once for other cells: the others soon after.
+      (setq agent-ui--cell '(11 25))
+      (agent-ui--drawn-at (agent-ui--context))
+      (should (equal (sort (copy-sequence agent-ui--dirty) #'string<) '("a" "b"))))))
+
 (ert-deftest agent-ui-canvas/redrawn-when-its-text-is-scaled ()
   "Its text scaled (C-x C-+): drawn again at its window's new width, for its
 cells as scaled (no window size changed: drawn for the old ones until g r)."

@@ -314,7 +314,8 @@ in node's global modules, else LaTeX), `mathjax`, `latex` or `none`. Results are
 An image file (PNG, JPEG, GIF, WebP, SVG, an Excalidraw drawing's `.excalidraw.svg`), or one from a `url`. In a
 graphical frame, it's at most `width` percent of the pane wide (100) and `height` lines high (20), never larger than
 itself. An image from a URL is downloaded once with `curl` and kept in `agent-ui-image-cache-directory`. In a terminal,
-a line names it, with its `alt`. `RET` opens it with `agent-ui-open-file-function`.
+a line names it, with its `alt`. `RET` opens it with `agent-ui-open-file-function`: in Emacs, or, in a terminal, in the
+system's viewer.
 
 ```json
 {"id": "login", "type": "image", "title": "The login page", "file": "screenshots/login.png",
@@ -350,7 +351,9 @@ lines `from` to `to`, read when drawn. `marks` are `{"line", "kind", "note"}`, w
 A grid of cells: `rows` and `columns` (their labels), and `values`, a row of cells for each row. A number is coloured
 on a `scale`, `blue` (the default), `green-red` (low good, high bad) or `red-green`; a word by its state (`passed`,
 `failed`, `flaky`, `skipped`...); `null` is empty. A legend goes under it, and in a graphical frame the cells are SVG
-with their values. Columns whose labels don't fit are numbered, with a key under the grid. At most `agent-ui-max-rows`
+with their values. As text (a terminal), a word's cell is in its state's face, and a number's level shows in its glyph
+too, `░▒▓█` from the lowest to the highest, so it reads in a terminal of 8 colours. Columns whose labels don't fit are
+numbered, with a key under the grid. At most `agent-ui-max-rows`
 rows (500) are drawn, the first, with a line saying how many more there are.
 
 ```json

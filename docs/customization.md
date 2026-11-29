@@ -75,7 +75,7 @@ to bind one with `let` before that, `(require 'agent-ui-parts)` first ([Getting 
 | `agent-ui-log-source-faces` | `(font-lock-keyword-face font-lock-function-name-face font-lock-constant-face font-lock-variable-name-face)` | The colours of a log's sources (its jobs, its services), in turn. |
 | `agent-ui-panel-depth` | `6` | How deep `panel` components may nest. |
 | `agent-ui-panel-max-chars` | `200000` | The most characters a panel's lines may have. |
-| `agent-ui-open-file-function` | `find-file-other-window` | Opens a file a component shows (an image), given its name. |
+| `agent-ui-open-file-function` | `agent-ui-open-file` | Opens a file a component shows, given its name: in Emacs, in another window; in a terminal (a frame showing no images), a picture or a PDF in the system's viewer (`open`, `xdg-open`). |
 | `agent-ui-image-cache-directory` | `~/.emacs.d/agent-ui/images/` | Where images from URLs are kept once downloaded. |
 | `agent-ui-open-page-function` | `agent-ui-html-browse` | Opens a page an `html` component shows, given a file's name or a URL. The default uses `browse-url`. |
 | `agent-ui-html-max-bytes` | `500000` | The most of an HTML file read for its card. |

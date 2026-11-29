@@ -547,7 +547,7 @@ a terminal (a line as wide as the window ends in its cut's $)."
   (- (window-max-chars-per-line window) (if (display-graphic-p (window-frame window)) 0 1)))
 
 (cl-defun agent-ui-context (&key (width 80) graphic (tick 0) (char-width 8) (line-height 16) font-size font-ascent
-                                 id still)
+                                 colors id still)
   "Return the context a component's drawing knows of where it's drawn.
 
 What a component's drawing knows of where it's drawn: WIDTH in characters,
@@ -555,12 +555,14 @@ GRAPHIC (a graphic frame, else a terminal), TICK (counts up, for
 animations), and in a graphic frame a character's CHAR-WIDTH and a line's
 LINE-HEIGHT in pixels (for images sized to the text), the text's
 FONT-SIZE and FONT-ASCENT in pixels if known (an image drawing a character
-as the text does).  STILL: a still picture of it (a snapshot), where
-buttons would do nothing: none drawn.  ID is the component's id, in a
-canvas: its buttons may change it."
+as the text does).  COLORS: how many colours its frame shows, if known (a
+terminal's 8, 256...; nil: as many as needed).  STILL: a still picture of
+it (a snapshot), where buttons would do nothing: none drawn.  ID is the
+component's id, in a canvas: its buttons may change it."
   (append (list :width width :graphic graphic :tick tick
                 :char-width char-width :line-height line-height)
           (when (and font-size font-ascent) (list :font-size font-size :font-ascent font-ascent))
+          (when colors (list :colors colors))
           ;; The component's id, in a canvas: its buttons may change it.
           (when id (list :id id))
           (when still (list :still t))))
@@ -866,13 +868,18 @@ its face's colour (frames that move, ▟▙▛▜, need none)."
 The spinner's frame for CTX's tick, in FACE (the accent's by default),
 glowing (`agent-ui-spinner-pulse'): its foreground FACE's colour blended
 with the background, all of it at tick 0 (a still picture's), a fifth
-half a cycle later; FACE's other attributes kept."
+half a cycle later; FACE's other attributes kept.  In a terminal of fewer
+than 256 colours (CTX's :colors), FACE's own: its blends were that
+terminal's black half the time, the spinner blinking out."
   (let* ((tick (or (plist-get ctx :tick) 0))
          (face (or face 'agent-ui-accent))
          (frame (elt agent-ui-spinner-frames (mod tick (length agent-ui-spinner-frames))))
-         (cycle agent-ui-spinner-pulse))
+         (cycle agent-ui-spinner-pulse)
+         (colors (plist-get ctx :colors)))
     (propertize frame 'face
-                (if (and (natnump cycle) (> cycle 1))
+                (if (and (natnump cycle) (> cycle 1)
+                         ;; 0: none known (batch).
+                         (not (and (natnump colors) (< 0 colors 256))))
                     ;; Rounded: the same colour at the same point of the
                     ;; cycle, rising or falling, and a few colours only.
                     (let ((glow (/ (fround (* 50 (+ 1 (cos (/ (* 2 float-pi (mod tick cycle)) cycle))))) 100)))

@@ -509,9 +509,22 @@ That's if it's still in no window (room made since)."
 
 ;; ====== DRAWING ======
 
+;; IN A TERMINAL AND THE GUI AT ONCE
+;; A canvas is drawn for one window: the frame it's in decides how (see
+;; `agent-ui--context').  Shown in a graphic frame and a terminal's at once
+;; (an Emacs server, emacsclient -c and -t), it was drawn for the selected
+;; one's: the GUI's drawings, when it was, showed their text in the
+;; terminal ("chart" where a chart is), and its glyphs evened out with
+;; spaces as wide as pixels say (`agent-ui-even-glyphs'), a column a pixel
+;; there: lines tens of columns wide.  A terminal's window, if one shows
+;; it, comes first: its text drawings show in both.
 (defun agent-ui--window ()
-  "A window showing the current canvas, the selected frame's first."
-  (or (get-buffer-window (current-buffer))
+  "Return a window showing the current canvas, a terminal's first.
+A terminal's, else the selected frame's first (see IN A TERMINAL AND
+THE GUI AT ONCE)."
+  (or (seq-find (lambda (window) (not (display-graphic-p (window-frame window))))
+                (get-buffer-window-list (current-buffer) nil 'visible))
+      (get-buffer-window (current-buffer))
       (get-buffer-window (current-buffer) t)))
 
 (defun agent-ui--context ()
@@ -524,6 +537,8 @@ That's if it's still in no window (room made since)."
                 (max 10 (agent-ui-window-columns window))
               agent-ui-default-width)
      :graphic (display-graphic-p frame)
+     ;; How many colours: a terminal's 8 shows no spinner's glow.
+     :colors (display-color-cells frame)
      :tick agent-ui--tick
      ;; Its cells as its window shows them: scaled with its text (C-x C-+).
      :char-width (if window (window-font-width window) (frame-char-width frame))
@@ -584,7 +599,8 @@ At their line and column there (its last line at most)."
 (defun agent-ui--even (text)
   "TEXT as the canvas shows it, its glyphs as wide as their columns.
 That's if the canvas is in the GUI (its window's frame, else the
-selected one): `agent-ui-even-glyphs'."
+selected one; a terminal's window first, see IN A TERMINAL AND THE GUI
+AT ONCE): `agent-ui-even-glyphs'."
   (let* ((window (agent-ui--window))
          (frame (if window (window-frame window) (selected-frame))))
     (cond ((not (display-graphic-p frame)) text)
@@ -592,14 +608,18 @@ selected one): `agent-ui-even-glyphs'."
           (t (with-selected-frame frame (agent-ui-even-glyphs text))))))
 
 (defun agent-ui--drawn-at (ctx)
-  "The current canvas drawn at CTX's width from now.
+  "The current canvas drawn at CTX's width, for its cells, from now.
 What was drawn at another (a new component, a section's divider, drawn at
-once while the canvas was in no window, at the default width) all drawn
-again soon."
-  (let ((width (plist-get ctx :width)))
-    (when (and agent-ui--width (not (equal width agent-ui--width)))
+once while the canvas was in no window, at the default width), or for
+other cells (the GUI's, now in a terminal: see IN A TERMINAL AND THE GUI
+AT ONCE), all drawn again soon."
+  (let ((width (plist-get ctx :width))
+        (cell (agent-ui--cell-size ctx)))
+    (when (or (and agent-ui--width (not (equal width agent-ui--width)))
+              (and agent-ui--cell (not (equal cell agent-ui--cell))))
       (agent-ui--dirty-all))
-    (setq agent-ui--width width)))
+    (setq agent-ui--width width
+          agent-ui--cell cell)))
 
 ;; A LONE PANEL'S TITLE
 ;; A canvas showing one component only, a panel with a title, has the
@@ -867,9 +887,11 @@ That's before a button's action is looked up
   (setq agent-ui--redraw-timer nil)
   (when (or agent-ui--dirty agent-ui--dirty-sections)
     (let* ((ctx (agent-ui--context))
-           ;; Drawn at another width before (at once, out of a window):
-           ;; all of it drawn now.
-           (all (and agent-ui--width (not (equal agent-ui--width (plist-get ctx :width)))))
+           ;; Drawn at another width before (at once, out of a window), or
+           ;; for other cells (the GUI's, now in a terminal): all of it
+           ;; drawn now.
+           (all (or (and agent-ui--width (not (equal agent-ui--width (plist-get ctx :width))))
+                    (and agent-ui--cell (not (equal agent-ui--cell (agent-ui--cell-size ctx))))))
            (dirty (if all agent-ui--order agent-ui--dirty))
            (sections (if all (mapcar #'agent-ui--section-name agent-ui--sections) agent-ui--dirty-sections)))
       (setq agent-ui--dirty nil

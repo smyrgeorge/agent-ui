@@ -422,7 +422,17 @@ what it draws in it.  Saying no, failing, or a title left out (CTX's
       (should (equal (glow 2) (glow 6)))
       (should (equal (car (get-text-property 0 'face (agent-ui-spinner (agent-ui-context))))
                      '(:foreground "#ffffff")))
-      (should (eq (cadr (get-text-property 0 'face (agent-ui-spinner (agent-ui-context)))) 'agent-ui-accent))))
+      (should (eq (cadr (get-text-property 0 'face (agent-ui-spinner (agent-ui-context)))) 'agent-ui-accent))
+      ;; In a terminal of 8 or 16 colours (the context's :colors), no glow:
+      ;; its blends were that terminal's black half the time, the spinner
+      ;; blinking out; its face's own colour.  256 and more glow; 0 (none
+      ;; known: batch) too.
+      (should (eq (get-text-property 0 'face (agent-ui-spinner (agent-ui-context :tick 4 :colors 8) 'bold)) 'bold))
+      (should (eq (get-text-property 0 'face (agent-ui-spinner (agent-ui-context :tick 4 :colors 16) 'bold)) 'bold))
+      (should (equal (get-text-property 0 'face (agent-ui-spinner (agent-ui-context :tick 4 :colors 256) 'bold))
+                     (glow 4)))
+      (should (equal (get-text-property 0 'face (agent-ui-spinner (agent-ui-context :tick 4 :colors 0) 'bold))
+                     (glow 4)))))
   ;; Another set, without a glow.
   (let ((agent-ui-spinner-frames '("◌" "○" "◎"))
         (agent-ui-spinner-pulse nil))

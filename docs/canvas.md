@@ -45,7 +45,12 @@ Components that ask have a few keys of their own, listed in [Components](compone
   An emptied one closes until a component is shown there again.
 - **Terminal or GUI.** The frame showing the canvas decides how it's drawn. A graphical frame draws some components
   better (charts and graphs as SVG) and has some of its own (images, diagrams, typeset math). A type without a
-  graphical drawing draws as text in both.
+  graphical drawing draws as text in both. Shown in a graphical frame and a terminal's at once (an Emacs server with
+  `emacsclient -c` and `-t`), it's drawn as text, for the terminal, so it reads in both. In a terminal of 8 or 16
+  colours, what a colour says is shown another way too: steps and a timeline's failed tasks have their marks, a
+  heatmap's numbers their glyphs (`░▒▓█`) and its states the theme's own colours, and the spinner keeps its colour
+  rather than glowing. `M-x agent-ui-doctor` checks each
+  terminal's colours and that it's UTF-8.
 - **Its top line** is empty, and the cursor is there when the canvas opens. The first component can then start with an
   image (stat tiles, a chart, a panel), and the cursor on an image frames the whole of it.
 - **Redrawing** a component leaves the cursor and each window's scroll where they were.

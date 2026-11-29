@@ -701,18 +701,28 @@ Its title came, changed or went (`agent-ui-title-changed-hook')."
 ;; those views keep their buffer's own mode line instead (the editor's, as
 ;; tall as its other windows'), saying the same through
 ;; `agent-ui-pane-mode-line-text'.
-(defun agent-ui--pane-footer (count left right)
+(defun agent-ui--pane-footer (count left right &optional border)
   "The mode line of a view at the layout's bottom.
 COUNT views in all (see above): LEFT, the leftmost (what Agent UI is);
-RIGHT, the rightmost (the keys)."
+RIGHT, the rightmost (the keys).  BORDER: a terminal's window with its
+vertical border at its right (`agent-ui--pane-tty-border-p'), its bar
+filled to a column short of it (a filler to its edge showed a - in
+that column)."
   (let ((keys (and right agent-ui-pane-keys (string-replace "%" "%%" agent-ui-pane-keys))))
     (list (if left
               (propertize (if (> count 1) (format " Agent UI · %d views" count) " Agent UI")
                           'face 'agent-ui-pane-bar-name)
             "")
-          (propertize " " 'display `(space :align-to (- right ,(if keys (1+ (string-width keys)) 0)))
+          (propertize " " 'display `(space :align-to (- right ,(cond (keys (1+ (string-width keys)))
+                                                                     (border 1)
+                                                                     (t 0))))
                       'face 'agent-ui-pane-bar)
           (if keys (propertize keys 'face 'agent-ui-pane-bar-keys) ""))))
+
+(defun agent-ui--pane-tty-border-p (window)
+  "Whether WINDOW is a terminal's, its vertical border at its right."
+  (and (not (display-graphic-p (window-frame window)))
+       (not (window-at-side-p window 'right))))
 
 (defun agent-ui-pane-mode-line-text (&optional window)
   "What Agent UI's bar would say under WINDOW, as (LEFT . RIGHT).
@@ -750,7 +760,8 @@ none; closing one dismisses its view (see above)."
                             (cond ((not footer) 'none)
                                   ;; Its buffer's own, saying it.
                                   (agent-ui-pane-mode-line nil)
-                                  (t (apply #'agent-ui--pane-footer footer)))))
+                                  (t (apply #'agent-ui--pane-footer
+                                            (append footer (list (agent-ui--pane-tty-border-p cell))))))))
       (set-window-parameter cell 'delete-window #'agent-ui--pane-delete-cell)
       (set-window-dedicated-p cell t))))
 

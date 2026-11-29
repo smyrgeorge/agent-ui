@@ -29,13 +29,14 @@
 ;; coloured on a scale from the lowest to the highest (SCALE "blue": low
 ;; faint, high strong; "green-red": low good, high bad; "red-green": the
 ;; other way), or a word coloured by its state (passed, failed, flaky,
-;; skipped...), or null (empty).  Text: coloured blocks, a legend under them;
-;; GUI: SVG cells with their values.  A test's results by OS and version,
-;; flaky tests by day.
+;; skipped...), or null (empty).  Text: blocks, a word's in its state's face,
+;; a number's level its glyph too (░▒▓█: it reads in a terminal of 8
+;; colours), a legend under them; GUI: SVG cells with their values.  A
+;; test's results by OS and version, flaky tests by day.
 ;;
 ;;              mon tue wed
 ;;   lexer      ███ ███ ███
-;;   checker    ███ ░░░ ███
+;;   checker    ███ ░░░ ▓▓▓
 
 ;;; Code:
 
@@ -94,38 +95,84 @@
         (apply #'color-rgb-to-hex (append (cl-mapcar (lambda (x y) (+ (* x (- 1 share)) (* y share))) ra rb) '(2)))
       b)))
 
-(defun agent-ui-heatmap--color (props cell range)
+(defun agent-ui-heatmap--state-face (word)
+  "Return the face of a cell reading WORD (its state's; the accent's)."
+  (or (cdr (assoc (downcase word) agent-ui-heatmap--states)) 'agent-ui-accent))
+
+(defun agent-ui-heatmap--share (cell range)
+  "Return how far CELL, a number, is in RANGE: 0 (its MIN) to 1 (its MAX)."
+  (/ (- cell (car range)) (float (max 1e-9 (- (cdr range) (car range))))))
+
+(defun agent-ui-heatmap--color (props cell range &optional least)
   "Return CELL's colour (#RRGGBB), or nil (empty).
-RANGE is the (MIN . MAX) of the numbers, PROPS' scale colours them."
+RANGE is the (MIN . MAX) of the numbers, PROPS' scale colours them; on
+the blue scale, the lowest LEAST (default 0.15) of the accent's colour on
+the background."
   (cond
    ((null cell) nil)
-   ((stringp cell)
-    (agent-ui-heatmap--hex (or (cdr (assoc (downcase cell) agent-ui-heatmap--states)) 'agent-ui-accent)))
+   ((stringp cell) (agent-ui-heatmap--hex (agent-ui-heatmap--state-face cell)))
    (t
-    (let* ((share (/ (- cell (car range)) (float (max 1e-9 (- (cdr range) (car range))))))
+    (let* ((share (agent-ui-heatmap--share cell range))
+           (least (or least 0.15))
            (bg (let ((b (face-background 'default nil t))) (if (and (stringp b) (string-prefix-p "#" b)) b "#282c34"))))
       (pcase (plist-get props :scale)
         ('green-red (agent-ui-heatmap--mix (agent-ui-heatmap--hex 'agent-ui-success) (agent-ui-heatmap--hex 'agent-ui-error) share))
         ('red-green (agent-ui-heatmap--mix (agent-ui-heatmap--hex 'agent-ui-error) (agent-ui-heatmap--hex 'agent-ui-success) share))
-        (_ (agent-ui-heatmap--mix bg (agent-ui-heatmap--hex 'agent-ui-accent) (+ 0.15 (* 0.85 share)))))))))
+        (_ (agent-ui-heatmap--mix bg (agent-ui-heatmap--hex 'agent-ui-accent) (+ least (* (- 1 least) share)))))))))
 
-(defun agent-ui-heatmap--legend (props range width)
+;; AS TEXT, IN A TERMINAL
+;; A terminal of 8 or 16 colours shows each colour as the nearest it has:
+;; the doom-one hexes fallen back on there (a face's colour is a name:
+;; "green") were all its yellow, passed, flaky and failed alike, and a
+;; number's shades of blue all one.  As text, a word's cell is in its
+;; state's face (the theme's colour for it, in any terminal), and a
+;; number's level is its glyph too, ░▒▓█ from the lowest to the highest
+;; (its colour fading less: ░ in a faint colour was next to nothing): it
+;; reads without colours, in `agent-ui render' too.
+
+(defconst agent-ui-heatmap--shades "░▒▓█"
+  "A number's cell as text, by its level: the lowest quarter's first.")
+
+(defun agent-ui-heatmap--shade (share)
+  "The glyph of a number SHARE (0 to 1) of the way up its range."
+  (aref agent-ui-heatmap--shades (min 3 (floor (* 4 share)))))
+
+(defun agent-ui-heatmap--text-cell (props cell range width)
+  "CELL drawn as text, WIDTH columns of its glyph in its face.
+A word's state's face, a number's level's glyph and colour (see AS TEXT,
+IN A TERMINAL) on PROPS' scale over RANGE; null, muted dots."
+  (cond
+   ((null cell) (propertize (make-string width ?·) 'face 'agent-ui-muted))
+   ((stringp cell) (propertize (make-string width ?█) 'face (agent-ui-heatmap--state-face cell)))
+   (t (propertize (make-string width (agent-ui-heatmap--shade (agent-ui-heatmap--share cell range)))
+                  'face (list :foreground (agent-ui-heatmap--color props cell range 0.4))))))
+
+(defun agent-ui-heatmap--legend (props range width &optional text)
   "Return the legend of PROPS: the scale's ends over RANGE, and the words.
 Each word used with its colour, packed into lines of WIDTH; an item
 \\(a swatch and its word) never split (wrapped as text, a swatch was
-left at a line's end, its word on the next)."
+left at a line's end, its word on the next).  TEXT: under the text
+drawing, its swatches as its cells are (see AS TEXT, IN A TERMINAL)."
   (let* ((values (apply #'append (plist-get props :values)))
          (numbers (seq-filter #'numberp values))
          (words (delete-dups (seq-filter #'stringp values)))
+         (span (- (cdr range) (car range)))
          (items (append
                  (when numbers
                    (list (concat (propertize (agent-ui-format-number (car range)) 'face 'agent-ui-muted) " "
-                                 (mapconcat (lambda (i) (propertize "█" 'face (list :foreground (agent-ui-heatmap--color
-                                                                                                props (+ (car range) (* i 0.25 (- (cdr range) (car range))))
-                                                                                                range))))
-                                            '(0 1 2 3 4) "")
+                                 (if text
+                                     ;; Each level's glyph, once.
+                                     (mapconcat (lambda (i) (agent-ui-heatmap--text-cell
+                                                             props (+ (car range) (* i (/ span 3.0))) range 1))
+                                                '(0 1 2 3) "")
+                                   (mapconcat (lambda (i) (propertize "█" 'face (list :foreground (agent-ui-heatmap--color
+                                                                                                  props (+ (car range) (* i 0.25 span))
+                                                                                                  range))))
+                                              '(0 1 2 3 4) ""))
                                  " " (propertize (agent-ui-format-number (cdr range)) 'face 'agent-ui-muted))))
-                 (mapcar (lambda (w) (concat (propertize "█" 'face (list :foreground (agent-ui-heatmap--color props w range)))
+                 (mapcar (lambda (w) (concat (if text
+                                                 (agent-ui-heatmap--text-cell props w range 1)
+                                               (propertize "█" 'face (list :foreground (agent-ui-heatmap--color props w range))))
                                              " " (propertize w 'face 'agent-ui-muted)))
                          words))))
     (agent-ui-heatmap--pack items width)))
@@ -210,9 +257,7 @@ Its first `agent-ui-max-rows' rows, the rest said."
          ;; 6 at most: "macos…" with 72 columns free).
          (cell (max 3 (min (1+ (apply #'max (mapcar #'string-width columns)))
                            (/ (- (plist-get ctx :width) label-width 2) (max 1 (length columns))))))
-         (heads (agent-ui-heatmap--heads columns (1- cell)))
-         (block (lambda (color) (if color (propertize (make-string (1- cell) ?█) 'face (list :foreground color))
-                                  (propertize (make-string (1- cell) ?·) 'face 'agent-ui-muted)))))
+         (heads (agent-ui-heatmap--heads columns (1- cell))))
     (concat
      (make-string (+ label-width 2) ?\s)
      (string-trim-right (mapconcat (lambda (c) (agent-ui-pad c cell)) (car heads) ""))
@@ -224,7 +269,7 @@ Its first `agent-ui-max-rows' rows, the rest said."
                                     (list (car row))
                                   (agent-ui-wrap-lines (car row) (max 1 label-width)))))
                     (concat (agent-ui-pad (car labels) label-width) "  "
-                            (mapconcat (lambda (v) (funcall block (agent-ui-heatmap--color props v range)))
+                            (mapconcat (lambda (v) (agent-ui-heatmap--text-cell props v range (1- cell)))
                                        (cdr row) " ")
                             (mapconcat (lambda (l) (concat "\n" l)) (cdr labels) ""))))
                 (cl-mapcar #'cons rows (plist-get props :values)) "\n")
@@ -234,7 +279,7 @@ Its first `agent-ui-max-rows' rows, the rest said."
      (if (cdr heads) (concat "\n" (agent-ui-heatmap--key columns (plist-get ctx :width))) "")
      ;; The legend: the scale's ends, or the words used, fitted to the width.
      "\n"
-     (agent-ui-heatmap--legend props range (plist-get ctx :width)))))
+     (agent-ui-heatmap--legend props range (plist-get ctx :width) t))))
 
 (defun agent-ui-heatmap--gui (props ctx)
   "Draw heatmap PROPS as an image, as CTX says.

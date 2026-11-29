@@ -218,7 +218,36 @@ how to install it."
   (cl-letf (((symbol-function 'image-type-available-p) #'ignore))
     (should (eq (agent-ui-test-doctor-status (agent-ui-doctor--svg)) 'warn)))
   ;; In batch: no graphical frame.
-  (should (eq (agent-ui-test-doctor-status (agent-ui-doctor--graphics)) 'warn)))
+  (should (eq (agent-ui-test-doctor-status (agent-ui-doctor--graphics)) 'warn))
+  ;; What a terminal shows instead, said (not "not shown").
+  (should (string-match-p "diagrams as their source, formulas in Unicode"
+                          (plist-get (agent-ui-doctor--graphics) :detail))))
+
+(ert-deftest agent-ui-doctor/the-terminal ()
+  "Each terminal Emacs is in: its colours (8 or 16: a warning) and its coding
+system (not UTF-8: a warning); none in batch (the initial terminal's frame,
+never shown)."
+  (should-not (agent-ui-doctor--terminal))
+  (let ((colors 256) (coding 'utf-8-unix))
+    (cl-letf (((symbol-function 'frame-list) (lambda () '(tty)))
+              ((symbol-function 'display-graphic-p) #'ignore)
+              ((symbol-function 'frame-terminal) (lambda (&optional _) 'term))
+              ((symbol-function 'terminal-name) (lambda (&optional _) "/dev/ttys004"))
+              ((symbol-function 'display-color-cells) (lambda (&optional _) colors))
+              ((symbol-function 'terminal-coding-system) (lambda (&optional _) coding)))
+      (should (equal (agent-ui-doctor--terminal)
+                     '((:group "Optional" :name "Terminal" :status ok :detail "/dev/ttys004: 256 colours, UTF-8"))))
+      (setq colors 16777216)
+      (should (string-match-p ": 24-bit colours" (plist-get (car (agent-ui-doctor--terminal)) :detail)))
+      (setq colors 8)
+      (let ((check (car (agent-ui-doctor--terminal))))
+        (should (eq (plist-get check :status) 'warn))
+        (should (string-match-p "8 colours" (plist-get check :detail)))
+        (should (string-match-p "xterm-256color" (plist-get check :fix))))
+      (setq colors 256 coding 'us-ascii)
+      (let ((check (car (agent-ui-doctor--terminal))))
+        (should (eq (plist-get check :status) 'warn))
+        (should (string-match-p "not UTF-8" (plist-get check :detail)))))))
 
 (ert-deftest agent-ui-doctor/a-check-failing ()
   "A check that signals is a failure said, the others made all the same."

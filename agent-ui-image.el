@@ -42,10 +42,47 @@
 (require 'agent-ui-canvas)
 
 (declare-function image-supported-file-p "image")
+(declare-function w32-shell-execute "w32fns.c")
 
-(defcustom agent-ui-open-file-function #'find-file-other-window
+(defcustom agent-ui-open-file-function #'agent-ui-open-file
   "Opens a file a component shows (an image), given its name."
   :type 'function :group 'agent-ui)
+
+;; OPENING A FILE IN A TERMINAL
+;; A frame that shows no images (a terminal's) opened a PNG as its bytes,
+;; in fundamental mode, "Display does not support images".  There, a
+;; picture or a PDF opens in the system's viewer (open, xdg-open); any other
+;; file, and every file in the GUI, in Emacs.
+(defconst agent-ui--viewed-extensions
+  '("png" "jpg" "jpeg" "gif" "webp" "svg" "bmp" "tif" "tiff" "ico" "avif" "heic" "pdf")
+  "The files a frame showing no images opens in the system's viewer.")
+
+(defun agent-ui--system-opener ()
+  "The program opening a file in the system's viewer, or nil if none."
+  (seq-find #'executable-find
+            (pcase system-type
+              ('darwin '("open"))
+              ((or 'windows-nt 'cygwin 'ms-dos) nil)
+              (_ '("xdg-open" "gio")))))
+
+(defun agent-ui-open-file (file)
+  "Open FILE, a component's: in Emacs, in another window.
+In a frame that shows no images (a terminal), a picture or a PDF opens in
+the system's viewer instead (see OPENING A FILE IN A TERMINAL)."
+  (if (or (display-images-p)
+          (not (member (downcase (or (file-name-extension file) "")) agent-ui--viewed-extensions)))
+      (find-file-other-window file)
+    (let ((opener (agent-ui--system-opener)))
+      (cond
+       ((fboundp 'w32-shell-execute) (w32-shell-execute "open" file))
+       (opener
+        (if (equal opener "gio")
+            (call-process opener nil 0 nil "open" file)
+          (call-process opener nil 0 nil file))
+        (message "Opened %s in the system's viewer (this frame shows no images)"
+                 (abbreviate-file-name file)))
+       (t (user-error "This frame shows no images, and no viewer was found to open %s"
+                      (abbreviate-file-name file)))))))
 
 (defcustom agent-ui-image-cache-directory (locate-user-emacs-file "agent-ui/images/")
   "Where images from URLs are kept once downloaded."

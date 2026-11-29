@@ -64,6 +64,7 @@ The type's name is a symbol of `a-z`, `0-9` and `-`. Its documentation string is
 | `:graphic` | Non-nil in a graphical frame. |
 | `:tick` | Counts up, for animations. |
 | `:char-width`, `:line-height` | A character's width and a line's height in pixels, to size an image to the text. |
+| `:colors` | How many colours the frame shows, where it's known: a terminal's 8, 16 or 256. Don't tell things apart by colour alone where it's few (a glyph, a word too). |
 | `:still` | Non-nil for a still picture (a snapshot): draw no buttons, since they'd do nothing there. |
 | `:id` | The component's id, on a canvas. |
 | `:border-title` | Its title, for a type whose `:framed` said so: draw it in its frame. Nil otherwise. |

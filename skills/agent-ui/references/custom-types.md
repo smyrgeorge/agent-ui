@@ -40,8 +40,9 @@ kept (it doesn't compile, its example doesn't draw): fix it and define it again.
 - `:text (lambda (PROPS CTX) ...)` returns a string, maybe with faces (`agent-ui-accent`, `agent-ui-muted`,
   `agent-ui-success`, `agent-ui-warning`, `agent-ui-error`, `bold`). PROPS: the properties, defaults filled; CTX:
   `:width` (columns: fit it), `:graphic`, `:tick` (counts up, for animations), `:char-width` and `:line-height`
-  (pixels, for an SVG), `:still` (a snapshot: draw no buttons, they'd do nothing there). Keep it quick: it runs in
-  the user's Emacs, on each change.
+  (pixels, for an SVG), `:colors` (a terminal's colours, 8, 16, 256, where known: few, don't tell things apart by
+  colour alone), `:still` (a snapshot: draw no buttons, they'd do nothing there). `:text` is what a terminal shows:
+  keep it readable there. Keep it quick: it runs in the user's Emacs, on each change.
 - Optional: `:gui` (the same, for a graphic frame: a string with an SVG image, see `svg.el`), `:check` (more than
   each property's kind: signal with `agent-ui--fail`), `:append` (how lists grow), `:animated` (t, or a function of
   PROPS), `:prepare` (the component as it's kept: what it notes as time passes), `:extend` (for a long one appended to:

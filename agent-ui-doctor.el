@@ -87,7 +87,7 @@
     agent-ui-doctor--files agent-ui-doctor--command
     agent-ui-doctor--server agent-ui-doctor--emacsclient agent-ui-doctor--bash
     agent-ui-doctor--mode agent-ui-doctor--agent-shell agent-ui-doctor--mcp
-    agent-ui-doctor--svg agent-ui-doctor--graphics agent-ui-doctor--mermaid
+    agent-ui-doctor--svg agent-ui-doctor--graphics agent-ui-doctor--terminal agent-ui-doctor--mermaid
     agent-ui-doctor--math agent-ui-doctor--curl agent-ui-doctor--pdf
     agent-ui-doctor--markdown agent-ui-doctor--git agent-ui-doctor--icons)
   "The checks `agent-ui-doctor' makes, in order.
@@ -363,8 +363,40 @@ how to install it."
   (if (seq-some #'display-graphic-p (frame-list))
       (agent-ui-doctor--check "Optional" "Graphical frame" 'ok "drawings shown as images")
     (agent-ui-doctor--check "Optional" "Graphical frame" 'warn
-                            "terminal frames only: components drawn as text, diagrams and formulas not shown"
+                            "terminal frames only: components drawn as text, diagrams as their source, formulas in Unicode, images as a line naming them"
                             "A graphical frame (emacsclient -c), for images")))
+
+;; A TERMINAL'S FRAMES
+;; Each terminal showing Emacs: its colours (8 or 16: some of its theme's
+;; colours alike, the spinner not glowing), and its coding system (not
+;; UTF-8: the borders, bars and marks drawn as ?).  Only where there's one:
+;; not the initial terminal's frame (batch's, a daemon's F1), never shown.
+(defun agent-ui-doctor--terminal ()
+  "The terminals Emacs is in: their colours and their coding system."
+  (let ((terminals (delete-dups
+                    (seq-remove (lambda (terminal) (equal (terminal-name terminal) "initial_terminal"))
+                                (mapcar #'frame-terminal (seq-remove #'display-graphic-p (frame-list)))))))
+    (mapcar (lambda (terminal)
+              (let* ((frame (seq-find (lambda (f) (eq (frame-terminal f) terminal)) (frame-list)))
+                     (colors (display-color-cells frame))
+                     (coding (terminal-coding-system terminal))
+                     (utf-8 (and coding (eq (coding-system-base coding) 'utf-8)))
+                     (name (or (terminal-name terminal) "a terminal")))
+                (cond
+                 ((not utf-8)
+                  (agent-ui-doctor--check "Optional" "Terminal" 'warn
+                                          (format "%s: its coding system is %s, not UTF-8: borders, bars and marks shown as ?"
+                                                  name (or coding "none"))
+                                          "A UTF-8 locale (LANG=en_US.UTF-8), or M-x set-terminal-coding-system utf-8"))
+                 ((< 0 colors 256)
+                  (agent-ui-doctor--check "Optional" "Terminal" 'warn
+                                          (format "%s: %d colours: some of the theme's colours look alike"
+                                                  name colors)
+                                          "A terminal of 256 colours or more (TERM=xterm-256color; COLORTERM=truecolor for 24-bit)"))
+                 (t (agent-ui-doctor--check "Optional" "Terminal" 'ok
+                                            (format "%s: %s colours, UTF-8" name
+                                                    (if (> colors 256) "24-bit" colors)))))))
+            terminals)))
 
 (defun agent-ui-doctor--mermaid ()
   "Mermaid's CLI, mmdc: mermaid diagrams."

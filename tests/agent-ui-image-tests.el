@@ -36,6 +36,32 @@
     (should (functionp (get-text-property 0 'agent-ui-action text))))
   (should (string-match-p "width is a percentage" (agent-ui-test-aue-error '(:type "image" :file "a.png" :width 0)))))
 
+(ert-deftest agent-ui-components/image-opened-in-a-viewer-in-a-terminal ()
+  "RET on a picture in a frame showing no images (a terminal's) opens it in
+the system's viewer (it opened in Emacs as its bytes, \"Display does not
+support images\"); any other file, and every file where images show, in
+Emacs."
+  (should (eq agent-ui-open-file-function #'agent-ui-open-file))
+  (let ((found nil) (run nil) (images nil))
+    (cl-letf (((symbol-function 'display-images-p) (lambda (&rest _) images))
+              ((symbol-function 'find-file-other-window) (lambda (file) (push (list 'emacs file) found)))
+              ((symbol-function 'agent-ui--system-opener) (lambda () "xdg-open"))
+              ((symbol-function 'call-process) (lambda (program _in _out _show &rest args)
+                                                 (push (cons program args) run) 0))
+              ((symbol-function 'message) #'ignore))
+      (agent-ui-open-file "/tmp/shot.PNG")
+      (agent-ui-open-file "/tmp/report.pdf")
+      (agent-ui-open-file "/tmp/parser.c")
+      (setq images t)
+      (agent-ui-open-file "/tmp/shot.png"))
+    (should (equal (reverse run) '(("xdg-open" "/tmp/shot.PNG") ("xdg-open" "/tmp/report.pdf"))))
+    (should (equal (reverse found) '((emacs "/tmp/parser.c") (emacs "/tmp/shot.png")))))
+  ;; No viewer: said.
+  (cl-letf (((symbol-function 'display-images-p) #'ignore)
+            ((symbol-function 'agent-ui--system-opener) #'ignore))
+    (unless (fboundp 'w32-shell-execute)
+      (should-error (agent-ui-open-file "/tmp/shot.png") :type 'user-error))))
+
 ;; doom-nwj.34
 (ert-deftest agent-ui-components/image-not-a-file-never-opened ()
   "An image whose file isn't a regular one (a FIFO, a device): never opened

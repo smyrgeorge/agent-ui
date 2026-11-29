@@ -29,11 +29,12 @@
 ;; seconds (from any origin), or timestamps (2026-11-09T12:01:00Z, as date
 ;; parses them); a task without END nor DURATION runs, until now (with
 ;; timestamps: growing, redrawn).  STATUS running, done, failed, queued
-;; colours it.  Text: blocks per slice of time, a scale under them; GUI: SVG.
+;; colours it (as text, a failed one's time marked ✗ too, a queued one's bar
+;; ░).  Text: blocks per slice of time, a scale under them; GUI: SVG.
 ;; For CI jobs, parallel test shards, a trace's spans.
 ;;
 ;;   build   ████████                      8s
-;;   test-1          ██████████████        14s
+;;   test-1          ██████████████        14s ✗
 ;;   test-2          ████████████▒▒▒       running
 ;;           0s                 12s        24s
 
@@ -147,9 +148,15 @@ Running ones end now (or at the latest end), now in whole seconds
       (let* ((span (agent-ui-timeline--span props))
              (from (car span)) (length (- (cdr span) from))
              (shown (seq-take tasks agent-ui-max-rows))
+             ;; A failed task's time marked ✗ (its colour alone said it: alike
+             ;; in a terminal of 8 colours), as a running one says it runs
+             ;; and a queued one's bar is ░.
              (times (mapcar (lambda (task)
-                              (if (eq (plist-get task :status) 'running) "running"
-                                (agent-ui-format-time-taken (- (agent-ui-timeline--end task span) (plist-get task :start)))))
+                              (pcase (plist-get task :status)
+                                ('running "running")
+                                (status (concat (agent-ui-format-time-taken
+                                                 (- (agent-ui-timeline--end task span) (plist-get task :start)))
+                                                (if (eq status 'failed) " ✗" "")))))
                             shown))
              (time-width (apply #'max (mapcar #'string-width times)))
              ;; The names' column shrinks first, then the bars, to a column
