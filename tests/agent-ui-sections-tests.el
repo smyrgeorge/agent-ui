@@ -633,6 +633,36 @@ but those of a section hosting a session's canvas, to that session."
       (should (equal (plist-get (car inserted) :shell-buffer) session))
       (should (equal (plist-get (car inserted) :text) "Answer to confirm ask (The agent's?): proceed")))))
 
+(ert-deftest agent-ui-sections/a-panel-s-child-answered-as-its-own ()
+  "A button of a panel's child, pressed in a canvas answering itself: its
+answer function gets the child's key (in its panel's section), not its
+panel's; a top-level panel's child, its id."
+  (agent-ui-test-aus
+    (let ((answered nil))
+      (with-current-buffer canvas
+        (setq-local agent-ui-answer-function (lambda (prompt _submit key) (push (cons prompt key) answered))))
+      (agent-ui-section canvas "run")
+      (agent-ui-show '(:id "box" :type "panel" :title "Box"
+                       :children ((:id "ask" :type "text" :text "In a section"
+                                       :actions ((:label "Allow" :prompt "allow")))))
+                     :canvas canvas :section "run")
+      (agent-ui-show '(:id "top" :type "panel"
+                       :children ((:id "git" :type "text" :text "At the top"
+                                       :actions ((:label "Magit" :prompt "magit")))))
+                     :canvas canvas)
+      (with-current-buffer canvas
+        (dolist (label '("⏵ Allow" "⏵ Magit"))
+          (agent-ui--flush)
+          (goto-char (point-min))
+          (search-forward label)
+          (goto-char (match-beginning 0))
+          (should (equal (agent-ui--key-at (point)) (if (equal label "⏵ Allow") "run/ask" "git")))
+          (agent-ui-button-press)))
+      (should (equal (reverse answered) '(("allow" . "run/ask") ("magit" . "git"))))
+      ;; A component on its own: its key, as before.
+      (should (equal (agent-ui--key-at 0 (propertize "x" 'agent-ui-id "run/plan")) "run/plan"))
+      (should-not (agent-ui--key-at 0 "x")))))
+
 (ert-deftest agent-ui-sections/ret-on-a-divider ()
   "RET on a divider: its section's :open, if it has one; else it folds, as
 TAB; its help says so."

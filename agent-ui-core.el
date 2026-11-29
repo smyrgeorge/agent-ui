@@ -1247,6 +1247,18 @@ A canvas draws what changed first (agent-ui-canvas.el), so the action is
 its current drawing's, not the one before a change just made (pressed
 again at once).")
 
+(defun agent-ui--key-at (pos &optional object)
+  "The key of the component drawn at POS (of OBJECT: a buffer, a string).
+Its id; in a section, SECTION/ID; a panel's child's (`agent-ui-child'), in
+its panel's section, if it's in one: its own, not its panel's.  Nil if
+none is drawn there."
+  (let ((top (get-text-property pos 'agent-ui-id object))
+        (child (get-text-property pos 'agent-ui-child object)))
+    (cond ((not child) top)
+          ((and (stringp top) (string-search "/" top))
+           (concat (substring top 0 (string-search "/" top)) "/" child))
+          (t child))))
+
 (defun agent-ui-button-press (&optional event)
   "Call the action of the button at point (or EVENT's).
 A click: the region its press left (see `agent-ui-button-map') dropped first."
@@ -1260,10 +1272,10 @@ A click: the region its press left (see `agent-ui-button-map') dropped first."
          (buffer (if (mouse-event-p event) (window-buffer (posn-window (event-end event))) (current-buffer)))
          (action (get-text-property pos 'agent-ui-action buffer)))
     ;; In the button's buffer: its action may ask it (a canvas: its session,
-    ;; or its component's, `agent-ui-pressed').
+    ;; or its component's, `agent-ui-pressed': a panel's child's its own).
     (if action
         (with-current-buffer buffer
-          (let ((agent-ui-pressed (get-text-property pos 'agent-ui-id)))
+          (let ((agent-ui-pressed (agent-ui--key-at pos)))
             (funcall action)))
       (user-error "Nothing to do here"))))
 

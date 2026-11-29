@@ -482,8 +482,8 @@ answered) is the canvas's.  A project's dashboard (agent-ui-dashboards.el),
 of no session: the session working in its project, the latest."
   (let* ((canvas (derived-mode-p 'agent-ui-canvas-mode))
          ;; Its component: the button's, else the one at point (a key's
-         ;; action, a slider's h / l).
-         (key (or agent-ui-pressed (and canvas (get-text-property (point) 'agent-ui-id))))
+         ;; action, a slider's h / l); a panel's child's its own.
+         (key (or agent-ui-pressed (and canvas (agent-ui--key-at (point)))))
          (hosted (and canvas key (agent-ui--key-hosts (current-buffer) key)))
          (session (and canvas
                        (not (and agent-ui-answer-function (not hosted)))

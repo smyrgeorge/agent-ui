@@ -76,7 +76,7 @@ are their ids: `plan` in one section isn't `plan` in another.
 
 A canvas of no session can handle its buttons and questions itself. Set `agent-ui-answer-function` (buffer-local) in
 it to a function called with each action's PROMPT, whether it's to be submitted, and its component's key
-(`SECTION/ID` in a section), instead of putting the prompt into a session. An action's `help` is then shown when its
+(`SECTION/ID` in a section; a panel's child's own, not its panel's), instead of putting the prompt into a session. An action's `help` is then shown when its
 button is hovered, as `RET: HELP`. A section hosting a session's canvas still answers to that session.
 
 | Function | What it does |
