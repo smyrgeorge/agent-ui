@@ -711,6 +711,61 @@ showed another buffer goes back to it; a frame's last window stays."
         (agent-ui-clear)
         (should (window-live-p (selected-window)))))))
 
+(defun agent-ui-test-auc-shown (window)
+  "WINDOW's buffer's `window-buffer-change-functions' run, as redisplay
+does (batch Emacs's doesn't)."
+  (with-current-buffer (window-buffer window)
+    (run-hook-with-args 'window-buffer-change-functions window)))
+
+(ert-deftest agent-ui-canvas/emptied-out-of-sight-closes-once-shown ()
+  "Emptied while its window wasn't live (another workspace's, a window
+configuration saved): that window, restored, closes once it shows it (it
+stayed, empty), as its pane would have: back to the buffer before it, or
+deleted when made for it. Shown again with a component, or a canvas never
+emptied (fresh), it stays."
+  (agent-ui-test-auc
+    (let ((other (get-buffer-create "*test-before*")))
+      (unwind-protect
+          (save-window-excursion
+            (delete-other-windows)
+            (set-window-buffer (selected-window) other)
+            ;; A fresh canvas shown empty: stays.
+            (set-window-buffer (selected-window) canvas)
+            (agent-ui-test-auc-shown (selected-window))
+            (should (eq (window-buffer (selected-window)) canvas))
+            ;; A tab beside the buffer before it (as the workspace had it).
+            (agent-ui-show '(:id "a" :type "meter"))
+            (let ((state (window-state-get (frame-root-window) t)))
+              ;; Out of sight (the workspace left): no live window shows it.
+              (set-window-buffer (selected-window) other)
+              (should-not (get-buffer-window canvas t))
+              (agent-ui-remove "a")
+              (should (buffer-live-p canvas))
+              ;; Back (the workspace's layout restored): the canvas, empty.
+              (window-state-put state (frame-root-window))
+              (should (eq (window-buffer (selected-window)) canvas))
+              (agent-ui-test-auc-shown (selected-window))
+              (should (eq (window-buffer (selected-window)) other))
+              ;; Its own pane, made for it: deleted.
+              (let ((pane (split-window (selected-window) nil 'right)))
+                (set-window-buffer pane canvas)
+                (set-window-prev-buffers pane nil)
+                (agent-ui-test-auc-shown pane)
+                (should-not (window-live-p pane)))
+              ;; Shown again with a component: it stays, as before.
+              (agent-ui-show '(:id "b" :type "meter"))
+              (set-window-buffer (selected-window) canvas)
+              (agent-ui-test-auc-shown (selected-window))
+              (should (eq (window-buffer (selected-window)) canvas))
+              ;; The hook run for a window it just left (redisplay runs it
+              ;; for the buffer before too): that window left alone.
+              (agent-ui-remove "b")
+              (set-window-buffer (selected-window) other)
+              (with-current-buffer canvas
+                (run-hook-with-args 'window-buffer-change-functions (selected-window)))
+              (should (eq (window-buffer (selected-window)) other))))
+        (kill-buffer other)))))
+
 ;; ====== ANIMATION ======
 
 (ert-deftest agent-ui-canvas/animated-while-there-are ()

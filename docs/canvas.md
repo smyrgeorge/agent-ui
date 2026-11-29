@@ -36,7 +36,8 @@ Components that ask have a few keys of their own, listed in [Components](compone
 - **Closing it.** `q` closes it for good, with its components, and kills its buffer. A session's saved components come
   back when the session is resumed; a component the agent updates after you closed the canvas is gone.
 - **Emptied.** A canvas cleared, or whose last component is removed, hides. It closes with its session, its buffer
-  killed.
+  killed. A window that showed it out of sight then (another workspace's, a saved window configuration) closes as soon
+  as it's shown again.
 - **Without a session** (an agent in a terminal, the command run from a plain shell), a canvas opens in a window of its
   own, through `agent-ui-display-function`.
 - **Other canvases.** Besides its own canvas, a session may have others, named (`--canvas tests` on the command line,

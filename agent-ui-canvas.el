@@ -181,6 +181,8 @@ it's drawn otherwise."
 (defvar-local agent-ui--canvas-name nil "This canvas's name.")
 (defvar-local agent-ui--entries nil "This canvas's components, by id.")
 (defvar-local agent-ui--order nil "This canvas's components' ids, in order.")
+(defvar-local agent-ui--emptied nil
+  "Non-nil once this canvas was emptied (`agent-ui--close-if-empty').")
 (defvar-local agent-ui--dirty nil "Ids of the components to redraw.")
 (defvar-local agent-ui--redraw-timer nil)
 (defvar-local agent-ui--animation-timer nil)
@@ -1005,8 +1007,13 @@ Or if a section runs; stop it if none is.  Its animated components kept
 
 (defun agent-ui--shown (window)
   "WINDOW shows the canvas now (its `window-buffer-change-functions').
-Its animation, stopped while it was in no window, started again."
-  (with-current-buffer (window-buffer window)
+The canvas is current: WINDOW showed it until now, or shows it now.
+Its animation, stopped while it was in no window, started again.  The
+canvas emptied and still empty, in WINDOW: WINDOW closes, as its panes
+did then.  It wasn't live when the canvas emptied (another workspace's,
+in a window configuration saved), its layout restored now."
+  (if (and agent-ui--emptied (agent-ui--empty-p) (eq (window-buffer window) (current-buffer)))
+      (agent-ui--close-empty-window window (current-buffer))
     (agent-ui--animate)))
 
 (defun agent-ui--frame (buffer)
@@ -1474,24 +1481,31 @@ it's a tab beside, a session's: `agent-ui-share-window-functions'); one it
 alone showed is deleted, but a frame's last.  The canvas itself stays, with
 its session (unless `agent-ui-close-emptied-functions' say, once it's
 emptied: `agent-ui--close-emptied'); the next component shown opens a pane
-again."
+again.  A window showing it that isn't live now (another workspace's, in a
+window configuration saved) closes once it shows it again: `agent-ui--shown'."
   (when (agent-ui--empty-p)
-    ;; The current buffer kept: deleting a selected window selects another,
-    ;; its buffer current then (what called this goes on in the canvas).
-    (save-current-buffer
-      (let ((canvas (current-buffer)))
-        (dolist (window (get-buffer-window-list canvas nil t))
-          (let* ((other (lambda (test)
-                          (seq-some (lambda (entry) (and (buffer-live-p (car entry)) (not (eq (car entry) canvas))
-                                                         (funcall test (car entry))))
-                                    (window-prev-buffers window))))
-                 (made (eq (car-safe (window-parameter window 'quit-restore)) 'window))
-                 (before (funcall other #'always))
-                 (canvas-before (funcall other (lambda (b) (eq (buffer-local-value 'major-mode b)
-                                                               'agent-ui-canvas-mode)))))
-            (cond ((and (not canvas-before) (or made (not before)) (eq (window-deletable-p window) t))
-                   (delete-window window))
-                  (before (switch-to-prev-buffer window 'bury)))))))))
+    (setq agent-ui--emptied t)
+    (let ((canvas (current-buffer)))
+      (dolist (window (get-buffer-window-list canvas nil t))
+        (agent-ui--close-empty-window window canvas)))))
+
+(defun agent-ui--close-empty-window (window canvas)
+  "WINDOW, showing CANVAS left empty, closed (see `agent-ui--close-if-empty')."
+  ;; The current buffer kept: deleting a selected window selects another,
+  ;; its buffer current then (what called this goes on in the canvas).
+  (save-current-buffer
+    (when (and (window-live-p window) (eq (window-buffer window) canvas))
+      (let* ((other (lambda (test)
+                      (seq-some (lambda (entry) (and (buffer-live-p (car entry)) (not (eq (car entry) canvas))
+                                                     (funcall test (car entry))))
+                                (window-prev-buffers window))))
+             (made (eq (car-safe (window-parameter window 'quit-restore)) 'window))
+             (before (funcall other #'always))
+             (canvas-before (funcall other (lambda (b) (eq (buffer-local-value 'major-mode b)
+                                                           'agent-ui-canvas-mode)))))
+        (cond ((and (not canvas-before) (or made (not before)) (eq (window-deletable-p window) t))
+               (delete-window window))
+              (before (switch-to-prev-buffer window 'bury)))))))
 
 (defun agent-ui--close-emptied (canvas)
   "CANVAS, left without components, killed if it's to be.
