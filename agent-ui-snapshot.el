@@ -97,7 +97,7 @@ terminal's theme gives names: brightblack isn't CSS's, and its text was
 drawn black), else as it is."
   (if (or (not (stringp color)) (string-prefix-p "#" color))
       color
-    (if-let* ((rgb (ignore-errors (color-name-to-rgb color))))
+    (if-let* ((rgb (color-name-to-rgb color)))
         (apply #'color-rgb-to-hex (append rgb '(2)))
       color)))
 

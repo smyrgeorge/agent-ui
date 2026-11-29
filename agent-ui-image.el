@@ -42,7 +42,7 @@
 (require 'agent-ui-canvas)
 
 (declare-function image-supported-file-p "image")
-(declare-function w32-shell-execute "w32fns.c")
+(declare-function w32-shell-execute "ext:w32fns.c")
 
 (defcustom agent-ui-open-file-function #'agent-ui-open-file
   "Opens a file a component shows (an image), given its name."
