@@ -978,8 +978,11 @@ drawn again, for their new cells.  Their windows' size in pixels stays:
               agent-ui--order))
 
 (defun agent-ui--running-sections ()
-  "The current canvas's sections running: their mark glows."
-  (seq-filter (lambda (section) (eq (agent-ui--section-state section) 'running)) agent-ui--sections))
+  "The current canvas's sections running: their mark glows.
+Those with a divider: one with none (PLAIN) shows no mark to glow."
+  (seq-filter (lambda (section) (and (eq (agent-ui--section-state section) 'running)
+                                     (not (agent-ui--section-plain section))))
+              agent-ui--sections))
 
 (defun agent-ui--animate ()
   "Start the current canvas's animation timer if a component is animated.
@@ -1612,7 +1615,10 @@ TYPE); none if it isn't there."
 ;; id has no /: a key is never an id); its hooks, its buttons, its timers
 ;; get keys.  Each call (`agent-ui-show'...) is in a section, its :section,
 ;; or by keys (none given).  TAB (or RET, a click) on a divider folds its
-;; section to it, and again unfolds it.
+;; section to it, and again unfolds it.  A section with no divider (its
+;; :divider nil) keeps its components in their place among the others,
+;; nothing drawn above them: what it shows draws its own (a titled
+;; panel's border).  It's never folded: nothing would unfold it.
 ;;
 ;; A canvas, a session's, can be shown in a section of another
 ;; (`agent-ui-host'): everything shown in it (its session's other canvases
@@ -1626,8 +1632,9 @@ FOLDED, where its divider is drawn (START and END markers, as an entry's: a
 blank line after it), the OVERLAY hiding it folded, the canvas it HOSTS (a
 name, or nil), what RET on its divider does (OPEN: a function, or nil:
 folds it), what it says while it holds nothing (EMPTY: a line under its
-divider, or nil)."
-  name title state note folded start end overlay hosts open empty)
+divider, or nil), whether it has none (PLAIN: nothing drawn, its blank
+line hidden)."
+  name title state note folded start end overlay hosts open empty plain)
 
 (defface agent-ui-section-title '((t :inherit agent-ui-title))
   "A section's title, on its divider."
@@ -1751,19 +1758,29 @@ many components it holds, a rule to the width."
 
 (defun agent-ui--draw-section (section ctx)
   "Draw SECTION's divider again for CTX, in its place.
-As `agent-ui--draw' a component."
+As `agent-ui--draw' a component.  One with none (PLAIN): nothing, its
+line and the blank line after it hidden, its components where they'd be
+without it."
   (agent-ui--drawn-at ctx)
   (let* ((inhibit-read-only t)
          (start (agent-ui--section-start section))
          (end (agent-ui--section-end section))
-         (places (agent-ui--places-in start end)))
+         (places (agent-ui--places-in start end))
+         (plain (agent-ui--section-plain section)))
     (save-excursion
       (delete-region start end)
       (goto-char start)
-      (insert (propertize (agent-ui--even (agent-ui--divider section ctx))
-                          'agent-ui-section (agent-ui--section-name section)
-                          'keymap agent-ui-section-map))
-      (set-marker end (point)))
+      (unless plain
+        (insert (propertize (agent-ui--even (agent-ui--divider section ctx))
+                            'agent-ui-section (agent-ui--section-name section)
+                            'keymap agent-ui-section-map)))
+      (set-marker end (point))
+      ;; Its line's end and the blank line after it (`agent-ui--make-room'):
+      ;; hidden with no divider, shown with one.
+      (let ((after (min (point-max) (+ end 2))))
+        (if plain
+            (put-text-property end after 'invisible t)
+          (remove-text-properties end after '(invisible nil)))))
     (when places
       (agent-ui--restore-places places start end))))
 
@@ -1786,15 +1803,28 @@ holding nothing (empty), its fold kept on what it holds."
 (defun agent-ui--fold-refresh ()
   "The current canvas's folded sections hidden but their dividers.
 From the end of a divider's line to the next divider (or the canvas's
-end)."
-  (cl-loop for (section next) on agent-ui--sections
+end).  Before the components of a section with no divider, the blank
+line before them kept: they aren't the folded one's, nor under its
+divider."
+  (cl-loop for (section . rest) on agent-ui--sections
            do (let ((overlay (agent-ui--section-overlay section)))
                 (if (not (agent-ui--section-folded section))
                     (when overlay
                       (delete-overlay overlay)
                       (setf (agent-ui--section-overlay section) nil))
-                  (let ((beg (min (point-max) (1+ (agent-ui--section-end section))))
-                        (end (if next (agent-ui--section-start next) (point-max))))
+                  (let* ((beg (min (point-max) (1+ (agent-ui--section-end section))))
+                         ;; What's shown after it: a divider, or the
+                         ;; components of a section with none (one with
+                         ;; none holding nothing shows nothing: hidden too).
+                         (after (seq-find (lambda (s) (or (not (agent-ui--section-plain s))
+                                                          (agent-ui--section-keys (agent-ui--section-name s))))
+                                          rest))
+                         (end (cond ((null after) (point-max))
+                                    ;; Up to the blank line before the
+                                    ;; next section (this one's last).
+                                    ((agent-ui--section-plain after)
+                                     (max beg (1- (agent-ui--section-start (car rest)))))
+                                    (t (agent-ui--section-start after)))))
                     (if overlay
                         (move-overlay overlay beg end)
                       (setq overlay (make-overlay beg end nil t nil))
@@ -1805,20 +1835,22 @@ end)."
 
 (defun agent-ui--fold (section fold)
   "SECTION of the current canvas folded (FOLD non-nil) or unfolded.
-Its divider redrawn; folded, the points inside it put on its divider."
-  (unless (eq (and fold t) (agent-ui--section-folded section))
-    (setf (agent-ui--section-folded section) (and fold t))
-    (agent-ui--fold-refresh)
-    (when-let* ((fold)
-                (overlay (agent-ui--section-overlay section))
-                (divider (marker-position (agent-ui--section-start section))))
-      (let ((inside (lambda (pos) (and (>= pos (overlay-start overlay)) (< pos (overlay-end overlay))))))
-        (when (funcall inside (point))
-          (goto-char divider))
-        (dolist (window (get-buffer-window-list (current-buffer) nil t))
-          (when (funcall inside (window-point window))
-            (set-window-point window divider)))))
-    (agent-ui--dirty-section section)))
+Its divider redrawn; folded, the points inside it put on its divider.
+One with no divider (PLAIN) is never folded: nothing would unfold it."
+  (let ((fold (and fold (not (agent-ui--section-plain section)) t)))
+    (unless (eq fold (agent-ui--section-folded section))
+      (setf (agent-ui--section-folded section) fold)
+      (agent-ui--fold-refresh)
+      (when-let* ((fold)
+                  (overlay (agent-ui--section-overlay section))
+                  (divider (marker-position (agent-ui--section-start section))))
+        (let ((inside (lambda (pos) (and (>= pos (overlay-start overlay)) (< pos (overlay-end overlay))))))
+          (when (funcall inside (point))
+            (goto-char divider))
+          (dolist (window (get-buffer-window-list (current-buffer) nil t))
+            (when (funcall inside (window-point window))
+              (set-window-point window divider)))))
+      (agent-ui--dirty-section section))))
 
 (defun agent-ui--fold-opened (overlay)
   "OVERLAY's section unfolded: isearch found something in it."
@@ -1872,19 +1904,24 @@ if it starts out of its view."
 ;; ------ Making, changing, removing ------
 
 (cl-defun agent-ui-section (canvas name &key (title nil title-p) (state nil state-p) (note nil note-p)
-                                   (folded nil folded-p) (open nil open-p) (empty nil empty-p) after)
+                                   (folded nil folded-p) (open nil open-p) (empty nil empty-p)
+                                   (divider nil divider-p) after)
   "Make section NAME of CANVAS, or change it.
 CANVAS is a buffer, or a canvas's name: made if it isn't there.  TITLE:
-what its divider says (default: NAME);
-STATE: its mark, one of `agent-ui-section-states' (`running', `needs-you',
-`waiting', `paused', `done', `failed'; nil: none); NOTE: a few words after
-it (3m); FOLDED: folded to its divider; OPEN: a function RET on its
-divider calls (else RET folds it, as TAB); EMPTY: a line it shows under
-its divider while it holds nothing (an agent's that has shown nothing
-yet).  A new one goes AFTER section AFTER
-\(its components), else at the end; the canvas shown if it's in no window.
-Given again, only what's given changes.  Returns NAME.  Signals
-`agent-ui-error' if something's wrong."
+what its divider says (default: NAME); STATE: its mark, one of
+`agent-ui-section-states' (`running', `needs-you', `waiting', `paused',
+`done', `failed'; nil: none); NOTE: a few words after it (3m); FOLDED:
+folded to its divider; OPEN: a function RET on its divider calls (else
+RET folds it, as TAB); EMPTY: a line it shows under its divider while it
+holds nothing (an agent's that has shown nothing yet).  DIVIDER nil (or
+:false): none, nothing drawn above its components (they draw their own:
+a titled panel), only their place among the others its own (t, the
+default: one); with none, its TITLE, STATE, NOTE, OPEN and EMPTY show
+nothing (kept for a divider given later), and it's never FOLDED (nothing
+would unfold it).  A new one goes AFTER section AFTER (its components),
+else at the end; the canvas shown if it's in no window.  Given again,
+only what's given changes.  Returns NAME.  Signals `agent-ui-error' if
+something's wrong."
   (agent-ui--check-section-name name)
   (dolist (text (list (and title-p title) (and note-p note) (and empty-p empty)))
     (when (and text (not (stringp text)))
@@ -1896,6 +1933,12 @@ Given again, only what's given changes.  Returns NAME.  Signals
                         canvas agent-ui--in-section agent-ui--canvas-name))
       (if-let* ((section (agent-ui--find-section name)))
           (progn
+            ;; Its divider first: one with none is never folded, its
+            ;; FOLDED, given with it, as it then is.
+            (when divider-p
+              (setf (agent-ui--section-plain section) (and (memq divider '(nil :false)) t))
+              (when (agent-ui--section-plain section)
+                (agent-ui--fold section nil)))
             (when title-p (setf (agent-ui--section-title section) title))
             (when state-p (setf (agent-ui--section-state section) state))
             (when note-p (setf (agent-ui--section-note section) note))
@@ -1907,9 +1950,11 @@ Given again, only what's given changes.  Returns NAME.  Signals
         (when (and after (not (agent-ui--find-section after)))
           (agent-ui--fail "canvas %s has no section %s to put %s after" agent-ui--canvas-name
                           (agent-ui--show-value after) name))
-        (let* ((room (agent-ui--make-room (if after (agent-ui--section-tail after) (point-max))))
+        (let* ((plain (and divider-p (memq divider '(nil :false)) t))
+               (room (agent-ui--make-room (if after (agent-ui--section-tail after) (point-max))))
                (section (agent-ui--make-section :name name :title title :state state :note note :open open
-                                                :empty empty :folded (and folded t) :start (car room) :end (cdr room)))
+                                                :empty empty :folded (and folded (not plain) t)
+                                                :start (car room) :end (cdr room) :plain plain))
                (at (and after (1+ (cl-position after agent-ui--sections
                                                :key #'agent-ui--section-name :test #'equal)))))
           (setq agent-ui--sections (if at
@@ -1926,8 +1971,9 @@ Given again, only what's given changes.  Returns NAME.  Signals
 
 (defun agent-ui-sections (&optional canvas)
   "CANVAS's sections, in order.
-Plists (:name :title :state :note :folded :hosts :empty :components),
-:components how many it holds; none if it isn't there."
+Plists (:name :title :state :note :folded :hosts :empty :divider
+:components), :divider nil for one with none, :components how many it
+holds; none if it isn't there."
   (when-let* ((buffer (ignore-error agent-ui-error (agent-ui--canvas-buffer canvas nil))))
     (with-current-buffer buffer
       (mapcar (lambda (section)
@@ -1938,6 +1984,7 @@ Plists (:name :title :state :note :folded :hosts :empty :components),
                       :folded (agent-ui--section-folded section)
                       :hosts (agent-ui--section-hosts section)
                       :empty (agent-ui--section-empty section)
+                      :divider (not (agent-ui--section-plain section))
                       :components (length (agent-ui--section-keys (agent-ui--section-name section)))))
               agent-ui--sections))))
 

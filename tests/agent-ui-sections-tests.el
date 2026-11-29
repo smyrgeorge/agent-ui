@@ -42,9 +42,9 @@ and what it hosts, gone after."
     (push buffer agent-ui-test-aus-sessions)
     buffer))
 
-(defun agent-ui-test-aus-lines (canvas)
-  "CANVAS's text as it shows it (folded sections hidden), drawn first: its
-lines, the blank ones left out."
+(defun agent-ui-test-aus-text (canvas)
+  "CANVAS's text as it shows it (folded sections, hidden lines left out),
+drawn first."
   (with-current-buffer canvas
     (agent-ui--flush)
     (let ((text "") (pos (point-min)))
@@ -53,7 +53,16 @@ lines, the blank ones left out."
           (unless (invisible-p pos)
             (setq text (concat text (buffer-substring-no-properties pos next))))
           (setq pos next)))
-      (split-string text "\n" t))))
+      text)))
+
+(defun agent-ui-test-aus-lines (canvas)
+  "CANVAS's text as it shows it (folded sections hidden), drawn first: its
+lines, the blank ones left out."
+  (split-string (agent-ui-test-aus-text canvas) "\n" t))
+
+(defun agent-ui-test-aus-shown (canvas)
+  "CANVAS's text as it shows it, drawn first, its blank lines kept: trimmed."
+  (string-trim (agent-ui-test-aus-text canvas)))
 
 (defun agent-ui-test-aus-ids (canvas &optional section)
   (mapcar (lambda (e) (plist-get e :id)) (agent-ui-components :canvas canvas :section section)))
@@ -94,7 +103,91 @@ canvas."
         (should (equal agent-ui--order '("plan" "review/plan" "review/notes" "build/plan"))))
       (should (equal (mapcar (lambda (s) (plist-get s :name)) (agent-ui-sections canvas)) '("review" "build")))
       (should (equal (car (agent-ui-sections canvas))
-                     '(:name "review" :title "Review" :state running :note "3m" :folded nil :hosts nil :empty nil :components 2))))))
+                     '(:name "review" :title "Review" :state running :note "3m" :folded nil :hosts nil :empty nil
+                       :divider t :components 2))))))
+
+(ert-deftest agent-ui-sections/one-with-no-divider ()
+  "A section with no divider (:divider nil): nothing drawn above its
+components, a blank line between them and what's before as between any
+two; its place among the sections kept, its components its own. Given a
+divider later, drawn; taken away again, gone."
+  (agent-ui-test-aus
+    (agent-ui-show '(:id "own" :type "text" :text "own") :canvas canvas)
+    (agent-ui-section canvas "box" :divider nil)
+    (agent-ui-section canvas "after" :title "After")
+    (agent-ui-show '(:id "x" :type "text" :text "in the box") :canvas canvas :section "box")
+    (agent-ui-show '(:id "x" :type "text" :text "after it") :canvas canvas :section "after")
+    (should (equal (agent-ui-test-aus-shown canvas)
+                   (concat "own\n\nin the box\n\n▾ After " (make-string 32 ?─) "\n\nafter it")))
+    (should (equal (agent-ui-test-aus-ids canvas "box") '("x")))
+    (should (equal (plist-get (agent-ui-get "x" :canvas canvas :section "box") :text) "in the box"))
+    (should (equal (mapcar (lambda (s) (plist-get s :divider)) (agent-ui-sections canvas)) '(nil t)))
+    ;; A section after it, before what's after: in its place.
+    (agent-ui-section canvas "middle" :divider :false :after "box")
+    (agent-ui-show '(:id "y" :type "text" :text "in the middle") :canvas canvas :section "middle")
+    (should (string-prefix-p "own\n\nin the box\n\nin the middle\n\n▾ After" (agent-ui-test-aus-shown canvas)))
+    ;; Given one: drawn; taken away: gone.
+    (agent-ui-section canvas "box" :divider t :title "Box")
+    (should (string-prefix-p (concat "own\n\n▾ Box " (make-string 34 ?─) "\n\nin the box\n\nin the middle")
+                             (agent-ui-test-aus-shown canvas)))
+    (agent-ui-section canvas "box" :divider nil)
+    (should (string-prefix-p "own\n\nin the box\n\nin the middle" (agent-ui-test-aus-shown canvas)))))
+
+(ert-deftest agent-ui-sections/one-with-no-divider-never-folded ()
+  "A section with no divider is never folded: nothing would unfold it, its
+components hidden for good.  Made folded, given FOLDED, or folded before
+its divider's taken away: unfolded.  Given its divider back with FOLDED:
+folded."
+  (agent-ui-test-aus
+    (agent-ui-show '(:id "own" :type "text" :text "own") :canvas canvas)
+    (agent-ui-section canvas "box" :divider nil :folded t)
+    (agent-ui-show '(:id "x" :type "text" :text "in the box") :canvas canvas :section "box")
+    (should (equal (agent-ui-test-aus-shown canvas) "own\n\nin the box"))
+    (agent-ui-section canvas "box" :folded t)
+    (should (equal (agent-ui-test-aus-shown canvas) "own\n\nin the box"))
+    (should-not (plist-get (car (agent-ui-sections canvas)) :folded))
+    ;; Its divider back, folded with it: folded.
+    (agent-ui-section canvas "box" :divider t :title "Box" :folded t)
+    (should (equal (agent-ui-test-aus-shown canvas) (concat "own\n\n▸ Box · 1 hidden " (make-string 23 ?─))))
+    ;; Folded, its divider taken away: unfolded.
+    (agent-ui-section canvas "box" :divider nil)
+    (should (equal (agent-ui-test-aus-shown canvas) "own\n\nin the box"))
+    (should-not (plist-get (car (agent-ui-sections canvas)) :folded))))
+
+(ert-deftest agent-ui-sections/one-with-no-divider-after-a-folded-one ()
+  "After a folded section, the components of a section with no divider a
+blank line under its divider, not right under it (as if they were the
+folded one's).  One with none holding nothing in between: hidden with the
+folded one's, folded dividers one under another as without it."
+  (agent-ui-test-aus
+    (agent-ui-section canvas "a" :title "A")
+    (agent-ui-show '(:id "x" :type "text" :text "in a") :canvas canvas :section "a")
+    (agent-ui-section canvas "empty" :divider nil)
+    (agent-ui-section canvas "box" :divider nil)
+    (agent-ui-show '(:id "y" :type "text" :text "in the box") :canvas canvas :section "box")
+    (agent-ui-section canvas "c" :title "C")
+    (agent-ui-section canvas "a" :folded t)
+    (should (equal (agent-ui-test-aus-shown canvas)
+                   (concat "▸ A · 1 hidden " (make-string 25 ?─) "\n\nin the box\n\n▾ C " (make-string 36 ?─))))
+    ;; Its components gone: folded dividers one under another.
+    (agent-ui-remove "y" :canvas canvas :section "box")
+    (should (equal (agent-ui-test-aus-shown canvas)
+                   (concat "▸ A · 1 hidden " (make-string 25 ?─) "\n▾ C " (make-string 36 ?─))))
+    ;; Unfolded: as it was.
+    (agent-ui-section canvas "a" :folded nil)
+    (should (equal (agent-ui-test-aus-shown canvas)
+                   (concat "▾ A " (make-string 36 ?─) "\n\nin a\n\n▾ C " (make-string 36 ?─))))))
+
+(ert-deftest agent-ui-sections/one-with-no-divider-running ()
+  "A running section with no divider: no mark to glow, no animation timer
+for it; given its divider, one."
+  (agent-ui-test-aus
+    (agent-ui-section canvas "box" :divider nil :state 'running)
+    (should-not (with-current-buffer canvas (agent-ui--running-sections)))
+    (should-not (buffer-local-value 'agent-ui--animation-timer canvas))
+    (agent-ui-section canvas "box" :divider t)
+    (should (with-current-buffer canvas (agent-ui--running-sections)))
+    (should (timerp (buffer-local-value 'agent-ui--animation-timer canvas)))))
 
 (ert-deftest agent-ui-sections/one-after-another ()
   "A section after another (its components), else at the end; the canvas's

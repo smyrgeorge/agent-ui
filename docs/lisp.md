@@ -31,8 +31,8 @@ after its session's buffer, and its other canvases `SESSION / NAME`. A wrong com
 
 ## Sections
 
-A canvas can be divided into sections, from Lisp. Each section starts with its divider, a rule across the window with
-its title, its state's mark and a few words:
+A canvas can be divided into sections, from Lisp. Each section starts with its divider (unless it's given none), a rule
+across the window with its title, its state's mark and a few words:
 
 ```text
 ▾ build ● 3m ─────────────────────────────────
@@ -51,10 +51,10 @@ are their ids: `plan` in one section isn't `plan` in another.
 
 | Function | What it does |
 |---|---|
-| `(agent-ui-section CANVAS NAME &key title state note folded open empty after)` | Makes section NAME (letters, digits, `_ . -`), at the end or after section AFTER. Called again, it changes only what's given. OPEN is a function `RET` on its divider calls; EMPTY a line shown while it holds nothing. |
+| `(agent-ui-section CANVAS NAME &key title state note folded open empty divider after)` | Makes section NAME (letters, digits, `_ . -`), at the end or after section AFTER. Called again, it changes only what's given. OPEN is a function `RET` on its divider calls; EMPTY a line shown while it holds nothing. DIVIDER `nil`: none, its components in their place with nothing above them (they draw their own frame: a titled panel); its title, state, note and EMPTY then show nothing, and it's never folded. |
 | `(agent-ui-show COMPONENT :canvas CANVAS :section NAME)` | Shows a component in it. The other operations take `:section` too. |
 | `(agent-ui-remove-section CANVAS NAME)` | Removes it, with its components. |
-| `(agent-ui-sections CANVAS)` | Its sections: name, title, state, note, folded, the canvas it hosts, how many components. |
+| `(agent-ui-sections CANVAS)` | Its sections: name, title, state, note, folded, the canvas it hosts, whether it has a divider, how many components. |
 | `(agent-ui-host NAME CANVAS SECTION)` | Shows canvas NAME (a session's) in SECTION from now on. |
 | `(agent-ui-unhost NAME &optional KEEP)` | Gives NAME its own canvas back, its components in the section removed; with KEEP, they stay there as the section's own. |
 
