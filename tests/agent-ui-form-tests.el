@@ -67,8 +67,8 @@ in; answered, Sent instead; no button in a still picture."
                           (agent-ui-test-aue-error '(:type "form" :fields ((:name "a")) :values (:b 1))))))
 
 (defmacro agent-ui-test-aue-form (&rest body)
-  "BODY with agent-ui-test-aue-ticket on a canvas (`canvas'), Fill in pressed: in the
-form's buffer; what's sent in `sent'."
+  "BODY with agent-ui-test-aue-ticket on a canvas (`canvas'), Fill in
+pressed: in the form's buffer; what's sent in `sent'."
   (declare (indent 0))
   `(agent-ui-test-aue-canvas
      (let* ((sent nil)

@@ -13,7 +13,8 @@
 
 (defmacro agent-ui-test-aud (dashboards &rest body)
   "BODY in a project of its own (`root', `default-directory' there) whose
-dashboards are DASHBOARDS, ((NAME . TEXT) ...), their files written; removed after."
+dashboards are DASHBOARDS, ((NAME . TEXT) ...), their files written;
+removed after."
   (declare (indent 1))
   `(let* ((root (file-name-as-directory (make-temp-file "dashboards-" t)))
           (default-directory root)
@@ -594,8 +595,8 @@ agent-ui-panel--draw)."
 ;; ====== ITS LIFE ======
 
 (defmacro agent-ui-test-aud-open (name &rest body)
-  "BODY with test dashboard NAME (its fixture) open and shown (`canvas', `dashboard'),
-in a project of its own; closed after."
+  "BODY with test dashboard NAME (its fixture) open and shown (`canvas',
+`dashboard'), in a project of its own; closed after."
   (declare (indent 1))
   `(agent-ui-test-aud (list (cons ,name (agent-ui-test-aud-fixture ,name)))
      (setq agent-ui-test-aud-calls nil)
@@ -603,6 +604,8 @@ in a project of its own; closed after."
        (delete-other-windows)
        (let* ((canvas (agent-ui-open-dashboard ,name))
               (dashboard (buffer-local-value 'agent-ui-dashboards--state canvas)))
+         ;; Not every test reads its dashboard.
+         (ignore dashboard)
          (unwind-protect (progn ,@body)
            (when (buffer-live-p canvas) (kill-buffer canvas)))))))
 

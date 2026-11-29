@@ -20,8 +20,8 @@
 
 (defmacro agent-ui-test-aus (&rest body)
   "BODY with a canvas of its own, `canvas' (its name `name'), no pane
-shown, `agent-ui-test-aus-sessions' agent-shell's sessions; the buffers it makes,
-and what it hosts, gone after."
+shown, `agent-ui-test-aus-sessions' agent-shell's sessions; the buffers
+it makes, and what it hosts, gone after."
   (declare (indent 0))
   `(let* ((agent-ui-display-function #'ignore)
           (agent-ui-default-width 40)

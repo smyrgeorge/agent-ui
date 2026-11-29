@@ -28,9 +28,12 @@ deps:
 media-deps: deps
 	@test -d $(DEPS_DIR)/doom-themes || git clone --depth 1 https://github.com/doomemacs/themes $(DEPS_DIR)/doom-themes
 
-# Every file byte-compiled, a warning an error.
+# Every file byte-compiled, a warning an error: the package's, then its
+# tests' (not in the package, nor checked by MELPA: kept as clean).
 compile:
 	$(BATCH) --eval '(setq byte-compile-error-on-warn t)' -f batch-byte-compile $(ELS)
+	$(BATCH) -L tests $(addprefix -L ,$(wildcard $(TEST_DEPS))) \
+	  --eval '(setq byte-compile-error-on-warn t)' -f batch-byte-compile $(wildcard tests/*.el)
 
 lint: package-lint checkdoc
 

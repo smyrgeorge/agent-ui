@@ -27,6 +27,8 @@
                  ((symbol-function 'message) #'ignore))
          (switch-to-buffer session)
          (let ((name (agent-ui-session-name session)))
+           ;; Not every test reads its canvas's name.
+           (ignore name)
            (unwind-protect (progn ,@body)
              (dolist (canvas (agent-ui-canvases)) (kill-buffer canvas))
              (when (buffer-live-p session)
@@ -517,7 +519,6 @@ count (two left in two rows: side by side), Agent UI as high as they need
 now, as small as they need."
   (agent-ui-test-aupn
     (let* ((window (selected-window))
-           (pane (window-total-height window))
            (area (lambda () (window-total-height (window-next-sibling window))))
            (text "line 1\nline 2"))
       (dolist (canvas (list name (agent-ui-sub-canvas name "b") (agent-ui-sub-canvas name "c")

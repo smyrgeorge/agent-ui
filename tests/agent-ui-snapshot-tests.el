@@ -21,6 +21,8 @@
           (agent-ui-display-function #'ignore)
           (dir (file-name-as-directory (make-temp-file (agent-ui-test-tmp-file "snap-") t)))
           (canvas (progn (agent-ui-show '(:id "first" :type "text" :text "x")) (agent-ui-canvas))))
+     ;; Not every test writes into its folder.
+     (ignore dir)
      (unwind-protect (progn ,@body)
        (kill-buffer canvas))))
 

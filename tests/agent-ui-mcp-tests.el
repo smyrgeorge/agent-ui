@@ -15,12 +15,20 @@
 (require 'server)
 (require 'agent-shell)
 (load (expand-file-name "agent-ui-mcp.el" agent-ui-test-root) nil t)
+;; Loaded from the tests' root, not required: what it defines, for the
+;; compiler (its command a special variable: bound dynamically).
+(declare-function agent-ui-mcp-handle "agent-ui-mcp")
+(declare-function agent-ui-mcp--run "agent-ui-mcp")
+(declare-function agent-ui-mcp--call "agent-ui-mcp")
+(declare-function agent-ui-mcp--json "agent-ui-mcp")
+(defvar agent-ui-mcp-command)
 
 ;; ====== HELPERS ======
 
 (defvar agent-ui-test-aumcp-sent nil "The messages the server sent, the latest first.")
 (defvar agent-ui-test-aumcp-runs nil
-  "The command lines it ran (their arguments, then :stdin and its input), the latest first.")
+  "The command lines it ran, the latest first.
+Their arguments, then :stdin and its input.")
 
 (defmacro agent-ui-test-aumcp (reply &rest body)
   "BODY with what the server sends recorded, bin/agent-ui not run but

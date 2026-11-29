@@ -11,6 +11,9 @@
 
 (require 'agent-ui-test-helper)
 
+;; face-remap.el's (text-scale-mode), not loaded to compile these.
+(defvar text-scale-mode-hook)
+
 ;; ====== HELPERS ======
 
 (defvar agent-ui-test-auc-draws 0 "How many times a `meter' was drawn.")
