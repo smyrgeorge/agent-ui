@@ -271,6 +271,13 @@ than MAX-HEIGHT pixels."
            (box-w (lambda (id) (* cw (+ 2 (string-width (plist-get (gethash id by-id) :label))))))
            (box-h (* 2 lh))
            (gap-a (* 6 cw)) (gap-b (round (* 0.8 lh)))
+           ;; An arrowhead's length past its line's end: an edge ends at its
+           ;; head's base, along its axis, the head drawn on to the target
+           ;; (a line to the tip bent inside the head, out of its side).
+           ;; Down, each corridor that much longer: its 2 lines' room kept
+           ;; for the edges' turns (across, 6 columns hold both; longer,
+           ;; a graph that fitted was laid out downwards).
+           (head 9)
            (where (make-hash-table :test #'equal))
            (depth (make-hash-table :test #'equal))
            (extents nil) (gaps nil)
@@ -296,7 +303,7 @@ than MAX-HEIGHT pixels."
           ;; The corridor after it as wide as its widest label from it (to
           ;; the next layer, or a loop; ~0.5 of a line a character) and 2
           ;; columns: 6 columns hid a longer label under the boxes.
-          (let ((gap (if down (* 2 gap-b) (max gap-a (+ (* 2 cw) (aref room d))))))
+          (let ((gap (if down (+ (* 2 gap-b) head) (max gap-a (+ (* 2 cw) (aref room d))))))
             (push (cons along (+ along size)) extents)
             (push gap gaps)
             (setq across-max (max across-max across)
@@ -319,7 +326,7 @@ than MAX-HEIGHT pixels."
                              lh 0))
                     0))
              ;; A corridor before the first layer, for edges going back to it.
-             (lead (if (seq-some back-p edges) (if down (* 2 gap-b) gap-a) 0))
+             (lead (if (seq-some back-p edges) (if down (+ (* 2 gap-b) head) gap-a) 0))
              (natural-across (+ across-max (* 2 arc)))
              (natural-w (if down natural-across (+ lead along)))
              (natural-h (if down (+ lead along) natural-across))
@@ -334,9 +341,13 @@ than MAX-HEIGHT pixels."
                  ;; Edges' labels, drawn last, over everything (under the boxes,
                  ;; a label wider than its corridor was hidden).
                  (labels nil))
+            ;; 10 px long, its base 1 px over its line's end (no seam
+            ;; between them): HEAD past it.
             (svg--append svg (dom-node 'defs nil
-                                       (dom-node 'marker '((id . "arrow") (viewBox . "0 0 10 10") (refX . "10") (refY . "5")
-                                                           (markerWidth . "7") (markerHeight . "7") (orient . "auto"))
+                                       (dom-node 'marker `((id . "arrow") (viewBox . "0 0 10 10")
+                                                           (refX . ,(number-to-string (- 10 head))) (refY . "5")
+                                                           (markerUnits . "userSpaceOnUse")
+                                                           (markerWidth . "10") (markerHeight . "10") (orient . "auto"))
                                                  (dom-node 'path `((d . "M0,0 L10,5 L0,10 z") (fill . ,muted))))))
             ;; The first lane's room, and the corridor before the first layer:
             ;; everything moved past them.
@@ -353,12 +364,14 @@ than MAX-HEIGHT pixels."
                         (c-mid (id) (if down (+ (nth 0 (box id)) (/ (nth 2 (box id)) 2.0))
                                       (+ (nth 1 (box id)) (/ (nth 3 (box id)) 2.0))))
                         ;; The middle of the corridor after layer D (past the
-                        ;; last, its trailing gap's).
+                        ;; last, its trailing gap's), short of the arrowheads
+                        ;; at its end: a routed edge's last turn before its
+                        ;; head, not in it.
                         (after (d) (if (< d 0)
-                                       (/ lead 2.0)
+                                       (/ (- lead head) 2.0)
                                      (let ((this (aref extents d))
                                            (next (and (< (1+ d) (length extents)) (aref extents (1+ d)))))
-                                       (/ (+ (cdr this) (if next (car next) (+ (cdr this) (aref gaps d)))) 2.0))))
+                                       (/ (+ (cdr this) (- (if next (car next) (+ (cdr this) (aref gaps d))) head)) 2.0))))
                         ;; A point at ALONG, ACROSS on the screen.
                         (pt (a c) (if down (format "%.1f,%.1f" c a) (format "%.1f,%.1f" a c))))
               (let ((routed -1))
@@ -376,8 +389,10 @@ than MAX-HEIGHT pixels."
                                 (`(,x2 ,y2 ,w2 ,h2) (box to)))
                       (let* ((sx (if down (+ x1 (/ w1 2.0)) (+ x1 w1))) (sy (if down (+ y1 h1) (+ y1 (/ h1 2.0))))
                              (tx (if down (+ x2 (/ w2 2.0)) x2)) (ty (if down y2 (+ y2 (/ h2 2.0))))
-                             (back (if down (<= ty sy) (<= tx sx)))
-                             (bend (if back 60 (* 0.5 (if down (- ty sy) (- tx sx)))))
+                             ;; Where its line ends: its head's base.
+                             (ex (if down tx (- tx head))) (ey (if down (- ty head) ty))
+                             (back (if down (<= ey sy) (<= ex sx)))
+                             (bend (if back 60 (* 0.5 (if down (- ey sy) (- ex sx)))))
                              (d (cond
                                  ((equal from to)
                                   ;; A loop out into the corridor after its box,
@@ -385,11 +400,16 @@ than MAX-HEIGHT pixels."
                                   (let* ((c (c-mid from)) (end (a-end from))
                                          (size (if down (nth 2 (box from)) (nth 3 (box from))))
                                          (q (* 0.25 size)) (o (* 0.35 size))
-                                         (reach (+ end (* 1.3 (- (after (gethash from depth)) end)))))
+                                         (reach (+ end (* 1.3 (- (after (gethash from depth)) end))))
+                                         ;; Its head's base: from its tip (on the
+                                         ;; box's end) toward its last control
+                                         ;; point, the curve's way in there.
+                                         (n (sqrt (+ (expt (- reach end) 2) (expt o 2)))))
                                     (setq label-at (if down
                                                        (list (+ c q o 3) (+ end (* 0.75 (- reach end))) "start")
                                                      (list (+ end (* 0.75 (- reach end)) 3) (+ c 4) "start")))
-                                    (format "M%s C%s %s %s" (pt end (- c q)) (pt reach (- c q o)) (pt reach (+ c q o)) (pt end (+ c q)))))
+                                    (format "M%s C%s %s %s" (pt end (- c q)) (pt reach (- c q o)) (pt reach (+ c q o))
+                                            (pt (+ end (* head (/ (- reach end) n))) (+ c q (* head (/ o n)))))))
                                  (skip
                                   ;; Through the corridors and a lane, never a box:
                                   ;; out into the corridor after its layer, to the
@@ -418,11 +438,13 @@ than MAX-HEIGHT pixels."
                                             (list (/ (+ k1 k2) 2.0) (if first-lane (+ lane 11) (- lane 3)) "middle")))
                                     (format "M%s L%s L%s L%s L%s L%s"
                                             (pt (a-end from) c1) (pt k1 c1) (pt k1 lane)
-                                            (pt k2 lane) (pt k2 c2) (pt (a-start to) c2))))
+                                            (pt k2 lane) (pt k2 c2) (pt (- (a-start to) head) c2))))
+                                 ;; Its last control point on its head's axis:
+                                 ;; into the head's base along it.
                                  (down
-                                  (format "M%.1f,%.1f C%.1f,%.1f %.1f,%.1f %.1f,%.1f" sx sy sx (+ sy bend) tx (- ty bend) tx ty))
+                                  (format "M%.1f,%.1f C%.1f,%.1f %.1f,%.1f %.1f,%.1f" sx sy sx (+ sy bend) ex (- ey bend) ex ey))
                                  (t
-                                  (format "M%.1f,%.1f C%.1f,%.1f %.1f,%.1f %.1f,%.1f" sx sy (+ sx bend) sy (- tx bend) ty tx ty)))))
+                                  (format "M%.1f,%.1f C%.1f,%.1f %.1f,%.1f %.1f,%.1f" sx sy (+ sx bend) sy (- ex bend) ey ex ey)))))
                         (svg--append svg (dom-node 'path `((d . ,d) (fill . "none") (stroke . ,muted) (stroke-width . "1.5")
                                                            (stroke-linejoin . "round") (marker-end . "url(#arrow)"))))
                         (when (plist-get e :label)

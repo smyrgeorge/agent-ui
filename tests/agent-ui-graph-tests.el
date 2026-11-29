@@ -136,6 +136,38 @@ crossing no box either."
                       :edges (("alpha" "alpha") ("alpha" "beta") ("beta" "alpha")))))
     (should-not (agent-ui-test-aue-crossings (agent-ui-test-aue-svg component 120)))))
 
+(ert-deftest agent-ui-components/graph-edges-into-their-heads ()
+  "Each edge ends at its arrowhead's base, 9 px short of its target's box,
+coming in along the head's axis: its last control point or turn on the
+axis, a few pixels back (a curve drawn to the tip bent inside the head and
+came out of its side; a routed edge turned 6 px before the tip, in it)."
+  (dolist (down '(nil t))
+    (let* ((svg (agent-ui-test-aue-svg (append '(:type "graph" :nodes ("a" "b" "c" "d" "e")
+                                                 :edges (("a" "b") ("a" "c") ("a" "d") ("b" "e") ("a" "e") ("e" "a")))
+                                               (and down '(:direction "down")))
+                                       120))
+           (boxes nil) (start 0) (ends 0))
+      (while (string-match "<rect width=\"\\([0-9.]+\\)\" height=\"\\([0-9.]+\\)\" x=\"\\([0-9.-]+\\)\" y=\"\\([0-9.-]+\\)\"" svg start)
+        (push (mapcar #'string-to-number (list (match-string 3 svg) (match-string 4 svg) (match-string 1 svg) (match-string 2 svg)))
+              boxes)
+        (setq start (match-end 0)))
+      (setq start 0)
+      (while (string-match "<path d=\"\\([^\"]+\\)\"[^>]*marker-end" svg start)
+        (setq start (match-end 0))
+        ;; The point before its end (a control point, a turn), its end.
+        (pcase-let ((`(,px ,py ,ex ,ey) (last (mapcar #'string-to-number (split-string (match-string 1 svg) "[^-0-9.]+" t)) 4)))
+          (cl-incf ends)
+          (if down
+              (should (and (= px ex) (>= (- ey py) 4)))
+            (should (and (= py ey) (>= (- ex px) 4))))
+          ;; Its target's box 9 px on, the end facing its middle.
+          (should (seq-some (pcase-lambda (`(,x ,y ,w ,h))
+                              (if down
+                                  (and (< (abs (- y ey 9)) 0.15) (< x ex (+ x w)))
+                                (and (< (abs (- x ex 9)) 0.15) (< y ey (+ y h)))))
+                            boxes))))
+      (should (= ends 6)))))
+
 (ert-deftest agent-ui-components/graph-never-shrunk-unreadable ()
   "In the GUI a graph is shrunk to 0.6 at most: else laid out downwards
 (no taller than the pane is wide), else drawn as text (an 11-node chain was
