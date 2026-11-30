@@ -80,6 +80,9 @@ reading `passed`, `failed`, `running`, `pending` and the like are coloured.
 - `row-actions`: buttons on each row, `[{"label", "prompt", "submit"}]`, whose prompt can name a cell as `{Column}`,
   or the whole row as `{row}`.
 - `row-open`: makes the row itself a button, `{"prompt", "submit", "help"}`.
+- A cell can be a button, `{"button": "Plan it", "prompt": "Plan {Name}", "submit": false, "help": "..."}`, its prompt
+  filled from its row as row-actions' are: a column of buttons, under its header, inside the grid. A still picture (a
+  snapshot) shows its label alone.
 - `select`: you pick rows ([below](#select-on-a-table-files-or-tags)).
 
 ```json

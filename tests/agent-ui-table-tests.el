@@ -706,4 +706,105 @@ whole, the same as drawn whole."
     (should (string-match-p "table: row-actions: action 1 must be"
                             (agent-ui-test-aue-error '(:type "table" :columns ("A") :row-actions ("x")))))))
 
+;; doom-31z
+(ert-deftest agent-ui-components/table-button-cells ()
+  "A cell can be a button: a column of them under its header, in the grid
+\(row-actions are after the last column, unheaded).  Pressed, its prompt
+with its row's cells ({row} without its buttons); over a row-open's row;
+its label alone, its face, not the space around it; kept whole where a
+cell would be wrapped (a text cell is); in a still picture its label as
+text."
+  (let* ((component '(:type "table" :columns ("Name" "Size" "Plan") :key "Name"
+                      :rows (("alpha" "S" (:button "Plan it" :prompt "Plan {Name}: {row}, {Plan}"))
+                             ("beta" "M" (:button "Plan it" :prompt "Plan {Name}" :submit t :help "plan it"))
+                             ("gamma" "L" nil))
+                      :row-open (:prompt "Open {Name}")))
+         (text (agent-ui-render component (agent-ui-context :width 60)))
+         (sent nil)
+         (agent-ui-action-function (lambda (prompt submit) (push (list prompt submit) sent))))
+    (should (equal (substring-no-properties text)
+                   (concat " Name  │ Size │ Plan\n───────┼──────┼──────────\n"
+                           " alpha │ S    │ ⏵ Plan it\n beta  │ M    │ ⏵ Plan it\n gamma │ L    │")))
+    ;; No property of the cell's own string carried into the drawing.
+    (should-not (text-property-not-all 0 (length text) 'agent-ui-table-button nil text))
+    (let ((at (string-search "⏵" text)))
+      (should (eq (get-text-property at 'face text) 'agent-ui-action))
+      (should (eq (get-text-property (+ at 8) 'face text) 'agent-ui-action))
+      (should-not (get-text-property (1- at) 'face text))
+      (should (equal (get-text-property at 'help-echo text)
+                     "RET: put into the prompt \"Plan alpha: Name: alpha, Size: S, Plan it\""))
+      (should (equal (get-text-property (string-search "⏵" text (1+ at)) 'help-echo text)
+                     "RET: plan it: send \"Plan beta\""))
+      ;; The rest of the row: its row-open's.
+      (should (equal (get-text-property (string-search "alpha" text) 'help-echo text)
+                     "RET: put into the prompt \"Open alpha\"")))
+    (with-temp-buffer
+      (insert text)
+      (goto-char (point-min))
+      (dolist (row '("beta" "alpha"))
+        (goto-char (point-min))
+        (search-forward (concat " " row " "))
+        (search-forward "⏵")
+        (agent-ui-button-press))
+      (goto-char (point-min))
+      (search-forward "gamma")
+      (agent-ui-button-press))
+    (should (equal (reverse sent)
+                   '(("Plan beta" t)
+                     ("Plan alpha: Name: alpha, Size: S, Plan it" nil)
+                     ("Open gamma" nil))))
+    ;; A still picture: its label, as text.
+    (let ((still (agent-ui-render component (agent-ui-context :width 60 :still t))))
+      (should (string-match-p "^ alpha │ S    │ Plan it$" (substring-no-properties still)))
+      (should-not (string-search "⏵" still))
+      (let ((at (string-search "Plan it" still)))
+        (should-not (get-text-property at 'face still))
+        (should-not (get-text-property at 'agent-ui-action still)))))
+  ;; Kept whole where a cell is cut to 8 and wrapped: the others are.
+  (let ((text (agent-ui-test-aue-draw
+               '(:type "table" :columns ("Name" "Note" "Do")
+                 :rows (("alpha" "a note far too long for the pane it is in" (:button "Investigate" :prompt "x"))))
+               :width 34)))
+    (should (string-match-p "│ ⏵ Investigate$" text))
+    (dolist (line (split-string text "\n"))
+      (should (<= (string-width line) 34))))
+  ;; As text, it was.
+  (should-not (string-match-p "│ ⏵ Investigate$"
+                              (agent-ui-test-aue-draw
+                               '(:type "table" :columns ("Name" "Note" "Do")
+                                 :rows (("alpha" "a note far too long for the pane it is in" "⏵ Investigate")))
+                               :width 34))))
+
+(ert-deftest agent-ui-components/table-button-cells-held-and-picked ()
+  "A button's hover text is its canvas's: one holding its prompts says
+they're put into the prompt (a row-open's too).  Picking rows (select): a
+row whose key another's is too answers with its cells, not its buttons."
+  (with-temp-buffer
+    (setq-local agent-ui-actions-held t)
+    (let ((text (agent-ui-render '(:type "table" :columns ("Name" "Do")
+                                   :rows (("alpha" (:button "Run" :prompt "Run {Name}" :submit t)))
+                                   :row-open (:prompt "Open {Name}" :submit t))
+                                 (agent-ui-context :width 40))))
+      (should (equal (get-text-property (string-search "⏵" text) 'help-echo text)
+                     "RET: put into the prompt \"Run alpha\""))
+      (should (equal (get-text-property (string-search "alpha" text) 'help-echo text)
+                     "RET: put into the prompt \"Open alpha\""))))
+  (should (equal (agent-ui-table--answers '(:columns ("Name" "Size" "Do")
+                                            :rows (("alpha" "S" (:button "Plan it" :prompt "x"))
+                                                   ("alpha" "M" (:button "Plan it" :prompt "x")))))
+                 '("alpha · S" "alpha · M"))))
+
+(ert-deftest agent-ui-components/table-button-cells-wrong ()
+  (should (string-match-p "a cell is text, a number, true, false, null or a button"
+                          (agent-ui-test-aue-error '(:type "table" :columns ("A") :rows (((:label "x" :prompt "y")))))))
+  (should (equal (agent-ui-test-aue-error '(:type "table" :columns ("A") :rows (((:button "Go")))))
+                 "table: row 1's button's prompt must be text"))
+  (should (equal (agent-ui-test-aue-error '(:type "table" :columns ("A") :rows (("x") ((:button " " :prompt "y")))))
+                 "table: row 2's button's button must be text"))
+  (should (equal (agent-ui-test-aue-error '(:type "table" :columns ("A") :rows (((:button "Go" :prompt "y" :submit "yes")))))
+                 "table: row 1's button's submit is true or false"))
+  (should (string-match-p "row 1's button has \"label\": a button has button (its label), prompt, submit, help"
+                          (agent-ui-test-aue-error '(:type "table" :columns ("A")
+                                                     :rows (((:button "Go" :prompt "y" :label "z"))))))))
+
 ;;; agent-ui-table-tests.el ends here

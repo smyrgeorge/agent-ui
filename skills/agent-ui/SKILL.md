@@ -125,18 +125,18 @@ agent-ui append plan '{"steps":[{"name":"compile","parent":"Build","status":"run
 
 ### `table`
 
-`columns` (names) and `rows` (arrays of cells: text, numbers, true, false, null), fitted to the pane's width, long
-cells wrapped; numbers align right; cells reading passed, failed, running... are coloured. Give a `key` (a column's
-index from 0, or name) and **an appended row whose key is there replaces that row**. `align` sets each column's
-(`["left","right","center"]`); columns all named `""`: no header. `sort` (a column) orders the rows, `descending` the
-other way (the user sorts with `s`). `row-actions` are buttons on each row, `{Column}` in their prompt that row's cell.
-To have the user pick rows: `select` ([asking.md](references/asking.md)).
+`columns` (names) and `rows` (arrays of cells: text, numbers, true, false, null), fitted to the width, long cells
+wrapped; numbers align right; cells reading passed, failed, running... are coloured. Give a `key` (a column's index
+from 0, or name): **an appended row whose key is there replaces that row**. `align` sets each column's (`left`,
+`right`, `center`); columns all named `""`: no header. `sort` (a column) orders rows, `descending` the other way
+(`s` in the canvas). `row-actions` are buttons after each row, a cell `{"button": "Fix", "prompt"}` one in its column,
+`{Column}` in a prompt that row's cell. Picking rows: `select` ([asking.md](references/asking.md)).
 
 ```sh
 agent-ui show '{"id":"tests","type":"table","title":"Tests","columns":["Test","Result","Time"],"key":"Test"}'
 agent-ui append tests '{"rows":[["lexer","running",null],["parser","running",null]]}'
 agent-ui append tests '{"rows":[["lexer","passed","0.4s"]]}'
-agent-ui update tests '{"sort":"Time","descending":true,"row-actions":[{"label":"Fix","prompt":"Fix the failing test {Test}"}]}'
+agent-ui update tests '{"sort":"Time","descending":true,"row-actions":[{"label":"Fix","prompt":"Fix {Test}"}]}'
 ```
 
 ## Actions: buttons for the user
