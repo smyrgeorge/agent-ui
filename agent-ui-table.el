@@ -77,8 +77,9 @@ if there's no such column."
 
 (defun agent-ui-table--check-button (cell row)
   "Fail unless CELL, a cell of ROW (its number, from 1), is a button.
-A button: {\"button\": its label, \"prompt\": ..., \"submit\": ..., \"help\": ...},
-as an action is (`agent-ui-check-actions'), its label its button."
+A button: {\"button\": its label, \"prompt\": ..., \"submit\": ...,
+\"help\": ...}, as an action is (`agent-ui-check-actions'), its label its
+button."
   (cl-loop for (k _) on cell by #'cddr
            unless (memq k '(:button :prompt :submit :help))
            do (agent-ui--fail "table: row %d's button has %s: a button has button (its label), prompt, submit, help"
