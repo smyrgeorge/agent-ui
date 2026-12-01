@@ -369,6 +369,87 @@ shown meanwhile opens nothing; the session shown again: they come back."
     (agent-ui--pane-sync)
     (should (equal (length (agent-ui-test-aupn-cells)) 1))))
 
+;; doom-86n
+(ert-deftest agent-ui-pane/a-question-of-a-session-elsewhere-waits-there ()
+  "A question to show, its session out of sight in another workspace: the
+session left there (not pulled into the user's windows, a tab of theirs
+after), a message saying where; the session shown there, the question
+with it.  In no workspace or tab: the session shown, the question in its
+pane."
+  (agent-ui-test-aupn
+    (let* ((said nil)
+           (place "workspace doom")
+           (agent-ui-pane-elsewhere-function (lambda (buffer) (and (eq buffer session) place)))
+           (notes (agent-ui-test-buffer "notes.txt")))
+      (cl-letf (((symbol-function 'message) (lambda (&rest args) (push (apply #'format args) said))))
+        (agent-ui-show '(:id "fix" :type "choice" :question "Which?" :options ("A" "B")) :canvas name)
+        (switch-to-buffer notes)
+        (agent-ui--pane-sync)
+        (agent-ui-pane-reveal (agent-ui-test-aupn-canvas name))
+        (should (eq (window-buffer (selected-window)) notes))
+        (should (= (length (window-list nil 'nomini)) 1))
+        (should-not (get-buffer-window session t))
+        (should (equal (car said) "Claude Agent @ pane asks in workspace doom: its question waits there"))
+        ;; The session shown there: the question with it.
+        (switch-to-buffer session)
+        (agent-ui--pane-sync)
+        (should (equal (agent-ui-test-aupn-cells) (list (buffer-name (agent-ui-test-aupn-canvas name)))))
+        ;; In no workspace or tab: shown, as before (where `display-buffer'
+        ;; puts it: here, the window the user is in).
+        (switch-to-buffer notes)
+        (agent-ui--pane-sync)
+        (setq place nil said nil)
+        (let ((display-buffer-overriding-action '((display-buffer-same-window))))
+          (agent-ui-pane-reveal (agent-ui-test-aupn-canvas name)))
+        (should (get-buffer-window session))
+        (should (equal (agent-ui-test-aupn-cells) (list (buffer-name (agent-ui-test-aupn-canvas name)))))
+        (should-not said)))))
+
+;; doom-86n
+(ert-deftest agent-ui-pane/elsewhere-another-workspace ()
+  "persp-mode's workspaces: a buffer another holds, the current one not:
+that one's name (of several, the first made); the current one holding
+it, or only the empty workspace (nil, which holds every buffer): nil."
+  (defvar persp-mode)
+  (let ((persp-mode t)
+        (holding '(nil doom later))
+        (current 'agent-workflow))
+    (cl-letf (((symbol-function 'get-current-persp) (lambda (&rest _) current))
+              ;; The newest first, as persp-mode lists them.
+              ((symbol-function 'persp-persps) (lambda (&rest _) (list 'later 'agent-workflow 'doom nil)))
+              ((symbol-function 'persp-contain-buffer-p) (lambda (_buffer persp &rest _) (memq persp holding)))
+              ((symbol-function 'safe-persp-name) #'symbol-name))
+      (should (equal (agent-ui-pane-elsewhere (current-buffer)) "workspace doom"))
+      (setq current 'doom)
+      (should-not (agent-ui-pane-elsewhere (current-buffer)))
+      (setq current 'agent-workflow holding '(nil))
+      (should-not (agent-ui-pane-elsewhere (current-buffer))))
+    (let ((persp-mode nil))
+      (should-not (agent-ui-pane-elsewhere (current-buffer))))))
+
+;; doom-86n
+(ert-deftest agent-ui-pane/elsewhere-another-tab ()
+  "Emacs's tabs: a buffer another tab shows: that tab's name; the current
+tab's own, or no tabs: nil."
+  (agent-ui-test-with-reset
+    (let ((session (agent-ui-test-buffer "Claude Agent @ tabs" "The conversation.\n"))
+          (notes (agent-ui-test-buffer "notes.txt")))
+      (unwind-protect
+          (progn
+            (should-not (agent-ui-pane-elsewhere session))
+            (tab-bar-mode 1)
+            (switch-to-buffer session)
+            (tab-bar-rename-tab "agents")
+            (should-not (agent-ui-pane-elsewhere session))
+            (tab-bar-new-tab)
+            (switch-to-buffer notes)
+            (should (equal (agent-ui-pane-elsewhere session) "tab agents"))
+            (should-not (agent-ui-pane-elsewhere notes)))
+        (while (cdr (tab-bar-tabs)) (tab-bar-close-tab))
+        (tab-bar-mode -1)
+        (kill-buffer session)
+        (kill-buffer notes)))))
+
 (ert-deftest agent-ui-pane/the-conversation-closed-takes-its-views ()
   "The conversation's window deleted (SPC w d): its views' windows with it,
 the room to the other window."

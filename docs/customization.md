@@ -54,6 +54,7 @@ to bind one with `let` before that, `(require 'agent-ui-parts)` first ([Getting 
 | `agent-ui-grid-wide-width` | `80` | The fewest columns a view showing a wide type gets. |
 | `agent-ui-grid-wide-types` | `("diff" "code" "graph" "mermaid" "heatmap" "timeline" "compare")` | The types that want room across. |
 | `agent-ui-pane-keys` | `"q close"` | The keys shown at the right of Agent UI's bar under its views. nil: none. |
+| `agent-ui-pane-elsewhere-function` *(variable)* | `agent-ui-pane-elsewhere` | Called with a session's buffer in no window, when its question is to be shown: where it is out of sight, `"workspace doom"`, or nil. Given a place, the question waits there and a message says so; the session isn't pulled into your windows. The default knows persp-mode's workspaces (Doom's) and Emacs's tabs. |
 | `agent-ui-pane-mode-line` | `nil` | nil: Agent UI's own bar under its views. t: the views at the bottom keep their buffer's own mode line instead (`agent-ui-pane-mode-line-text` gives what the bar would say, for your mode line to show). |
 
 ## Kept with the session, snapshots and PDFs

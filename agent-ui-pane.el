@@ -1325,11 +1325,43 @@ in a pane of its own if there's no room.  Any other canvas: as
                     (get-buffer-window canvas 'visible))
           (agent-ui-display-canvas canvas))))))
 
+(declare-function get-current-persp "persp-mode" (&optional frame window))
+(declare-function persp-persps "persp-mode" (&optional phash names-regexp reverse))
+(declare-function persp-contain-buffer-p "persp-mode" (&optional buff-or-name persp delweak))
+(declare-function safe-persp-name "persp-mode" (p))
+(declare-function tab-bar-get-buffer-tab "tab-bar" (buffer-or-name &optional all-frames ignore-current-tab))
+
+(defvar agent-ui-pane-elsewhere-function #'agent-ui-pane-elsewhere
+  "Called with a session's buffer in no window: where it is out of sight.
+A name the user knows that place by, \"workspace doom\", or nil.  A
+place given: the session's question waits there, said in a message, the
+session not pulled into the windows the user is in.")
+
+(defun agent-ui-pane-elsewhere (buffer)
+  "Where BUFFER, in no window, is out of sight: another workspace or tab.
+A persp-mode workspace (Doom's) holding it, the current one not (the
+first made, of several): \"workspace doom\"; a tab of `tab-bar-mode'
+showing it: \"tab NAME\"; else nil."
+  (or (and (bound-and-true-p persp-mode)
+           (not (persp-contain-buffer-p buffer (get-current-persp)))
+           ;; Not the empty workspace (nil): it holds every buffer.  The
+           ;; newest first in `persp-persps': the oldest, its own.
+           (when-let* ((persp (seq-find (lambda (persp) (and persp (persp-contain-buffer-p buffer persp)))
+                                        (reverse (persp-persps)))))
+             (format "workspace %s" (safe-persp-name persp))))
+      (and (bound-and-true-p tab-bar-mode)
+           (when-let* ((tab (tab-bar-get-buffer-tab buffer nil t)))
+             (format "tab %s" (alist-get 'name tab))))))
+
 (defun agent-ui-pane-reveal (canvas)
   "CANVAS, in no window, shown for a question to be answered.
 See `agent-ui-reveal-function': a session's in its session's pane, its
 Agent UI shown again if hidden, the session shown first if it's in no
-window; any other canvas as Agent UI shows it."
+window; any other canvas as Agent UI shows it.  A session out of sight
+in another workspace or tab (`agent-ui-pane-elsewhere-function') stays
+there: a workspace's buffers are its own, the session pulled into the
+user's became one of its tabs, there after the answer.  A message says
+where the question waits; it shows with the session there."
   (let ((session (buffer-local-value 'agent-ui--session-buffer canvas)))
     (if (not (buffer-live-p session))
         (agent-ui--display canvas)
@@ -1337,14 +1369,17 @@ window; any other canvas as Agent UI shows it."
         (setq agent-ui--pane-hidden nil))
       (with-current-buffer canvas
         (setq agent-ui--pane-dismissed nil))
-      (unless (agent-ui--pane-session-window session)
-        (display-buffer session))
-      (if-let* ((window (agent-ui--pane-session-window session)))
-          (progn
-            (agent-ui--pane-sync (window-frame window))
-            (unless (get-buffer-window canvas 'visible)
-              (agent-ui-display-canvas canvas)))
-        (agent-ui-display-canvas canvas)))))
+      (if-let* ((place (and (not (agent-ui--pane-session-window session))
+                            (funcall agent-ui-pane-elsewhere-function session))))
+          (message "%s asks in %s: its question waits there" (buffer-name session) place)
+        (unless (agent-ui--pane-session-window session)
+          (display-buffer session))
+        (if-let* ((window (agent-ui--pane-session-window session)))
+            (progn
+              (agent-ui--pane-sync (window-frame window))
+              (unless (get-buffer-window canvas 'visible)
+                (agent-ui-display-canvas canvas)))
+          (agent-ui-display-canvas canvas))))))
 
 (defun agent-ui--pane-shown-h (_key _component)
   "A component shown in a view (`agent-ui-shown-functions').

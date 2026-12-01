@@ -164,6 +164,9 @@ when it shows, and goes once you answer it.
   keys. If you've typed since it showed, it waits for a longer pause (`agent-ui-focus-questions-typing-delay`, 5
   seconds), so a pause in your typing elsewhere doesn't hand your next keys to it. Set `agent-ui-focus-questions` to nil to keep the focus where it is. Questions that come back with a resumed
   session don't take it.
+- **Its session in another workspace or tab** (persp-mode's, Doom's, or Emacs's tabs): the question waits there, and
+  a message says where (`Claude asks in workspace doom: its question waits there`). The session isn't pulled into the
+  workspace you're in (it would stay one of its tabs); go there, and the question shows with it.
 - **Answered, it goes.** Your answer goes straight to the agent, sent at once: there's no Enter to press, and nothing
   waits in the prompt. While the agent still works, the answer is queued and sent once it's done.
 - Once answered, the question leaves its canvas, with the components shown with it (those whose `with` is its id). On
