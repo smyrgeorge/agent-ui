@@ -301,7 +301,8 @@ its fetches' timer, its commands running, its last error."
   ;; A fetch missed while it was hidden; what's wrong now, by key ((KEY TEXT
   ;; . COMPONENT) ...: said on COMPONENT's title, else on its line); the queries
   ;; running, by key (:process :start :component); the titles of its components
-  ;; marked (loading, failed), as they were ((ID . TITLE) ...); the timer
+  ;; marked (loading, failed), as they were, and as marked ((ID TITLE . MARKED)
+  ;; ...: one no longer MARKED was changed meanwhile, the one kept); the timer
   ;; saying how long they've been loading; the queries that ended once, by
   ;; key (their component shows something: a refresh is said loading late).
   stale errors (running (make-hash-table :test #'equal)) titles ticker
@@ -714,7 +715,8 @@ nothing shown yet: at once."
   "DASHBOARD's components' titles, updated for loading or failure.
 One loading, \"⟳ loading, 1m 12s\" after it (a refresh: once it's taken
 `agent-ui-dashboard-loading-delay'); one failed, its error; the others as they
-were."
+were, or as their title was changed meanwhile (its query's callback setting
+it): that one kept."
   (let ((canvas (agent-ui-dashboards--canvas dashboard))
         (now (float-time))
         (marks nil))
@@ -733,18 +735,24 @@ were."
         (unless (assoc id marks)
           (push (cons id (concat "⚠ " (cadr e))) marks))))
     (let ((agent-ui-display-function #'ignore))
+      ;; A title changed while marked (by its query's callback, by the agent):
+      ;; the one it goes back to, not the one before (doom-tx1).
+      (dolist (entry (agent-ui-dashboards--titles dashboard))
+        (when-let* ((component (ignore-error agent-ui-error (agent-ui-get (car entry) :canvas canvas))))
+          (unless (equal (plist-get component :title) (cddr entry))
+            (setcar (cdr entry) (plist-get component :title)))))
       (pcase-dolist (`(,id . ,mark) marks)
         (unless (assoc id (agent-ui-dashboards--titles dashboard))
           (when-let* ((component (ignore-error agent-ui-error (agent-ui-get id :canvas canvas))))
-            (push (cons id (plist-get component :title)) (agent-ui-dashboards--titles dashboard))))
+            (push (list id (plist-get component :title)) (agent-ui-dashboards--titles dashboard))))
         (when-let* ((entry (assoc id (agent-ui-dashboards--titles dashboard))))
-          (ignore-error agent-ui-error
-            (agent-ui-update id (list :title (if (cdr entry) (concat (cdr entry) "  " mark) mark))
-                             :canvas canvas))))
+          (let ((title (if (cadr entry) (concat (cadr entry) "  " mark) mark)))
+            (when (ignore-error agent-ui-error (agent-ui-update id (list :title title) :canvas canvas) t)
+              (setcdr (cdr entry) title)))))
       ;; Marked no more: as it was.
       (dolist (entry (agent-ui-dashboards--titles dashboard))
         (unless (assoc (car entry) marks)
-          (ignore-error agent-ui-error (agent-ui-update (car entry) (list :title (cdr entry)) :canvas canvas))
+          (ignore-error agent-ui-error (agent-ui-update (car entry) (list :title (cadr entry)) :canvas canvas))
           (setf (agent-ui-dashboards--titles dashboard) (delq entry (agent-ui-dashboards--titles dashboard))))))))
 
 (defun agent-ui-dashboards--tick (dashboard)

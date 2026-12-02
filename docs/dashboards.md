@@ -123,7 +123,7 @@ read at once.
 - Its queries each load on their own. A query given the `:component` it fills has that component's title say it's
   loading, and for how long (`⟳ loading, 1m 12s`), while its last data stays. On a refresh, that waits until the query
   has taken `agent-ui-dashboard-loading-delay` seconds (0.5), so a quick one doesn't flicker. A failure is said there
-  too, until the query goes well.
+  too, until the query goes well. A title set meanwhile (by the query's callback, say) is the one kept once it's done.
 - A query still running isn't started again. The others go on at their own pace; a slow one never holds them up.
 - Anything else that goes wrong is said on the dashboard, in a line in the error face under it, until it goes well. So
   is a fetch that itself takes longer than `agent-ui-dashboard-slow` seconds (0.1), freezing Emacs meanwhile.

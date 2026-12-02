@@ -49,7 +49,8 @@ every `:every` seconds, `:stop` when it closes: each called with `dashboard`, in
 
 **Each query on its own.** Give each `agent-ui-dashboard-run` the `:component` it fills: while it runs, that component's
 title says it's loading and for how long (`⟳ loading, 1m 12s`; a refresh, once it's taken half a second), its last data
-still shown; its failure (its exit, what it said; a timeout) is said on its title, until it goes well. A query still
+still shown; its failure (its exit, what it said; a timeout) is said on its title, until it goes well. A title its
+callback sets is kept (only the loading mark goes once it's done). A query still
 running isn't started again by the next fetch; the others are, each at its own pace: a slow one never holds the others.
 Several queries in one dashboard: one `agent-ui-dashboard-run` each, in the same `:fetch`. Without `:component`, its
 failure is said under the dashboard.

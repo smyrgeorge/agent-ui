@@ -751,6 +751,29 @@ never: its title didn't flicker \"⟳ loading, 0s\" at each one (doom-ht6.32)."
     (should-not (agent-ui-dashboards--processes dashboard))
     (should-not (agent-ui-test-aud-status canvas))))
 
+(ert-deftest agent-ui-dashboards/a-title-set-while-loading-kept ()
+  "A title its query's callback sets on its :component: kept once it's done
+loading, not the title from before the run (doom-tx1). One set while it's
+loading (the agent): said loading after it, then kept."
+  (agent-ui-test-aud-open "retitled"
+    (should (string-match-p "\\`Static  ⟳ loading" (agent-ui-test-aud-title canvas "t")))
+    (should (agent-ui-test-wait-for (lambda () (memq 'done agent-ui-test-aud-calls)) 3))
+    (should (equal (agent-ui-test-aud-title canvas "t") "Updated at run end"))
+    (should (equal (plist-get (agent-ui-get "t" :canvas canvas) :rows) '(("x"))))
+    ;; A slow refresh, its callback leaving the title alone; set meanwhile.
+    (with-temp-file (expand-file-name "slow" root))
+    (with-temp-file (expand-file-name "out.json" root) (insert "{\"rows\": 1}"))
+    (agent-ui-dashboards--fetch dashboard)
+    (should (agent-ui-test-wait-for
+             (lambda () (string-match-p "\\`Updated at run end  ⟳ loading" (agent-ui-test-aud-title canvas "t")))
+             3))
+    (agent-ui-dashboard-update dashboard "t" :title "Set meanwhile")
+    (should (agent-ui-test-wait-for
+             (lambda () (string-match-p "\\`Set meanwhile  ⟳ loading" (agent-ui-test-aud-title canvas "t")))
+             3))
+    (should (agent-ui-test-wait-for (lambda () (= (cl-count 'done agent-ui-test-aud-calls) 2)) 5))
+    (should (equal (agent-ui-test-aud-title canvas "t") "Set meanwhile"))))
+
 (ert-deftest agent-ui-dashboards/a-query-s-error-on-its-component ()
   "A query of a component failing: said on its title (not the dashboard's line),
 until it goes well."
