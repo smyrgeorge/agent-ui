@@ -232,6 +232,41 @@ broke), the border left out where it can't fit, every line within the width."
     ;; Wide enough: its border, as before.
     (should (string-prefix-p "╭" (agent-ui-test-aue-draw row :width 30)))))
 
+;; doom-ht6.159
+(ert-deftest agent-ui-components/panel-a-row-of-boxes-no-line-between ()
+  "A row whose children are all panels with a border (boxes, each framed
+already): a blank between them, not a │, as text and in the GUI's SVG.
+With any other child (a text, a borderless panel), its │ kept."
+  (let ((box (lambda (title &rest more)
+               ;; MORE first: its properties over the defaults.
+               (append more (list :type "panel" :title title :children '((:type "text" :text "x"))))))
+        (row (lambda (&rest children)
+               (list :type "panel" :layout "row" :border :false :min-width 8 :children children))))
+    (should (equal (agent-ui-test-aue-draw (funcall row (funcall box "A") (funcall box "B")) :width 30)
+                   (concat "╭─ A ───────╮   ╭─ B ────────╮\n"
+                           "│ x         │   │ x          │\n"
+                           "╰───────────╯   ╰────────────╯")))
+    (should (equal (agent-ui-test-aue-draw (funcall row (funcall box "A") '(:type "text" :title "B" :text "y")) :width 30)
+                   (concat "╭─ A ───────╮ │ B\n"
+                           "│ x         │ │ y\n"
+                           "╰───────────╯ │")))
+    (should (string-prefix-p "╭─ A ───────╮ │ B\n│ x         │ │ x"
+                             (agent-ui-test-aue-draw (funcall row (funcall box "A") (funcall box "B" :border :false))
+                                                     :width 30)))
+    ;; In the GUI, boxes holding charts: one SVG, no line between them (at
+    ;; 8 pixels a column, past the first's 28 columns and half the gap).
+    (let ((between "x1=\"236.0\"")
+          (svg (lambda (component)
+                 (let ((gui (agent-ui-render component (agent-ui-context :width 60 :graphic t
+                                                                         :char-width 8 :line-height 16))))
+                   (plist-get (cdr (get-text-property 0 'display gui)) :data)))))
+      (let ((boxes (funcall svg (funcall row (funcall box "A" :children '((:type "chart" :values (1 3 2))))
+                                         (funcall box "B")))))
+        (should (string-match-p "\\`<svg" boxes))
+        (should-not (string-search between boxes)))
+      (should (string-search between (funcall svg (funcall row '(:type "chart" :values (1 3 2))
+                                                           '(:type "text" :text "x"))))))))
+
 (ert-deftest agent-ui-components/panel-row-with-a-chart-in-the-gui ()
   (let* ((component '(:type "panel" :layout "row" :min-width 8
                     :children ((:type "chart" :title "p95" :values (1 3 2)) (:type "text" :title "Note" :text "fine"))))

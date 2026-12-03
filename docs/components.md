@@ -388,6 +388,8 @@ columns, columns of rows. A row too narrow (a child under `min-width`, 24) stack
   own. Without a border, it's over the panel, as any component's title; without a title, the border is plain. A canvas
   showing only this panel has its title on the pane's bar instead
   ([In the session's pane](canvas.md#in-the-sessions-pane)).
+- A row has a `│` between its children; between boxes (children that are panels with a border, framed already), a
+  blank instead.
 - In a graphical frame, a row with a chart, graph or image is drawn as one image, its children side by side; their
   buttons can't be clicked there. Chips and pies, a line high, stay in its text.
 - Each child is a component of its own: updated, appended to, removed, shown again, snapshot and linked by its id. Its

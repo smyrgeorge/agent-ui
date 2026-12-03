@@ -29,6 +29,8 @@
 ;; laid out as a ROW (side by side, a │ between, each its share of the
 ;; width: WEIGHTS, equal by default) or a COLUMN (one under another, a
 ;; blank line between; DIVIDERS, a ─ line across instead), in a BORDER.
+;; A row of boxes (each child a panel with its own border) has a blank
+;; between them, not a │: each is framed already.
 ;; Panels nest: rows of columns, columns of rows.  A row too narrow for
 ;; its children (under MIN-WIDTH each) stacks them.  In the GUI, a row with an
 ;; image taller than a line among its children (a chart, stats' tiles) is
@@ -340,13 +342,13 @@ component's."
       (setq end (1- end)))
     (substring line 0 end)))
 
-(defun agent-ui-panel--svg-row (texts widths ctx border)
+(defun agent-ui-panel--svg-row (texts widths ctx border &optional boxes)
   "Return TEXTS, a row's children drawn for the GUI at WIDTHS, as one SVG image.
 A string showing it: each child its column (its SVG nested; its text as
 SVG text: `agent-ui-snapshot-svg', with no background of its own: the
-buffer's shows, not a block of the theme's), a line between them, the
-border's sides if BORDER.  CTX is the drawing's context.  Nil if
-`agent-ui-snapshot-svg' isn't there."
+buffer's shows, not a block of the theme's), a line between them (none if
+BOXES: a blank), the border's sides if BORDER.  CTX is the drawing's
+context.  Nil if `agent-ui-snapshot-svg' isn't there."
   (when (fboundp 'agent-ui-snapshot-svg)
     (let* ((cw (plist-get ctx :char-width))
            (lh (plist-get ctx :line-height))
@@ -377,9 +379,10 @@ border's sides if BORDER.  CTX is the drawing's context.  Nil if
                           parts)
                     (setq x (+ x w))
                     (when (< i (1- (length widths)))
-                      (push (format "<line x1=\"%.1f\" y1=\"0\" x2=\"%.1f\" y2=\"%d\" stroke=\"%s\"/>"
-                                    (* cw (+ x 1.5)) (* cw (+ x 1.5)) height muted)
-                            parts)
+                      (unless boxes
+                        (push (format "<line x1=\"%.1f\" y1=\"0\" x2=\"%.1f\" y2=\"%d\" stroke=\"%s\"/>"
+                                      (* cw (+ x 1.5)) (* cw (+ x 1.5)) height muted)
+                              parts))
                       (setq x (+ x 3)))))
       (when border
         (dolist (side (list (* 0.5 cw) (- width (* 0.5 cw))))
@@ -412,6 +415,17 @@ it (see `agent-ui-panel--top')."
                  (memq (plist-get component :border) '(nil :false))))
        (>= (or (plist-get ctx :width) 0) 7)))
 
+(defun agent-ui-panel--boxes-p (children widths)
+  "Whether CHILDREN, a row's at WIDTHS, are boxes: each a panel with a border.
+A border not false, drawn (6 columns or more): each child framed already,
+the row has a blank between them, not a │."
+  (cl-every (lambda (child width)
+              (and (equal (format "%s" (plist-get child :type)) "panel")
+                   (not (and (plist-member child :border)
+                             (memq (plist-get child :border) '(nil :false))))
+                   (>= width 6)))
+            children widths))
+
 (defun agent-ui-panel--draw (props ctx)
   "Draw a panel of PROPS in context CTX: its children, framed if bordered."
   (let* ((children (plist-get props :children))
@@ -434,6 +448,8 @@ it (see `agent-ui-panel--top')."
          (row-image nil)
          (row (and (eq (plist-get props :layout) 'row) (> n 1)
                    (cl-every (lambda (w) (>= w (max 1 (plist-get props :min-width)))) widths)))
+         ;; Boxes side by side: a blank between them, not a │.
+         (boxes (and row (agent-ui-panel--boxes-p children widths)))
          ;; In the GUI, a row's children drawn for it: with images among them,
          ;; inline ones only (chips, pies) or not.
          (texts (and row children (plist-get ctx :graphic)
@@ -449,7 +465,7 @@ it (see `agent-ui-panel--top')."
                  ;; Side by side with an image taller than a line among them
                  ;; (a chart): one SVG (its children's buttons, then, not
                  ;; clickable).
-                 (setq row-image (agent-ui-panel--svg-row texts widths ctx border)))
+                 (setq row-image (agent-ui-panel--svg-row texts widths ctx border boxes)))
             (list row-image))
            (row
             ;; Side by side, as text: line by line, each child its width; in
@@ -465,7 +481,7 @@ it (see `agent-ui-panel--top')."
                        collect (mapconcat #'identity
                                           (cl-mapcar (lambda (lines w) (or (nth i lines) (make-string w ?\s)))
                                                      columns widths)
-                                          (propertize " │ " 'face 'agent-ui-muted)))))
+                                          (if boxes "   " (propertize " │ " 'face 'agent-ui-muted))))))
            (t
             ;; One under another, a blank line between; with dividers, a
             ;; muted line across.
@@ -512,7 +528,8 @@ it (see `agent-ui-panel--top')."
 (agent-ui-define panel
   "Components laid out together, as a row or a column, in a border.
 CHILDREN, ordinary components (each its type, title, id), as a ROW (side by
-side, each its share of the width, WEIGHTS equal by default) or a COLUMN
+side, each its share of the width, WEIGHTS equal by default; a │ between
+them, a blank between boxes: panels with their own border) or a COLUMN
 \(DIVIDERS: a line across between them), in a BORDER, its title in its top
 border.  Panels nest (rows of columns, columns of rows).  A row too narrow
 \(under MIN-WIDTH a child) stacks its children.  In a row with a chart or an
