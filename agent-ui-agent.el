@@ -501,6 +501,31 @@ of no session: the session working in its project, the latest."
         (funcall agent-ui-answer-function prompt submit key)
       (agent-ui--act-in session prompt submit))))
 
+(defun agent-ui--insert-at-cursor (session text)
+  "TEXT into SESSION's prompt where the user types, a newline after it.
+At the cursor of SESSION's window, in the prompt's input (above it: at its
+end); on a line of its own when the cursor follows text on its line.  The
+cursor then after the newline, to go on writing there, its window
+selected (unless `agent-ui-act-unfocused').  Non-nil if done: SESSION shown
+in a window, its prompt live (agent-shell's `agent-shell--prompt-input-start')
+and not agent-shell's viewport (`agent-shell-prefer-viewport-interaction'),
+which `agent-shell-insert' handles; else nothing."
+  (when-let* (((not (bound-and-true-p agent-shell-prefer-viewport-interaction)))
+              ((fboundp 'agent-shell--prompt-input-start))
+              (window (get-buffer-window session))
+              (start (with-current-buffer session (agent-shell--prompt-input-start))))
+    (with-current-buffer session
+      (let ((inhibit-read-only t)
+            (cursor (window-point window)))
+        (goto-char (if (>= cursor start) cursor (point-max)))
+        (when (and (> (point) start) (not (memq (char-before) '(?\s ?\t ?\n))))
+          (insert "\n"))
+        (insert (string-trim-right text) "\n")
+        (set-window-point window (point))))
+    (unless agent-ui-act-unfocused
+      (select-window window))
+    t))
+
 (defun agent-ui--act-in (session prompt submit)
   "PROMPT into SESSION's prompt (sent if SUBMIT), as `agent-ui--act' says.
 Not by a key press (`agent-ui-act-unfocused'): its window not selected."
@@ -512,9 +537,12 @@ Not by a key press (`agent-ui-act-unfocused'): its window not selected."
     (user-error "The agent-shell package isn't loaded"))
   (cond
    ((not (and (fboundp 'agent-shell-prompt-queue) (agent-ui--session-busy-p session submit)))
-    (save-current-buffer
-      (apply #'agent-shell-insert :text prompt :submit submit :shell-buffer session
-             (when agent-ui-act-unfocused (list :no-focus t)))))
+    ;; Not sent: where the user types (agent-shell's would go at the
+    ;; prompt's end, after a blank line, the cursor left where it was).
+    (unless (and (not submit) (agent-ui--insert-at-cursor session prompt))
+      (save-current-buffer
+        (apply #'agent-shell-insert :text prompt :submit submit :shell-buffer session
+               (when agent-ui-act-unfocused (list :no-focus t))))))
    (submit
     (with-current-buffer session
       (agent-shell-prompt-queue prompt))
@@ -545,6 +573,7 @@ no such session (gone, or a restart since): nothing."
 (declare-function agent-shell-prompt-queue "agent-shell-prompt-queue")
 (declare-function agent-shell--prompt-queue-read "agent-shell-prompt-queue")
 (declare-function agent-shell--can-insert-into-prompt-p "agent-shell-prompt")
+(declare-function agent-shell--prompt-input-start "agent-shell-prompt")
 (declare-function shell-maker-busy "shell-maker")
 
 ;; ====== A QUESTION WAITING ======

@@ -388,6 +388,61 @@ the prompt of the session that made it, sent; none: nothing (doom-ht6.127)."
                                   (cadr (should-error (agent-ui-button-press) :type 'user-error)))))))))
 
 
+;; doom-ht6.160
+(ert-deftest agent-ui-agent/a-buttons-prompt-where-the-user-types ()
+  "A button's prompt, not sent, its session shown, its prompt live: at its
+window's cursor, a newline after it, the cursor after that, its window
+selected; on a line of its own after text on the cursor's line; the cursor
+above the prompt's input, at its end. agent-shell's put it at the end after
+a blank line, the cursor left where it was. Not shown: agent-shell's."
+  (agent-ui-test-aua
+    (let* ((session (agent-ui-test-aua-shell (agent-ui-test-aua-session "Claude Agent @ cursor" "/tmp/cursor/")))
+           (name (agent-ui-session-name session))
+           (start (with-current-buffer session (insert "Claude> ") (point-max)))
+           (typed (lambda () (with-current-buffer session (buffer-substring-no-properties start (point-max)))))
+           inserted)
+      (agent-ui-show '(:id "idea" :type "markdown" :markdown "x"
+                       :actions ((:label "Comment" :prompt "On the idea x (X): ")))
+                     :canvas name)
+      (cl-letf (((symbol-function 'shell-maker-busy) #'ignore)
+                ((symbol-function 'agent-shell--prompt-input-start) (lambda () start))
+                ((symbol-function 'agent-shell-insert) (lambda (&rest args) (push args inserted))))
+        (save-window-excursion
+          (delete-other-windows)
+          (let* ((shell (selected-window))
+                 (other (split-window))
+                 (canvas (get-buffer (agent-ui-canvas-buffer-name name)))
+                 (press (lambda (cursor)
+                          (set-window-point shell cursor)
+                          (select-window other)
+                          (agent-ui-test-aua-press canvas "⏵ Comment"))))
+            (set-window-buffer shell session)
+            (set-window-buffer other canvas)
+            ;; An empty prompt: there, a newline after, the cursor past it,
+            ;; in the session's window.
+            (funcall press start)
+            (should (equal (funcall typed) "On the idea x (X):\n"))
+            (should (eq (selected-window) shell))
+            (should (= (window-point shell) (with-current-buffer session (point-max))))
+            ;; After text on the cursor's line: on a line of its own.
+            (with-current-buffer session (goto-char (point-max)) (insert "I think"))
+            (funcall press (with-current-buffer session (point-max)))
+            (should (equal (funcall typed) "On the idea x (X):\nI think\nOn the idea x (X):\n"))
+            ;; In the middle of the input: there.
+            (funcall press (+ start (length "On the idea x (X):\n")))
+            (should (equal (funcall typed)
+                           "On the idea x (X):\nOn the idea x (X):\nI think\nOn the idea x (X):\n"))
+            ;; The cursor above the input (in the conversation): at its end.
+            (funcall press 1)
+            (should (string-suffix-p "On the idea x (X):\nOn the idea x (X):\n" (funcall typed)))
+            (should (= (window-point shell) (with-current-buffer session (point-max))))
+            (should-not inserted)
+            ;; The session in no window: agent-shell's, as before.
+            (set-window-buffer shell (get-buffer-create " other"))
+            (select-window other)
+            (agent-ui-test-aua-press canvas "⏵ Comment")
+            (should (equal inserted (list (list :text "On the idea x (X): " :submit nil :shell-buffer session))))))))))
+
 (ert-deftest agent-ui-agent/a-live-slider-sends-without-the-focus ()
   "A live slider's value, sent from a timer once its knob rests: into its
 session's prompt with no focus (agent-shell neither selects nor shows its

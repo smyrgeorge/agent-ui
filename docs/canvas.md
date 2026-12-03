@@ -126,7 +126,8 @@ default). Finished well means every step done or skipped, every item ticked, or 
 ## Actions
 
 Any component can have `actions`: buttons under it. Each has a `label` and the `prompt` it puts into the session's
-prompt when pressed, for you to read and send.
+prompt when pressed, for you to read and send. It goes where your cursor is in the prompt (on a line of its own after
+text; at the prompt's end if your cursor is above it), a newline after it, your cursor after that, to go on writing.
 
 ```json
 {"id": "result", "type": "text", "text": "2 tests failed.", "face": "error",
