@@ -1325,11 +1325,13 @@ in a pane of its own if there's no room.  Any other canvas: as
                     (get-buffer-window canvas 'visible))
           (agent-ui-display-canvas canvas))))))
 
-(declare-function get-current-persp "persp-mode" (&optional frame window))
-(declare-function persp-persps "persp-mode" (&optional phash names-regexp reverse))
-(declare-function persp-contain-buffer-p "persp-mode" (&optional buff-or-name persp delweak))
-(declare-function safe-persp-name "persp-mode" (p))
-(declare-function tab-bar-get-buffer-tab "tab-bar" (buffer-or-name &optional all-frames ignore-current-tab))
+(declare-function get-current-persp "ext:persp-mode" (&optional frame window))
+(declare-function persp-persps "ext:persp-mode" (&optional phash names-regexp reverse))
+(declare-function persp-contain-buffer-p "ext:persp-mode" (&optional buff-or-name persp delweak))
+(declare-function safe-persp-name "ext:persp-mode" (p))
+;; No arglist: Emacs 31 added a fourth (all-tabs), so either Emacs's own
+;; would fail check-declare on the other.
+(declare-function tab-bar-get-buffer-tab "tab-bar")
 
 (defvar agent-ui-pane-elsewhere-function #'agent-ui-pane-elsewhere
   "Called with a session's buffer in no window: where it is out of sight.
