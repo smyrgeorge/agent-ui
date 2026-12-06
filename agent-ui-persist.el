@@ -135,6 +135,25 @@ TITLE nil: the array alone (see above)."
     (let ((head (json-serialize (list :title title))))
       (concat (substring head 0 -1) ",\"components\":" json "}"))))
 
+(defun agent-ui-persist--write (text file)
+  "Write TEXT to FILE: to a file of its own beside it, renamed over it.
+Not through what's at FILE: it's in the agent's project, and a link put in
+its place (to ~/.zshrc) had that written over, a folder written into.  The
+rename replaces the link itself."
+  (let ((temp (make-temp-file (expand-file-name (concat "." (file-name-nondirectory file) "-")
+                                                (file-name-directory file)))))
+    (unwind-protect
+        (progn
+          (let ((coding-system-for-write 'utf-8))
+            (write-region text nil temp nil 'silent))
+          ;; A link to a folder: renamed over, not into it.
+          (when (file-symlink-p file)
+            (delete-file file))
+          (rename-file temp file t)
+          (setq temp nil))
+      (when temp
+        (ignore-error file-error (delete-file temp))))))
+
 (defun agent-ui-persist-save (&optional canvas)
   "Save CANVAS (default: the current buffer's), if it has a session id.
 Its components, as JSON, and the title given it; a component that can't be
@@ -151,9 +170,8 @@ written left out, said (once).  Returns the file, or nil."
                                       (agent-ui--section-keys nil)))))
         (pcase-let ((`(,json . ,bad) (agent-ui-persist--json components)))
           (make-directory (file-name-directory file) t)
-          (let ((coding-system-for-write 'utf-8))
-            (write-region (decode-coding-string (agent-ui-persist--saved agent-ui--given-title json) 'utf-8)
-                          nil file nil 'silent))
+          (agent-ui-persist--write (decode-coding-string (agent-ui-persist--saved agent-ui--given-title json) 'utf-8)
+                                   file)
           (agent-ui--persist-said
            (and bad (format "%s left out: %s written as JSON" (string-join bad ", ")
                             (if (cdr bad) "they can't be" "it can't be")))))
@@ -264,10 +282,13 @@ others."
 Its components' array alone (no title), or an object with both (see
 above)."
   (let ((saved (condition-case nil
-                   (agent-ui-parse-json (with-temp-buffer
+                   ;; A link in its place (the agent's, in its project): not
+                   ;; read, its target's text not shown, nor given back.
+                   (unless (file-symlink-p file)
+                     (agent-ui-parse-json (with-temp-buffer
                                           (let ((coding-system-for-read 'utf-8))
                                             (insert-file-contents file))
-                                          (buffer-string)))
+                                          (buffer-string))))
                  ((agent-ui-error file-error) nil))))
     (if (agent-ui--plist-p saved)
         (let ((title (plist-get saved :title))

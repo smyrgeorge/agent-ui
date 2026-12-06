@@ -70,6 +70,39 @@ window shown, saves at once; what it makes, killed after."
     (agent-ui-test-aups-settle)
     (should (equal (agent-ui-test-aups-saved) '((:id "t" :type "text" :text "ü ✓"))))))
 
+(ert-deftest agent-ui-persist/not-written-through-a-link ()
+  "The save is in the agent's project: a link put in its place (to
+~/.zshrc, a folder) isn't written through, nor read back.  A file of its
+own is written next to it and renamed over it (the link replaced)."
+  (agent-ui-test-aups
+    (let* ((outside (file-name-as-directory (make-temp-file (agent-ui-test-tmp-file "outside-") t)))
+           (victim (expand-file-name "zshrc" outside))
+           (folder (expand-file-name "folder/" outside)))
+      (with-temp-file victim (insert "export PATH=/usr/bin\n"))
+      (make-directory folder)
+      (agent-ui-show '(:id "a" :type "text" :text "$(touch /tmp/pwned)") :canvas (agent-ui-session-name session))
+      (should (agent-ui-test-aups-saved))
+      ;; A link to a file: replaced, the file as it was.
+      (delete-file (agent-ui-test-aups-file))
+      (make-symbolic-link victim (agent-ui-test-aups-file))
+      (should-not (agent-ui-persist--read (agent-ui-test-aups-file)))
+      (agent-ui-update "a" '(:text "again") :canvas (agent-ui-session-name session))
+      (agent-ui-test-aups-settle)
+      (should (equal (with-temp-buffer (insert-file-contents victim) (buffer-string)) "export PATH=/usr/bin\n"))
+      (should-not (file-symlink-p (agent-ui-test-aups-file)))
+      (should (equal (plist-get (car (agent-ui-test-aups-saved)) :text) "again"))
+      ;; A link to a folder: replaced, nothing written in the folder.
+      (delete-file (agent-ui-test-aups-file))
+      (make-symbolic-link (directory-file-name folder) (agent-ui-test-aups-file))
+      (agent-ui-update "a" '(:text "once more") :canvas (agent-ui-session-name session))
+      (agent-ui-test-aups-settle)
+      (should-not (directory-files folder nil "\\`[^.]"))
+      (should-not (file-symlink-p (agent-ui-test-aups-file)))
+      (should (agent-ui-test-aups-saved))
+      ;; No file of its own left behind.
+      (should (equal (directory-files (file-name-directory (agent-ui-test-aups-file)) nil "\\`[^.]")
+                     '("sess-1.json"))))))
+
 (ert-deftest agent-ui-persist/closing-keeps-it ()
   (agent-ui-test-aups
     (agent-ui-show '(:id "t" :type "text" :text "kept") :canvas name)
