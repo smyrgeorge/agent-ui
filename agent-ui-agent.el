@@ -526,6 +526,37 @@ which `agent-shell-insert' handles; else nothing."
       (select-window window))
     t))
 
+(defun agent-ui--take-draft (session)
+  "Take out what the user typed in SESSION's prompt and didn't send.
+Its text, nil if there's none (or no live prompt)."
+  (when (fboundp 'agent-shell--prompt-input-start)
+    (with-current-buffer session
+      (when-let* ((start (agent-shell--prompt-input-start))
+                  (draft (buffer-substring-no-properties start (point-max)))
+                  ((not (string-blank-p draft))))
+        (let ((inhibit-read-only t))
+          (delete-region start (point-max)))
+        draft))))
+
+(defun agent-ui--give-back-draft (session draft)
+  "Put DRAFT back into SESSION's prompt once it's ready again.
+agent-shell's prompt-ready; without it, DRAFT into the kill ring, said."
+  (if (fboundp 'agent-shell-subscribe-to)
+      (let ((token nil))
+        (setq token
+              (agent-shell-subscribe-to
+               :shell-buffer session :event 'prompt-ready
+               :on-event (lambda (_event)
+                           (agent-shell-unsubscribe :subscription token)
+                           (when (buffer-live-p session)
+                             (with-current-buffer session
+                               (let ((inhibit-read-only t))
+                                 (goto-char (point-max))
+                                 (insert draft)))
+                             (message "Agent UI: what you'd typed is back in the prompt"))))))
+    (kill-new draft)
+    (message "Agent UI: what you'd typed in the prompt is in the kill ring (C-y)")))
+
 (defun agent-ui--act-in (session prompt submit)
   "PROMPT into SESSION's prompt (sent if SUBMIT), as `agent-ui--act' says.
 Not by a key press (`agent-ui-act-unfocused'): its window not selected."
@@ -540,9 +571,15 @@ Not by a key press (`agent-ui-act-unfocused'): its window not selected."
     ;; Not sent: where the user types (agent-shell's would go at the
     ;; prompt's end, after a blank line, the cursor left where it was).
     (unless (and (not submit) (agent-ui--insert-at-cursor session prompt))
-      (save-current-buffer
-        (apply #'agent-shell-insert :text prompt :submit submit :shell-buffer session
-               (when agent-ui-act-unfocused (list :no-focus t))))))
+      ;; Sent alone: agent-shell puts it at the prompt's end and sends all
+      ;; of its input, the user's draft glued to it ("also check the
+      ;; testsAnswer to ..."): set aside, back once the prompt's ready.
+      (let ((draft (and submit (agent-ui--take-draft session))))
+        (save-current-buffer
+          (apply #'agent-shell-insert :text prompt :submit submit :shell-buffer session
+                 (when agent-ui-act-unfocused (list :no-focus t))))
+        (when draft
+          (agent-ui--give-back-draft session draft)))))
    (submit
     (with-current-buffer session
       (agent-shell-prompt-queue prompt))
@@ -574,6 +611,8 @@ no such session (gone, or a restart since): nothing."
 (declare-function agent-shell--prompt-queue-read "agent-shell-prompt-queue")
 (declare-function agent-shell--can-insert-into-prompt-p "agent-shell-prompt")
 (declare-function agent-shell--prompt-input-start "agent-shell-prompt")
+(declare-function agent-shell-subscribe-to "agent-shell")
+(declare-function agent-shell-unsubscribe "agent-shell")
 (declare-function shell-maker-busy "shell-maker")
 
 ;; ====== A QUESTION WAITING ======

@@ -169,7 +169,8 @@ when it shows, and goes once you answer it.
   a message says where (`Claude asks in workspace doom: its question waits there`). The session isn't pulled into the
   workspace you're in (it would stay one of its tabs); go there, and the question shows with it.
 - **Answered, it goes.** Your answer goes straight to the agent, sent at once: there's no Enter to press, and nothing
-  waits in the prompt. While the agent still works, the answer is queued and sent once it's done.
+  waits in the prompt. While the agent still works, the answer is queued and sent once it's done. What you'd typed in
+  the prompt and not sent isn't sent with it: it's set aside, and put back once the prompt's ready again.
 - Once answered, the question leaves its canvas, with the components shown with it (those whose `with` is its id). On
   the session's ask canvas, once no other question waits there, everything on it goes. Set `agent-ui-close-answered`
   to nil to leave answered questions where they are.

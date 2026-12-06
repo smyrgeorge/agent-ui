@@ -586,6 +586,59 @@ its text into the prompt: there, as the prompt takes it."
         (should (equal inserted (list (list :text "Fix the 2 failing tests" :submit nil :shell-buffer session))))
         (should (= (length queued) 1))))))
 
+(ert-deftest agent-ui-agent/an-answer-sent-alone-the-draft-kept ()
+  "An answer (a prompt sent) goes alone: what the user typed in the
+session's prompt and didn't send is taken out first, and put back once
+the prompt's ready again.  agent-shell puts the answer at the prompt's
+end and sends all of its input: the agent got \"also check the
+testsAnswer to choice q ...\", the draft sent with it."
+  (agent-ui-test-aua
+    (let* ((session (agent-ui-test-aua-shell (agent-ui-test-aua-session "Claude Agent @ draft" "/tmp/draft/")))
+           (name (agent-ui-session-name session))
+           (start (with-current-buffer session (insert "Claude> ") (point-max)))
+           (typed (lambda () (with-current-buffer session (buffer-substring-no-properties start (point-max)))))
+           (sent nil)
+           (ready nil))
+      (with-current-buffer session (insert "also check the tests"))
+      (agent-ui-show '(:id "q" :type "choice" :question "Which?" :options ("A" "B")) :canvas name)
+      (cl-letf (((symbol-function 'shell-maker-busy) #'ignore)
+                ((symbol-function 'agent-shell--prompt-input-start) (lambda () start))
+                ;; As agent-shell's: at the prompt's end; sent: all of its input.
+                ((symbol-function 'agent-shell-insert)
+                 (lambda (&rest args)
+                   (with-current-buffer session
+                     (let ((inhibit-read-only t))
+                       (goto-char (point-max))
+                       (insert (plist-get args :text))
+                       (when (plist-get args :submit)
+                         (push (buffer-substring-no-properties start (point-max)) sent)
+                         (delete-region start (point-max)))))))
+                ((symbol-function 'agent-shell-subscribe-to)
+                 (lambda (&rest args)
+                   (should (eq (plist-get args :event) 'prompt-ready))
+                   (push (plist-get args :on-event) ready)
+                   'subscribed))
+                ((symbol-function 'agent-shell-unsubscribe) #'ignore))
+        (let ((canvas (get-buffer (agent-ui-canvas-buffer-name name))))
+          (agent-ui-test-aua-press canvas "( ) A")
+          (agent-ui-test-aua-press canvas "⏵ Answer"))
+        ;; Alone; the draft not sent.
+        (should (equal sent '("Answer to choice q (Which?): A")))
+        (should (equal (funcall typed) ""))
+        ;; Back once the prompt's ready.
+        (should (= (length ready) 1))
+        (funcall (car ready) 'prompt-ready)
+        (should (equal (funcall typed) "also check the tests"))
+        ;; No draft: nothing set aside.
+        (setq ready nil)
+        (with-current-buffer session (let ((inhibit-read-only t)) (delete-region start (point-max))))
+        (agent-ui-show '(:id "q2" :type "choice" :question "Which?" :options ("A" "B")) :canvas name)
+        (let ((canvas (get-buffer (agent-ui-canvas-buffer-name name))))
+          (agent-ui-test-aua-press canvas "( ) B")
+          (agent-ui-test-aua-press canvas "⏵ Answer"))
+        (should (equal (car sent) "Answer to choice q2 (Which?): B"))
+        (should-not ready)))))
+
 ;; ====== A QUESTION WAITING ======
 
 (ert-deftest agent-ui-agent/what-waits-for-an-answer ()
