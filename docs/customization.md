@@ -36,7 +36,7 @@ to bind one with `let` before that, `(require 'agent-ui-parts)` first ([Getting 
 | `agent-ui-display-function` | `agent-ui-display-canvas` | Called with a canvas's buffer to show it when a new component is shown on it while it's in no window. |
 | `agent-ui-max-components` | `100` | The most components a canvas holds; showing one more is an error. |
 | `agent-ui-max-rows` | `500` | The most rows (a table's, a heatmap's) or values (a chart's) a component draws. |
-| `agent-ui-max-chars` | `20000` | The most characters a component's drawing has; the rest is left out, with a line saying so. |
+| `agent-ui-max-chars` | `20000` | The most characters a component's drawing has; the rest is left out, with a line saying so. A question's buttons (Answer, Send, Approve) are kept, what's above them cut. |
 | `agent-ui-max-cell-lines` | `20` | The most lines a table's cell, or a line of a log, code or diff, wraps onto. |
 | `agent-ui-milliseconds-below` | `1.5` | Seconds below which a time taken is shown in milliseconds (a timeline's, a finished step's). |
 | `agent-ui-svg-font-weight` | `600` on macOS, `400` elsewhere | The weight of the text in SVG images (charts, graphs, timelines, gauges, chips, snapshots, diagrams). On macOS, SemiBold matches the editor's text, which macOS draws a little heavier. |

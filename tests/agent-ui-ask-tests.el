@@ -72,6 +72,32 @@
 
 ;; ====== EACH PART ======
 
+(ert-deftest agent-ui-ask/its-buttons-past-the-cap ()
+  "A question drawn past `agent-ui-max-chars' keeps its buttons (Answer,
+Send the review, Approve): what's cut is its body, said; its footer whole.
+They were cut with the rest, the question unanswerable (no key answers
+it): a table to pick from of 250 rows, a choice of 400 options, a review
+of 400 lines, a plan of 1000 steps, a rank of 500 items."
+  (let ((ctx (agent-ui-context :width 100))
+        (rows (cl-loop for i below 250 collect (list (format "doom-%d" i) (make-string 70 ?x))))
+        (lines (mapconcat (lambda (i) (format "int line_%d = %d; /* %s */" i i (make-string 40 ?c)))
+                          (number-sequence 1 400) "\n")))
+    (dolist (case `(((:type "table" :columns ("ID" "Title") :rows ,rows :select (:question "Which?" :multiple t))
+                     "⏵ Answer (0 chosen)")
+                    ((:type "choice" :question "Which?" :options ,(cl-loop for i below 400 collect (format "option %d %s" i (make-string 60 ?o))))
+                     "⏵ Answer")
+                    ((:type "code" :language "c" :code ,lines :to 400
+                      :comments ((:file nil :line 3 :text "why?")))
+                     "⏵ Send the review (1 comment)")
+                    ((:type "steps" :approve t :steps ,(cl-loop for i below 1000 collect (format "Step %d: %s" i (make-string 30 ?s))))
+                     "⏵ Approve")
+                    ((:type "rank" :question "Order?" :items ,(cl-loop for i below 500 collect (format "item %d %s" i (make-string 50 ?i))))
+                     "⏵ Answer")))
+      (let ((text (substring-no-properties (agent-ui-render (car case) ctx))))
+        (should (string-search (cadr case) text))
+        (should (string-match-p "characters more" text))
+        (should (<= (length text) (+ agent-ui-max-chars 200)))))))
+
 (ert-deftest agent-ui-ask/the-selection-checked ()
   (cl-flet ((err (selected items multiple)
               (agent-ui-error-message

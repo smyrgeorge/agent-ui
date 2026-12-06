@@ -207,13 +207,14 @@ CTX and ITEMS are as in `agent-ui-ask-all-none-buttons'."
 The note is PROPS' :note-text, written in the minibuffer; CTX is the
 component's context."
   (let ((note (plist-get props :note-text)))
-    (agent-ui-button
-     (concat (propertize "✎ " 'face 'agent-ui-accent)
-             (if (and note (not (string-empty-p note)))
-                 (concat "Note: " (agent-ui-truncate note (- (plist-get ctx :width) 10)))
-               (propertize "Add a note" 'face 'agent-ui-muted)))
-     (lambda () (agent-ui-ask-change ctx (list :note-text (read-string "Note: " note))))
-     "RET: write a note")))
+    (agent-ui-footer
+     (agent-ui-button
+      (concat (propertize "✎ " 'face 'agent-ui-accent)
+              (if (and note (not (string-empty-p note)))
+                  (concat "Note: " (agent-ui-truncate note (- (plist-get ctx :width) 10)))
+                (propertize "Add a note" 'face 'agent-ui-muted)))
+      (lambda () (agent-ui-ask-change ctx (list :note-text (read-string "Note: " note))))
+      "RET: write a note"))))
 
 ;; ====== THE ANSWER ======
 
@@ -240,11 +241,12 @@ of WHAT, QUESTION, ANSWERS and the note) into the session's prompt, sent
 at once (an answer goes straight to the agent); then the component answered
 \(locked).  The component's actions after it, on its row \(CTX's :actions:
 `agent-ui--actions-beside-answer-p')."
-  (concat
-   (agent-ui-ask--answer-only props ctx what question answers label)
-   (if-let* ((actions (agent-ui--actions (plist-get ctx :actions) nil)))
-       (concat "   " actions)
-     "")))
+  (agent-ui-footer
+   (concat
+    (agent-ui-ask--answer-only props ctx what question answers label)
+    (if-let* ((actions (agent-ui--actions (plist-get ctx :actions) nil)))
+        (concat "   " actions)
+      ""))))
 
 (defun agent-ui-ask--answer-only (props ctx what question answers label)
   "Return the Answer button alone (see `agent-ui-ask-answer-button').
@@ -263,9 +265,10 @@ PROPS, CTX, WHAT, QUESTION, ANSWERS and LABEL are as there."
 (defun agent-ui-ask-answered-line (props width)
   "Return the answer given (PROPS' :answered) as a line WIDTH wide.
 ✓ Answered: ..., wrapped."
-  (concat (propertize "✓ " 'face 'agent-ui-success)
-          (propertize (agent-ui-wrap (concat "Answered: " (plist-get props :answered)) (- width 2))
-                      'face 'agent-ui-muted)))
+  (agent-ui-footer
+   (concat (propertize "✓ " 'face 'agent-ui-success)
+           (propertize (agent-ui-wrap (concat "Answered: " (plist-get props :answered)) (- width 2))
+                       'face 'agent-ui-muted))))
 
 ;; ====== SELECT: A LIST COMPONENT ASKING ======
 ;; A list component (a table, files, tags) asks with select: {"question",
@@ -301,7 +304,8 @@ order (what's picked answered so)."
          (answers (seq-filter (lambda (answer) (agent-ui-ask-picked-p props answer)) all)))
     (concat (propertize (agent-ui-wrap (plist-get select :question) width) 'face 'bold)
             "\n" body
-            (cond
+            (agent-ui-footer
+             (cond
              ((agent-ui-ask-answered-p props) (concat "\n" (agent-ui-ask-answered-line props width)))
              ((plist-get ctx :still) "")
              (t (concat
@@ -313,7 +317,7 @@ order (what's picked answered so)."
                                                     :answers answers
                                                     :label (format "⏵ Answer (%d chosen)" (length answers)))
                         (and (agent-ui-ask-multiple-p select) (agent-ui-ask-all-none-buttons ctx all)))
-                  width " ")))))))
+                  width " "))))))))
 
 (defun agent-ui-ask-group-mark (props items multiple ctx &optional plain)
   "Return the mark of a group of ITEMS (a folder's files).
@@ -466,7 +470,8 @@ Send the review and Discard (\"\" without comments, or in a still
 picture); once sent, saying so.  Led by a newline."
   (let ((comments (plist-get props :comments))
         (count (lambda (n) (format "%d comment%s" n (if (= n 1) "" "s")))))
-    (cond
+    (agent-ui-footer
+     (cond
      ((agent-ui-ask-answered-p props)
       (concat "\n" (propertize "✓ " 'face 'agent-ui-success)
               (propertize (format "Review sent (%s)" (plist-get props :answered)) 'face 'agent-ui-muted)))
@@ -483,7 +488,7 @@ picture); once sent, saying so.  Led by a newline."
                        (agent-ui-button (propertize "⏵ Discard" 'face 'agent-ui-action)
                                         (lambda () (agent-ui-ask-change ctx (list :comments nil)))
                                         "RET: drop its comments"))
-                 (plist-get ctx :width) " "))))))
+                 (plist-get ctx :width) " ")))))))
 
 (defun agent-ui--review-target ()
   "Return the component at point taking comments, and its props.

@@ -97,35 +97,36 @@ word to type: asked first, a wrong one refused."
       (list question)
       details
       (and diff (list diff))
-      (cond
-       (answered
-        (list (if (equal answered "proceed")
-                  (concat (propertize "✓ " 'face 'agent-ui-success)
-                          (propertize (format "Answered: %s" (or (plist-get props :proceed) "Proceed")) 'face 'agent-ui-muted))
-                (concat (propertize "✗ " 'face 'agent-ui-muted)
-                        (propertize (format "Answered: %s" (or (plist-get props :cancel) "Cancel")) 'face 'agent-ui-muted)))))
-       ((plist-get ctx :still) nil)
-       (t
-        (let ((buttons
-               ;; Broken between them to the width (`agent-ui-button-row').
-               (agent-ui-button-row
-                (list (agent-ui-button (propertize (concat "⏵ " (plist-get props :proceed))
-                                                   'face (if high 'agent-ui-error 'agent-ui-action))
-                                       (lambda () (agent-ui-confirm--answer props ctx "proceed"))
-                                       (if word (format "RET: type %s, then proceed" word) "RET: proceed"))
-                      (agent-ui-button (propertize (concat "⏵ " (plist-get props :cancel)) 'face 'agent-ui-action)
-                                       (lambda () (agent-ui-confirm--answer props ctx "cancel"))
-                                       "RET: cancel"))
-                width))
-              (hint (and word (format "type %S to proceed" word))))
-          (cond
-           ((null hint) (list buttons))
-           ;; The word to type after the buttons, or under them if it
-           ;; doesn't fit there.
-           ((and (not (string-search "\n" buttons))
-                 (<= (+ (string-width buttons) 3 (string-width hint)) width))
-            (list (concat buttons "   " (propertize hint 'face 'agent-ui-muted))))
-           (t (list buttons (propertize (agent-ui-wrap hint width) 'face 'agent-ui-muted))))))))
+      (mapcar #'agent-ui-footer
+              (cond
+               (answered
+                (list (if (equal answered "proceed")
+                          (concat (propertize "✓ " 'face 'agent-ui-success)
+                                  (propertize (format "Answered: %s" (or (plist-get props :proceed) "Proceed")) 'face 'agent-ui-muted))
+                        (concat (propertize "✗ " 'face 'agent-ui-muted)
+                                (propertize (format "Answered: %s" (or (plist-get props :cancel) "Cancel")) 'face 'agent-ui-muted)))))
+               ((plist-get ctx :still) nil)
+               (t
+                (let ((buttons
+                       ;; Broken between them to the width (`agent-ui-button-row').
+                       (agent-ui-button-row
+                        (list (agent-ui-button (propertize (concat "⏵ " (plist-get props :proceed))
+                                                           'face (if high 'agent-ui-error 'agent-ui-action))
+                                               (lambda () (agent-ui-confirm--answer props ctx "proceed"))
+                                               (if word (format "RET: type %s, then proceed" word) "RET: proceed"))
+                              (agent-ui-button (propertize (concat "⏵ " (plist-get props :cancel)) 'face 'agent-ui-action)
+                                               (lambda () (agent-ui-confirm--answer props ctx "cancel"))
+                                               "RET: cancel"))
+                        width))
+                      (hint (and word (format "type %S to proceed" word))))
+                  (cond
+                   ((null hint) (list buttons))
+                   ;; The word to type after the buttons, or under them if it
+                   ;; doesn't fit there.
+                   ((and (not (string-search "\n" buttons))
+                         (<= (+ (string-width buttons) 3 (string-width hint)) width))
+                    (list (concat buttons "   " (propertize hint 'face 'agent-ui-muted))))
+                   (t (list buttons (propertize (agent-ui-wrap hint width) 'face 'agent-ui-muted)))))))))
      "\n")))
 
 (agent-ui-define confirm

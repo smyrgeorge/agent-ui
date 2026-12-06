@@ -255,30 +255,31 @@ It was waiting.  One of `agent-ui--removed-handlers'."
                                               (agent-ui-slider--set props ctx (+ value (* steps (agent-ui-slider--step props)))))
                             'help-echo "h / l: a step, H / L: ten, a click: there")
               line))
-      (cond
-       (answered
-        (list (concat " " (propertize "✓ " 'face 'agent-ui-success)
-                      (propertize (concat "Set: " (agent-ui-slider--shown props value)) 'face 'agent-ui-muted))))
-       ((not moving) nil)
-       (t
-        (append
-         (list (propertize (concat " " (string-join (split-string (agent-ui-wrap "h / l move it (H / L ten steps), a click puts it there"
-                                                                                 (- width 1))
-                                                                   "\n")
-                                                     "\n "))
-                           'face 'agent-ui-muted))
-         (unless (plist-get props :live)
-           (list (agent-ui-button-row
-                  (list (agent-ui-button
-                         (propertize "⏵ Set" 'face 'agent-ui-action)
-                         (lambda ()
-                           (funcall agent-ui-action-function
-                                    (format "Answer to slider %s (%s): %s" (plist-get ctx :id)
-                                            (or (plist-get props :label) "value") (agent-ui-slider--shown props value))
-                                    t)
-                           (agent-ui-ask-change ctx (list :answered (agent-ui-slider--shown props value))))
-                         "RET: send the value"))
-                  width " ")))))))
+      (mapcar #'agent-ui-footer
+              (cond
+               (answered
+                (list (concat " " (propertize "✓ " 'face 'agent-ui-success)
+                              (propertize (concat "Set: " (agent-ui-slider--shown props value)) 'face 'agent-ui-muted))))
+               ((not moving) nil)
+               (t
+                (append
+                 (list (propertize (concat " " (string-join (split-string (agent-ui-wrap "h / l move it (H / L ten steps), a click puts it there"
+                                                                                         (- width 1))
+                                                                          "\n")
+                                                            "\n "))
+                                   'face 'agent-ui-muted))
+                 (unless (plist-get props :live)
+                   (list (agent-ui-button-row
+                          (list (agent-ui-button
+                                 (propertize "⏵ Set" 'face 'agent-ui-action)
+                                 (lambda ()
+                                   (funcall agent-ui-action-function
+                                            (format "Answer to slider %s (%s): %s" (plist-get ctx :id)
+                                                    (or (plist-get props :label) "value") (agent-ui-slider--shown props value))
+                                            t)
+                                   (agent-ui-ask-change ctx (list :answered (agent-ui-slider--shown props value))))
+                                 "RET: send the value"))
+                          width " "))))))))
      "\n")))
 
 (agent-ui-define slider

@@ -585,30 +585,31 @@ text's colour until it's answered."
         (list (propertize (agent-ui-wrap (plist-get approve :question) width) 'face 'bold)))
       (if (plist-get props :steps) texts (list (propertize "no steps yet" 'face 'agent-ui-muted)))
       (and (cdr drawn) (list (cdr drawn)))
-      (cond
-       (answered
-        (let ((note (agent-ui-steps--note props)))
-          (list (concat (if (equal answered "approved")
-                            (propertize "✓ " 'face 'agent-ui-success)
-                          (propertize "✗ " 'face 'agent-ui-muted))
-                        (propertize (agent-ui-truncate
-                                     (concat (if (equal answered "approved") "Approved" "Rejected")
-                                             (if note (concat " · note: " note) ""))
-                                     (- width 2))
-                                    'face 'agent-ui-muted)))))
-       ((plist-get ctx :still) nil)
-       (t
-        (list (propertize (agent-ui-wrap "x drops the step at the cursor (again: back), e rewords it" width)
-                          'face 'agent-ui-muted)
-              (agent-ui-ask-note-button props ctx)
-              (agent-ui-button-row
-               (list (agent-ui-button (propertize "⏵ Approve" 'face 'agent-ui-action)
-                                      (lambda () (agent-ui-steps--approved props ctx))
-                                      "RET: approve the plan as it is now")
-                     (agent-ui-button (propertize "⏵ Reject" 'face 'agent-ui-action)
-                                      (lambda () (agent-ui-steps--rejected props ctx))
-                                      "RET: reject it, saying why"))
-               width)))))
+      (mapcar #'agent-ui-footer
+              (cond
+               (answered
+                (let ((note (agent-ui-steps--note props)))
+                  (list (concat (if (equal answered "approved")
+                                    (propertize "✓ " 'face 'agent-ui-success)
+                                  (propertize "✗ " 'face 'agent-ui-muted))
+                                (propertize (agent-ui-truncate
+                                             (concat (if (equal answered "approved") "Approved" "Rejected")
+                                                     (if note (concat " · note: " note) ""))
+                                             (- width 2))
+                                            'face 'agent-ui-muted)))))
+               ((plist-get ctx :still) nil)
+               (t
+                (list (propertize (agent-ui-wrap "x drops the step at the cursor (again: back), e rewords it" width)
+                                  'face 'agent-ui-muted)
+                      (agent-ui-ask-note-button props ctx)
+                      (agent-ui-button-row
+                       (list (agent-ui-button (propertize "⏵ Approve" 'face 'agent-ui-action)
+                                              (lambda () (agent-ui-steps--approved props ctx))
+                                              "RET: approve the plan as it is now")
+                             (agent-ui-button (propertize "⏵ Reject" 'face 'agent-ui-action)
+                                              (lambda () (agent-ui-steps--rejected props ctx))
+                                              "RET: reject it, saying why"))
+                       width))))))
      "\n")))
 
 (defun agent-ui-steps--draw (props ctx)

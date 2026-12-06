@@ -729,17 +729,52 @@ as shown): drawn anew when it changes, only the last one's drawing kept."
                               kept
                             (puthash key (cons version (funcall draw)) agent-ui--memo)))))))
 
-(defun agent-ui--cap (text)
-  "TEXT, cut at `agent-ui-max-chars' with a line saying what was left out:
-at the end of the last line that fits (a line longer than it all: in it)."
-  (if (<= (length text) agent-ui-max-chars)
+(defun agent-ui-footer (text)
+  "Return TEXT marked as a drawing's footer.
+A question's buttons, what it says once answered: the cap
+\(`agent-ui-max-chars') keeps a drawing's footer whole,
+cutting what's above it: a question cut with the rest couldn't be answered
+\(no key answers it)."
+  (propertize text 'agent-ui-footer t))
+
+(defun agent-ui--footer-start (text)
+  "Where TEXT's footer starts, the start of its line; nil if it has none.
+Its footer: its last lines marked by `agent-ui-footer', blanks between."
+  (let ((pos (length text)) (start nil))
+    (while (and (> pos 0)
+                (or (get-text-property (1- pos) 'agent-ui-footer text)
+                    (memq (aref text (1- pos)) '(?\n ?\s))))
+      (when (get-text-property (1- pos) 'agent-ui-footer text)
+        (setq start (1- pos)))
+      (cl-decf pos))
+    (when start
+      (let ((newline (cl-position ?\n text :end start :from-end t)))
+        (if newline (1+ newline) 0)))))
+
+(defun agent-ui--cut (text max)
+  "TEXT cut at MAX characters with a line saying what was left out.
+At the end of the last line that fits (a line longer than it all: in it)."
+  (if (<= (length text) max)
       text
-    (let* ((end (or (cl-position ?\n text :end (1+ agent-ui-max-chars) :from-end t)
-                    agent-ui-max-chars)))
+    (let ((end (or (cl-position ?\n text :end (1+ max) :from-end t) max)))
       (concat (substring text 0 end)
               "\n"
               (propertize (format "… %d characters more" (- (length text) end))
                           'face 'agent-ui-muted)))))
+
+(defun agent-ui--cap (text)
+  "TEXT, cut at `agent-ui-max-chars' with a line saying what was left out.
+Its footer (`agent-ui-footer': a question's buttons) kept whole, what's
+above it cut."
+  (if (<= (length text) agent-ui-max-chars)
+      text
+    (let* ((start (agent-ui--footer-start text))
+           (footer (and start (substring text start)))
+           (room (- agent-ui-max-chars (length footer) 1)))
+      (if (and footer (> room (/ agent-ui-max-chars 4)))
+          (concat (agent-ui--cut (string-trim-right (substring text 0 start) "\n+") room)
+                  "\n" footer)
+        (agent-ui--cut text agent-ui-max-chars)))))
 
 (defface agent-ui-action '((t :inherit link))
   "A component's action: a button putting text into the session's prompt.")

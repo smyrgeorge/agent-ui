@@ -336,7 +336,8 @@ by a newline.  SHOWN: the hunks drawn (or t, all)."
   (pcase-let ((`(,accepted . ,rejected) (agent-ui-diff--decided props files shown))
               (unseen (agent-ui-diff--unseen props files (or shown t)))
               (width (plist-get ctx :width)))
-    (cond
+    (agent-ui-footer
+     (cond
      ((agent-ui-ask-answered-p props)
       (concat "\n" (propertize "✓ " 'face 'agent-ui-success)
               (propertize (format "Sent: %s" (plist-get props :answered)) 'face 'agent-ui-muted)))
@@ -363,7 +364,7 @@ by a newline.  SHOWN: the hunks drawn (or t, all)."
                                     ctx (list :rejected (mapcar (lambda (h) (list :file (car h) :hunk (cadr h)))
                                                                 (agent-ui-diff--hunks files)))))
                                  "RET: reject every hunk"))
-               width))))))
+               width)))))))
 
 (defun agent-ui-diff--draw (props ctx gui)
   "Draw diff PROPS as CTX says; GUI non-nil for a graphical display."

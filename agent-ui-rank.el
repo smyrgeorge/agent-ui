@@ -119,27 +119,28 @@ Those of :order still there, then the others as given."
      (append
       (list (propertize (agent-ui-wrap (plist-get props :question) width) 'face 'bold))
       lines
-      (cond
-       (answered
-        (list (concat " " (propertize "✓ " 'face 'agent-ui-success)
-                      (propertize (if (string-empty-p (or (plist-get props :note-text) ""))
-                                      "Sent"
-                                    (agent-ui-truncate (concat "Sent · note: " (plist-get props :note-text)) (- width 3)))
-                                  'face 'agent-ui-muted))))
-       ((plist-get ctx :still) nil)
-       (t
-        (append
-         (list (propertize (concat " " (string-join (split-string (agent-ui-wrap "M-↑ / M-↓ (K / J) move the item at the cursor"
-                                                                                   (- width 1))
-                                                                   "\n")
-                                                     "\n "))
-                           'face 'agent-ui-muted))
-         (when (plist-get props :note) (list (concat " " (agent-ui-ask-note-button props ctx))))
-         (list (concat " " (agent-ui-ask-answer-button
-                            props ctx
-                            :what (format "rank %s" (plist-get ctx :id))
-                            :question (plist-get props :question)
-                            :answers (list (concat "in this order: " (string-join order ", "))))))))))
+      (mapcar #'agent-ui-footer
+              (cond
+               (answered
+                (list (concat " " (propertize "✓ " 'face 'agent-ui-success)
+                              (propertize (if (string-empty-p (or (plist-get props :note-text) ""))
+                                              "Sent"
+                                            (agent-ui-truncate (concat "Sent · note: " (plist-get props :note-text)) (- width 3)))
+                                          'face 'agent-ui-muted))))
+               ((plist-get ctx :still) nil)
+               (t
+                (append
+                 (list (propertize (concat " " (string-join (split-string (agent-ui-wrap "M-↑ / M-↓ (K / J) move the item at the cursor"
+                                                                                         (- width 1))
+                                                                          "\n")
+                                                            "\n "))
+                                   'face 'agent-ui-muted))
+                 (when (plist-get props :note) (list (concat " " (agent-ui-ask-note-button props ctx))))
+                 (list (concat " " (agent-ui-ask-answer-button
+                                    props ctx
+                                    :what (format "rank %s" (plist-get ctx :id))
+                                    :question (plist-get props :question)
+                                    :answers (list (concat "in this order: " (string-join order ", ")))))))))))
      "\n")))
 
 (agent-ui-define rank

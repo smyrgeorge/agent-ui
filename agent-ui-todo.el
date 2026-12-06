@@ -222,18 +222,19 @@ Sent at once, as CTX says; then cleared."
       (if all lines (list (propertize " nothing to do yet" 'face 'agent-ui-muted)))
       (when (> (length all) (length items))
         (list (propertize (format " … %d items more" (- (length all) (length items))) 'face 'agent-ui-muted)))
-      (unless still
-        (append
-         (list (concat " " (agent-ui-button (concat (propertize "✚ " 'face 'agent-ui-accent)
-                                                    (propertize "Add an item" 'face 'agent-ui-muted))
-                                            (lambda () (agent-ui-todo--add props ctx))
-                                            "RET: add an item")))
-         (when changes
-           (list (concat " " (agent-ui-button
-                              (propertize (format "⏵ Send your changes (%d)" (length changes))
-                                          'face 'agent-ui-action)
-                              (lambda () (agent-ui-todo--send props ctx))
-                              "RET: tell the agent what you changed")))))))
+      (mapcar #'agent-ui-footer
+              (unless still
+                (append
+                 (list (concat " " (agent-ui-button (concat (propertize "✚ " 'face 'agent-ui-accent)
+                                                            (propertize "Add an item" 'face 'agent-ui-muted))
+                                                    (lambda () (agent-ui-todo--add props ctx))
+                                                    "RET: add an item")))
+                 (when changes
+                   (list (concat " " (agent-ui-button
+                                      (propertize (format "⏵ Send your changes (%d)" (length changes))
+                                                  'face 'agent-ui-action)
+                                      (lambda () (agent-ui-todo--send props ctx))
+                                      "RET: tell the agent what you changed"))))))))
      "\n")))
 
 ;; ====== APPENDING ======
