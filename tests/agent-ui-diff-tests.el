@@ -394,6 +394,33 @@ with the comments; then locked."
         (search-forward "size_t")
         (should-error (agent-ui-drop-item) :type 'user-error)))))
 
+(ert-deftest agent-ui-components/diff-hunks-not-shown-not-accepted ()
+  "With accept, hunks past what's drawn (its lines' cap, or its characters')
+aren't sent as accepted: the user never saw them.  Send names them as not
+shown, neither accepted nor rejected; the note under the last line says
+so.  It sent them as accepted, the agent applying changes nobody saw."
+  (agent-ui-test-aue-canvas
+    (let* ((sent nil)
+           (agent-ui-action-function (lambda (prompt submit) (push (list prompt submit) sent)))
+           (hunk (lambda (n) (concat (format "@@ -%d000,50 +%d000,50 @@\n" n n)
+                                     (mapconcat (lambda (i) (format "-old %d.%d\n+new %d.%d" n i n i))
+                                                (number-sequence 1 50) "\n"))))
+           (diff (concat "--- a/src/a.c\n+++ b/src/a.c\n" (mapconcat hunk (number-sequence 1 8) "\n"))))
+      (agent-ui-show (list :id "big" :type "diff" :diff diff :accept t :rejected '((:file "src/a.c" :hunk 1))))
+      (with-current-buffer canvas
+        (agent-ui--flush)
+        (let ((text (buffer-substring-no-properties (point-min) (point-max))))
+          (should (string-match-p "lines more: their hunks not shown" text))
+          (should (string-match-p "⏵ Send (\\([0-9]+\\) accepted, 1 rejected, \\([0-9]+\\) not shown)" text)))
+        (goto-char (point-min))
+        (search-forward "⏵ Send")
+        (backward-char)
+        (agent-ui-button-press)
+        (let ((prompt (car (car sent))))
+          (should (string-match-p "rejected: src/a.c @@ -1000,50 \\+1000,50 @@" prompt))
+          (should (string-match-p "not shown to the user (neither accepted nor rejected): .*src/a.c @@ -8000,50 \\+8000,50 @@" prompt))
+          (should-not (string-match-p "accepted: [^.]*@@ -8000" prompt)))))))
+
 (ert-deftest agent-ui-components/diff-hunks-wrong ()
   (should (string-match-p "accept is true, or"
                           (agent-ui-test-aue-error '(:type "diff" :diff "" :accept (:ask "x")))))

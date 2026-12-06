@@ -273,46 +273,68 @@ several (git log -p, patches joined)."
                                            (cl-incf (gethash (plist-get file :file) counted 0))
                                            hunk)))))
 
-(defun agent-ui-diff--decided (props files)
+(defun agent-ui-diff--seen-p (shown file n)
+  "Whether FILE's hunk N was drawn whole, as SHOWN says.
+SHOWN: t (all of them), or the ones drawn, ((FILE . N)...)."
+  (or (eq shown t) (member (cons file n) shown)))
+
+(defun agent-ui-diff--decided (props files &optional shown)
   "Return FILES' hunks as PROPS has them: (ACCEPTED . REJECTED).
-Each is a list of \"FILE @@ ... @@\"."
+Each is a list of \"FILE @@ ... @@\".  SHOWN (nil or t: all): the hunks
+drawn, ((FILE . N)...): one not drawn isn't accepted, the user never saw
+it (`agent-ui-diff--unseen'); rejected (Reject all), it is."
   (let (accepted rejected)
     (pcase-dolist (`(,file ,n ,hunk) (agent-ui-diff--hunks files))
       (let ((name (concat file " " (plist-get hunk :header))))
-        (if (agent-ui-diff--rejected-p props file n) (push name rejected) (push name accepted))))
+        (cond ((agent-ui-diff--rejected-p props file n) (push name rejected))
+              ((agent-ui-diff--seen-p (or shown t) file n) (push name accepted)))))
     (cons (nreverse accepted) (nreverse rejected))))
 
-(defun agent-ui-diff--counted (accepted rejected comments)
-  "Count ACCEPTED, REJECTED and COMMENTS.
-Like \"2 accepted, 1 rejected, 1 comment\"."
+(defun agent-ui-diff--unseen (props files shown)
+  "FILES' hunks not drawn (SHOWN: those drawn, or t) nor rejected, by PROPS.
+Each \"FILE @@ ... @@\": past the drawing's cap, the user never saw them."
+  (unless (eq shown t)
+    (cl-loop for (file n hunk) in (agent-ui-diff--hunks files)
+             unless (or (agent-ui-diff--seen-p shown file n) (agent-ui-diff--rejected-p props file n))
+             collect (concat file " " (plist-get hunk :header)))))
+
+(defun agent-ui-diff--counted (accepted rejected comments &optional unseen)
+  "Count ACCEPTED, REJECTED, UNSEEN (hunks not shown) and COMMENTS.
+Like \"2 accepted, 1 rejected, 3 not shown, 1 comment\"."
   (string-join (delq nil (list (format "%d accepted" (length accepted))
                                (format "%d rejected" (length rejected))
+                               (and unseen (format "%d not shown" (length unseen)))
                                (and comments (format "%d comment%s" (length comments)
                                                      (if (cdr comments) "s" "")))))
                ", "))
 
-(defun agent-ui-diff--send (props ctx files)
+(defun agent-ui-diff--send (props ctx files &optional shown)
   "Send the hunks of FILES accepted and rejected (and the comments).
-They go into the session's prompt, as PROPS and CTX say; answered."
+They go into the session's prompt, as PROPS and CTX say; answered.
+SHOWN: the hunks drawn (or t, all): the others named as not shown."
   (pcase-let* ((accept (agent-ui-diff--accept-props props))
-               (`(,accepted . ,rejected) (agent-ui-diff--decided props files))
+               (`(,accepted . ,rejected) (agent-ui-diff--decided props files shown))
+               (unseen (agent-ui-diff--unseen props files (or shown t)))
                (comments (plist-get props :comments)))
     (funcall agent-ui-action-function
              (concat (format "Answer to diff %s (%s): " (plist-get ctx :id) (plist-get accept :question))
                      (string-join (delq nil (list (and accepted (concat "accepted: " (string-join accepted "; ")))
-                                                  (and rejected (concat "rejected: " (string-join rejected "; ")))))
+                                                  (and rejected (concat "rejected: " (string-join rejected "; ")))
+                                                  (and unseen (concat "not shown to the user (neither accepted nor rejected): "
+                                                                      (string-join unseen "; ")))))
                                   ". ")
                      (if comments
                          (concat ". " (agent-ui-review-text (plist-get ctx :id) comments))
                        ""))
              t)
-    (agent-ui-ask-change ctx (list :answered (agent-ui-diff--counted accepted rejected comments)))))
+    (agent-ui-ask-change ctx (list :answered (agent-ui-diff--counted accepted rejected comments unseen)))))
 
-(defun agent-ui-diff--accept-footer (props ctx files)
+(defun agent-ui-diff--accept-footer (props ctx files &optional shown)
   "Return what goes under a diff with accept, for PROPS, CTX and FILES.
 The hint, Send, Accept all, Reject all; once sent, saying so.  Led
-by a newline."
-  (pcase-let ((`(,accepted . ,rejected) (agent-ui-diff--decided props files))
+by a newline.  SHOWN: the hunks drawn (or t, all)."
+  (pcase-let ((`(,accepted . ,rejected) (agent-ui-diff--decided props files shown))
+              (unseen (agent-ui-diff--unseen props files (or shown t)))
               (width (plist-get ctx :width)))
     (cond
      ((agent-ui-ask-answered-p props)
@@ -327,9 +349,10 @@ by a newline."
               (agent-ui-button-row
                (list
                 (agent-ui-button (propertize (format "⏵ Send (%s)" (agent-ui-diff--counted accepted rejected
-                                                                                           (plist-get props :comments)))
+                                                                                           (plist-get props :comments)
+                                                                                           unseen))
                                              'face 'agent-ui-action)
-                                 (lambda () (agent-ui-diff--send props ctx files))
+                                 (lambda () (agent-ui-diff--send props ctx files shown))
                                  "RET: tell the agent which hunks to apply")
                 (agent-ui-button (propertize "⏵ Accept all" 'face 'agent-ui-action)
                                  (lambda () (agent-ui-ask-change ctx (list :rejected nil)))
@@ -352,9 +375,18 @@ by a newline."
          (count 0)
          (total (cl-loop for file in files
                          sum (cl-loop for hunk in (plist-get file :hunks) sum (length (plist-get hunk :lines)))))
+         ;; With accept: its characters too, so the canvas's cap
+         ;; (`agent-ui-max-chars') cuts none of the hunks it says it drew, nor
+         ;; its buttons.
+         (chars 0)
+         (accepting (and (agent-ui-diff--accept-props props) t))
          ;; Lines up to the cap, then nothing but what's left out said (later
          ;; files and hunks were drawn, empty, the note at the very end).
-         (full (lambda () (and (>= count agent-ui-max-rows) (> total count))))
+         (full (lambda () (or (and (>= count agent-ui-max-rows) (> total count))
+                              (and accepting (> chars (max 1000 (- agent-ui-max-chars 2000)))))))
+         ;; The hunks drawn whole, ((FILE . N)...): with accept, the others
+         ;; aren't sent as accepted (the user never saw them).
+         (seen nil)
          ;; The line numbers' digits: the largest's, 5 at least (it was 5:
          ;; lines from 100000 a column past the width).
          (digits (max 5 (length (number-to-string
@@ -445,6 +477,7 @@ by a newline."
                                    (add-face-text-property 0 (length one) (list :background (funcall tint face)) t one))
                                  one))
                              parts "\n")))
+                (cl-incf chars (1+ (length shown)))
                 ;; Where it is (c comments on it).
                 (push (apply #'propertize (agent-ui-button shown (agent-ui-diff--open dir (plist-get file :file) number)
                                                            (format "RET: %s:%s" (plist-get file :file) (or number "")))
@@ -458,13 +491,19 @@ by a newline."
                   (let ((comments (agent-ui-review-lines props (plist-get file :file) number
                                                          (make-string (+ 3 digits) ?\s) width)))
                     (unless (string-empty-p comments)
-                      (push (substring comments 1) out))))))))))
+                      (push (substring comments 1) out))))))
+            (push (cons name n) seen)))))
       (when (> total count)
-        (push (agent-ui-truncate (propertize (format "… %d lines more" (- total count)) 'face 'agent-ui-muted) width)
+        (push (agent-ui-truncate (propertize (format (if accept
+                                                         "… %d lines more: their hunks not shown, neither accepted nor rejected"
+                                                       "… %d lines more")
+                                                     (- total count))
+                                             'face 'agent-ui-muted)
+                                 width)
               out))
       (concat (string-join (nreverse out) "\n")
               (if accept
-                  (agent-ui-diff--accept-footer props ctx files)
+                  (agent-ui-diff--accept-footer props ctx files (if (> total count) seen t))
                 (agent-ui-review-footer props ctx))))))
 
 (agent-ui-define diff

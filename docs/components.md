@@ -545,7 +545,8 @@ so, with your note. `approve` is `true`, or `{"question": ...}`.
 
 Changes the agent proposes, each hunk accepted to begin with. `x` on a hunk (or `RET` on its mark) rejects it, and
 again takes it back; **Accept all** and **Reject all** do every hunk. **Send** sends `Answer to diff ID (QUESTION):
-accepted: FILE @@ … @@; rejected: …`, with your review comments. `accept` is `true`, or `{"question": ...}`.
+accepted: FILE @@ … @@; rejected: …`, with your review comments. `accept` is `true`, or `{"question": ...}`. Hunks
+past what's drawn (its 500 lines, or its characters' cap) aren't accepted: they're sent as not shown.
 
 ### select on a table, files or tags
 
