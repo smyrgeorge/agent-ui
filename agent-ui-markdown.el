@@ -70,22 +70,35 @@ They are drawn for CTX (`agent-ui-mermaid-draw')."
              (delete-region (match-beginning 0) (match-end 0))
              (insert (agent-ui-mermaid-draw diagram ctx)))))
 
+(defvar agent-ui-markdown--rendered (agent-ui--cache 32)
+  "Markdown rendered, by itself and its width (`agent-ui--cached').")
+
 (defun agent-ui-markdown--render (markdown width &optional ctx)
   "MARKDOWN drawn by agent-shell's renderer; nil without `agent-shell'.
-Its tables are WIDTH wide, its diagrams drawn for CTX."
+Its tables are WIDTH wide, its diagrams drawn for CTX.  Rendered once at
+a width, kept (`agent-ui-markdown--rendered'): it was rendered, its code
+highlighted, each time it was drawn.  One with a diagram each time: its
+picture may come later."
   (when (require 'agent-shell-markdown nil t)
     (let ((taken (agent-ui-markdown--take-diagrams markdown)))
-      (with-temp-buffer
-        (insert (car taken))
-        ;; The buffer is in no window: the renderer would size tables to the
-        ;; selected one's.
-        (cl-letf (((symbol-function 'agent-shell-markdown--display-width)
-                   (lambda (&optional _window) width)))
-          (agent-shell-markdown-replace-markup
-           ;; Images are the image type's: here, their text.
-           :render-images nil :highlight-blocks t :complete t))
-        (agent-ui-markdown--put-diagrams (cdr taken) ctx)
-        (string-trim (buffer-string) "\n+" "\n+")))))
+      (if (cdr taken)
+          (agent-ui-markdown--render-1 taken width ctx)
+        (agent-ui--cached agent-ui-markdown--rendered (list markdown width)
+                          (lambda () (agent-ui-markdown--render-1 taken width ctx)))))))
+
+(defun agent-ui-markdown--render-1 (taken width ctx)
+  "TAKEN (`agent-ui-markdown--take-diagrams''s) rendered WIDTH wide, for CTX."
+  (with-temp-buffer
+    (insert (car taken))
+    ;; The buffer is in no window: the renderer would size tables to the
+    ;; selected one's.
+    (cl-letf (((symbol-function 'agent-shell-markdown--display-width)
+               (lambda (&optional _window) width)))
+      (agent-shell-markdown-replace-markup
+       ;; Images are the image type's: here, their text.
+       :render-images nil :highlight-blocks t :complete t))
+    (agent-ui-markdown--put-diagrams (cdr taken) ctx)
+    (string-trim (buffer-string) "\n+" "\n+")))
 
 (defun agent-ui-markdown--text (props ctx)
   "PROPS' markdown as text, for CTX."

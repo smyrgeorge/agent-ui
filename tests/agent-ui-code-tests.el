@@ -9,6 +9,41 @@
 
 (require 'agent-ui-components-test-helper)
 
+(ert-deftest agent-ui-components/code-and-markdown-highlighted-once ()
+  "Code highlighted once, its highlighting kept (by mode and code: the same
+at any width), drawn again as it was; changed, highlighted again.
+Markdown rendered once at a width, again at another; one with a diagram
+each time (its picture may come later).  They were fontified each time
+they were drawn (60 lines of Python: 24 ms; a canvas of two 300-line
+snippets: 409 ms each resize)."
+  (let ((fontified 0)
+        (rendered 0)
+        (code (mapconcat (lambda (i) (format "def f%d(x):\n    return x + %d" i i)) (number-sequence 1 30) "\n")))
+    (cl-letf* ((ensure (symbol-function 'font-lock-ensure))
+               ((symbol-function 'font-lock-ensure)
+                (lambda (&rest args) (cl-incf fontified) (apply ensure args))))
+      (let ((first (agent-ui-test-aue-draw `(:type "code" :code ,code :language "python") :width 60)))
+        (should (= fontified 1))
+        (should (equal (agent-ui-test-aue-draw `(:type "code" :code ,code :language "python") :width 60) first))
+        (agent-ui-test-aue-draw `(:type "code" :code ,code :language "python") :width 40)
+        (should (= fontified 1))
+        (agent-ui-test-aue-draw `(:type "code" :code ,(concat code "\nx = 1") :language "python") :width 60)
+        (should (= fontified 2))))
+    (when (require 'agent-shell-markdown nil t)
+      (cl-letf* ((replace (symbol-function 'agent-shell-markdown-replace-markup))
+                 ((symbol-function 'agent-shell-markdown-replace-markup)
+                  (lambda (&rest args) (cl-incf rendered) (apply replace args))))
+        (let ((markdown "# Notes\n\n- **one** `x`\n- two\n\n```python\nprint(1)\n```"))
+          (agent-ui-test-aue-draw `(:type "markdown" :markdown ,markdown) :width 60)
+          (agent-ui-test-aue-draw `(:type "markdown" :markdown ,markdown) :width 60)
+          (should (= rendered 1))
+          (agent-ui-test-aue-draw `(:type "markdown" :markdown ,markdown) :width 50)
+          (should (= rendered 2)))
+        (let ((diagram "Before\n\n```mermaid\ngraph TD\n  a --> b\n```"))
+          (agent-ui-test-aue-draw `(:type "markdown" :markdown ,diagram) :width 60)
+          (agent-ui-test-aue-draw `(:type "markdown" :markdown ,diagram) :width 60)
+          (should (= rendered 4)))))))
+
 (ert-deftest agent-ui-components/code ()
   (let ((component '(:type "code" :language "emacs-lisp" :from 10
                    :code "(defun f (x)\n  (error \"no\"))"

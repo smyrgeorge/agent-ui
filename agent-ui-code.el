@@ -91,28 +91,39 @@ synchronous), its setup files are downloaded (asked first).  Each bound
 only if its mode's loaded (resolving the mode loads it): bound before,
 its library's own value would be lost after.")
 
+(defvar agent-ui-code--highlighted (agent-ui--cache 64)
+  "Code highlighted, by its mode and itself (`agent-ui--cached').
+The same at any width, its faces by name (a theme's colours not in it).")
+
 (defun agent-ui-code--highlight (code mode)
   "CODE highlighted by MODE (its faces as face properties); CODE if none.
-Nothing of CODE run by MODE (`agent-ui-code--inert')."
+Nothing of CODE run by MODE (`agent-ui-code--inert').  Highlighted once,
+kept (`agent-ui-code--highlighted'): it was fontified each time it was
+drawn (60 lines of Python: 24 ms, every resize, every change beside it)."
   (if (not mode)
       code
-    (with-temp-buffer
-      (insert code)
-      (let ((inert (seq-filter (lambda (binding) (boundp (car binding))) agent-ui-code--inert)))
-        (cl-progv (mapcar #'car inert) (mapcar #'cdr inert)
-          ;; Another package's mode and font-lock: failing, said, and the
-          ;; code shown as far as it got (plain).
-          (with-demoted-errors "Agent UI: a snippet's highlighting failed: %S"
-            (delay-mode-hooks (funcall mode))
-            (font-lock-ensure))))
-      ;; font-lock-face as face: shown outside its buffer.
-      (let ((pos (point-min)))
-        (while (< pos (point-max))
-          (let ((next (next-single-property-change pos 'font-lock-face nil (point-max)))
-                (face (get-text-property pos 'font-lock-face)))
-            (when face (put-text-property pos next 'face face))
-            (setq pos next))))
-      (buffer-string))))
+    (agent-ui--cached agent-ui-code--highlighted (cons mode code)
+                      (lambda () (agent-ui-code--highlight-1 code mode)))))
+
+(defun agent-ui-code--highlight-1 (code mode)
+  "CODE highlighted by MODE, in a buffer of its own (`agent-ui-code--highlight')."
+  (with-temp-buffer
+    (insert code)
+    (let ((inert (seq-filter (lambda (binding) (boundp (car binding))) agent-ui-code--inert)))
+      (cl-progv (mapcar #'car inert) (mapcar #'cdr inert)
+        ;; Another package's mode and font-lock: failing, said, and the
+        ;; code shown as far as it got (plain).
+        (with-demoted-errors "Agent UI: a snippet's highlighting failed: %S"
+          (delay-mode-hooks (funcall mode))
+          (font-lock-ensure))))
+    ;; font-lock-face as face: shown outside its buffer.
+    (let ((pos (point-min)))
+      (while (< pos (point-max))
+        (let ((next (next-single-property-change pos 'font-lock-face nil (point-max)))
+              (face (get-text-property pos 'font-lock-face)))
+          (when face (put-text-property pos next 'face face))
+          (setq pos next))))
+    (buffer-string)))
 
 (defun agent-ui-code--source (props)
   "The code of PROPS, as (CODE . ERROR).

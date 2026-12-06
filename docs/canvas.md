@@ -64,6 +64,7 @@ Components that ask have a few keys of their own, listed in [Components](compone
   brighter and dimmer (`agent-ui-spinner-frames`, `agent-ui-spinner-pulse`).
 - **A panel's child changed** (updated, a source's line): that child is drawn again, the others stay as last drawn, and
   only the lines that changed are put in. `g` draws everything anew (a file a component reads changed, the theme).
+- **Code and Markdown** are highlighted once and kept: drawn again (a resize, a change beside them), as they were.
 - **Glyphs.** In a graphical frame, a character the default font lacks (`✎`, `⏵`) comes from another font, often
   wider or narrower than a column and taller than a line. The canvas draws it as large as a line holds and adjusts the
   space beside it to match, so borders and the `│` between columns stay in place and every line keeps the same height.

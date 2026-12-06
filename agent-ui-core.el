@@ -750,6 +750,29 @@ changes, only the last one's drawing kept."
                               kept
                             (puthash key (cons version (funcall draw)) agent-ui--memo)))))))
 
+(defun agent-ui--cache (size)
+  "A cache of SIZE values at most, the one least lately used dropped.
+See `agent-ui--cached'."
+  (list size (make-hash-table :test #'equal) nil))
+
+(defun agent-ui--cached (cache key make)
+  "KEY's value in CACHE (`agent-ui--cache'); made by MAKE if it isn't there.
+MAKE is called with no arguments.  A string value given as a copy, its
+text properties too: what's drawn of it doesn't change what's kept."
+  (let* ((table (nth 1 cache))
+         (value (gethash key table cache)))
+    (if (eq value cache)
+        (progn
+          (setq value (funcall make))
+          (puthash key value table)
+          (push key (nth 2 cache))
+          (when (> (hash-table-count table) (nth 0 cache))
+            (remhash (car (last (nth 2 cache))) table)
+            (setf (nth 2 cache) (butlast (nth 2 cache)))))
+      ;; Used: the newest.
+      (setf (nth 2 cache) (cons key (delete key (nth 2 cache)))))
+    (if (stringp value) (copy-sequence value) value)))
+
 (defun agent-ui-footer (text)
   "Return TEXT marked as a drawing's footer.
 A question's buttons, what it says once answered: the cap
