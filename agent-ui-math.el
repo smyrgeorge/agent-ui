@@ -54,6 +54,10 @@ MathJax's package in node's global modules, else latex and dvisvgm).")
 (defvar agent-ui-math-cache-directory (locate-user-emacs-file "agent-ui/math/")
   "Where typeset formulas are kept, by their hash.")
 
+(defvar agent-ui-math-timeout 20
+  "Seconds a formula is typeset in at most: longer, it's stopped, said.
+A formula can loop for ever (\\def\\x{\\x}\\x).")
+
 (defconst agent-ui-math--script
   (expand-file-name "assets/tex2svg.js" agent-ui-directory)
   "The MathJax script node runs.")
@@ -100,7 +104,11 @@ DISPLAY is `inline' or `block'."
   (pcase tool
     ('mathjax (list "node" agent-ui-math--script (if (eq display 'inline) "inline" "block")))
     ('latex (list "sh" "-c"
-                  (format "cd %s && latex -interaction=nonstopmode -halt-on-error m.tex >m.out 2>&1 || { grep '^!' m.out >&2; exit 1; }; dvisvgm --no-fonts --exact-bbox --stdout m.dvi 2>/dev/null"
+                  ;; No shell escape (\\write18 ran commands), files read
+                  ;; and written only in its folder (\\input{/etc/...} read
+                  ;; them into the picture): a formula is the agent's, or a
+                  ;; dashboard's not trusted yet.
+                  (format "cd %s && openin_any=p openout_any=p latex -no-shell-escape -interaction=nonstopmode -halt-on-error m.tex >m.out 2>&1 || { grep '^!' m.out >&2; exit 1; }; dvisvgm --no-fonts --exact-bbox --stdout m.dvi 2>/dev/null"
                           (shell-quote-argument dir))))))
 
 (defun agent-ui-math--latex-source (tex display color)
@@ -118,6 +126,8 @@ DISPLAY is `inline' or `block'."
            (out (generate-new-buffer " *agent-ui math*"))
            (err (generate-new-buffer " *agent-ui math errors*"))
            (process nil)
+           ;; Stopped for taking too long (`agent-ui-math-timeout').
+           (late nil)
            ;; Done once the tool has exited and its errors are all read: its
            ;; sentinel could run before the last of them came (its error read
            ;; "it failed").
@@ -136,8 +146,10 @@ DISPLAY is `inline' or `block'."
                                    ;; MathJax's glyphs take the text's colour.
                                    (insert (string-replace "currentColor" color svg)))
                                  (list :file file))
-                             (list :error (car (split-string (if (string-empty-p message) "it failed" message)
-                                                             "\n"))))
+                             (list :error (if late
+                                              (format "it took over %ss: stopped" agent-ui-math-timeout)
+                                            (car (split-string (if (string-empty-p message) "it failed" message)
+                                                               "\n")))))
                            agent-ui-math--results))
                 (kill-buffer out)
                 (kill-buffer err)
@@ -172,6 +184,11 @@ DISPLAY is `inline' or `block'."
                  (delete-directory dir t)
                  (setq agent-ui-math--running (delete key agent-ui-math--running))
                  (signal (car failed) (cdr failed)))))
+      (run-with-timer agent-ui-math-timeout nil
+                      (lambda ()
+                        (when (process-live-p process)
+                          (setq late t)
+                          (delete-process process))))
       (when (eq tool 'mathjax)
         (process-send-string process tex)
         (process-send-eof process)))))

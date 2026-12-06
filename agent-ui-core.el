@@ -133,6 +133,12 @@ Loaded at each start (`agent-ui-load-kept'), when there are any."
   "A component type (see `agent-ui-define')."
   name doc props example animated text gui append check prepare extend file finished whole framed)
 
+(defvar agent-ui--from-agent nil
+  "Non-nil while the agent's request is answered (bin/agent-ui, the MCP tools).
+What it asks Emacs to run or read for it waits for the user's yes
+\(`agent-ui-source-allow'); Lisp's own calls don't (agent-ui-request.el
+binds it).")
+
 (defvar agent-ui--defining nil
   "The type being defined, while its example is checked (`agent-ui--register').")
 

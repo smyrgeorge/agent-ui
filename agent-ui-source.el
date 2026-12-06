@@ -58,6 +58,8 @@
 (require 'agent-ui-core)
 (require 'agent-ui-canvas)
 
+(declare-function project-root "project")
+
 ;; ====== VARIABLES ======
 
 (defcustom agent-ui-source-log-directory
@@ -83,6 +85,22 @@ Its end not come yet, the line isn't kept growing (each chunk would go over
 all of it again)."
   :type 'natnum :group 'agent-ui)
 
+(defcustom agent-ui-source-allow 'ask
+  "Whether the agent's sources run without asking you.
+A command or a poll runs in Emacs, as you: outside the agent's sandbox
+and its permission prompts.  A file is read by Emacs, its text given back
+to the agent (`agent-ui get').  So:
+  `ask': a command or poll, and a file outside the agent's project,
+    wait, the component shown with Allow and Deny under it.  Allowed,
+    the same command (file) runs unasked again in that canvas; Allow
+    all, every source of that canvas does.
+  t: they run as the agent asks.
+  nil: they don't: such a source refused, said to the agent.
+A file in the agent's project is read unasked; a project dashboard's
+sources run once you let its code run (agent-ui-dashboards.el)."
+  :type '(choice (const :tag "Ask" ask) (const :tag "Run them" t) (const :tag "Never" nil))
+  :group 'agent-ui)
+
 (defconst agent-ui-source--keys
   '(:command :file :poll :dir :every :rules :match :set :append :tail :into :done :failed :from)
   "What a source may have.")
@@ -90,10 +108,14 @@ all of it again)."
 (cl-defstruct (agent-ui-source--state (:constructor agent-ui-source--make-state))
   "A source following, for a component of a canvas."
   kind what dir every rules tail into done failed process timer log (partial "") lines exit error
-  (count 0) offset flush)
+  (count 0) offset flush waiting within)
 
 (defvar-local agent-ui-source--states nil
   "In a canvas: its sources, by component id.")
+
+(defvar-local agent-ui-source--allowed nil
+  "In a canvas: what the user let its sources run, asked.
+A list of (KIND . WHAT), a command, poll or file each; t in it: all.")
 
 (defvar-local agent-ui-source--logs nil
   "In a canvas: the logs of its ended commands whose components went.
@@ -507,7 +529,13 @@ Unreadable: said, looked at again next time."
   "Look at component ID's file in CANVAS, of STATE (`agent-ui-source--look')."
   (let* ((file (expand-file-name (agent-ui-source--state-what state)
                                  (agent-ui-source--state-dir state)))
-         (size (file-attribute-size (file-attributes file)))
+         (size (progn
+                 ;; Read unasked for being in the agent's project: kept in it
+                 ;; (made a link to a file outside since, it's not read).
+                 (when-let* ((root (agent-ui-source--state-within state)))
+                   (unless (file-in-directory-p file root)
+                     (agent-ui--fail "%s leads outside the agent's project now: not read" file)))
+                 (file-attribute-size (file-attributes file))))
          (offset (agent-ui-source--state-offset state)))
     (cond
      ;; Not there yet: from its start, once it is (its first output is new).
@@ -627,7 +655,8 @@ link in place of a log), one made once per Emacs."
 (defun agent-ui-source--start (id component)
   "Make component ID (shown in the current canvas) follow its :source.
 COMPONENT is its props; if it has a source, the one it followed before is
-stopped."
+stopped.  The agent's, it may wait for the user's yes first
+\(`agent-ui-source--permission')."
   (agent-ui-source-stop id)
   (when-let* ((source (plist-get component :source)))
     (let ((state (agent-ui-source-check source))
@@ -639,26 +668,152 @@ stopped."
       (unless (agent-ui-source--state-dir state)
         (setf (agent-ui-source--state-dir state) (file-name-as-directory default-directory)))
       (puthash id state agent-ui-source--states)
-      ;; Not run: said in its status, the component shown all the same.
-      (condition-case err
-          (pcase (agent-ui-source--state-kind state)
-            ('command
-             (agent-ui-source--check-dir state)
-             (setf (agent-ui-source--state-log state)
-                   ;; A key's / (a component in a section) isn't a folder.
-                   (make-temp-file (expand-file-name (format "%s-" (string-replace "/" "@" id))
-                                                     (agent-ui-source--log-directory))
-                                   nil ".log"))
-             (agent-ui-source--run canvas id state (agent-ui-source--state-what state)
-                                   (lambda (code) (agent-ui-source--exited canvas id code))))
-            ('file
-             (setf (agent-ui-source--state-timer state)
-                   (run-with-timer 0 agent-ui-source-file-interval #'agent-ui-source--look canvas id)))
-            ('poll
-             (agent-ui-source--check-dir state)
-             (setf (agent-ui-source--state-timer state)
-                   (run-with-timer 0 (agent-ui-source--state-every state) #'agent-ui-source--poll canvas id))))
-        (error (agent-ui-source--failed state err))))))
+      (pcase (agent-ui-source--permission state)
+        ;; Drawn again, its question under it (it's drawn before its source
+        ;; starts).
+        ('ask (setf (agent-ui-source--state-waiting state) t)
+              (agent-ui--dirty (list id)))
+        ('nil (setf (agent-ui-source--state-error state)
+                    (format "source: not run: Emacs doesn't run or read %s for the agent (agent-ui-source-allow is nil)"
+                            (if (eq (agent-ui-source--state-kind state) 'file)
+                                "files outside its project"
+                              "commands"))))
+        (_ (agent-ui-source--begin canvas id state))))))
+
+(defun agent-ui-source--begin (canvas id state)
+  "Start component ID's source in CANVAS (the current buffer), of STATE.
+Not run: said in its status, the component shown all the same."
+  (condition-case err
+      (pcase (agent-ui-source--state-kind state)
+        ('command
+         (agent-ui-source--check-dir state)
+         (setf (agent-ui-source--state-log state)
+               ;; A key's / (a component in a section) isn't a folder.
+               (make-temp-file (expand-file-name (format "%s-" (string-replace "/" "@" id))
+                                                 (agent-ui-source--log-directory))
+                               nil ".log"))
+         (agent-ui-source--run canvas id state (agent-ui-source--state-what state)
+                               (lambda (code) (agent-ui-source--exited canvas id code))))
+        ('file
+         (setf (agent-ui-source--state-timer state)
+               (run-with-timer 0 agent-ui-source-file-interval #'agent-ui-source--look canvas id)))
+        ('poll
+         (agent-ui-source--check-dir state)
+         (setf (agent-ui-source--state-timer state)
+               (run-with-timer 0 (agent-ui-source--state-every state) #'agent-ui-source--poll canvas id))))
+    (error (agent-ui-source--failed state err))))
+
+
+;; ====== THE USER'S YES ======
+;; What the agent asks Emacs to run or read for it (`agent-ui--from-agent':
+;; its request) is outside its sandbox and its permission prompts: Emacs
+;; runs it as the user.  So a command or poll, and a file outside its
+;; project, wait for the user's yes, the component shown with Allow and
+;; Deny under it (`agent-ui-source-allow').  Lisp's own sources (a trusted
+;; dashboard's script, a package's) run unasked.
+
+(defun agent-ui-source--file (state)
+  "STATE's file, its true name."
+  (file-truename (expand-file-name (agent-ui-source--state-what state) (agent-ui-source--state-dir state))))
+
+(defun agent-ui-source--project ()
+  "The agent's project's root: its directory's (the canvas's), or that itself."
+  (file-name-as-directory
+   (file-truename (or (when-let* (((fboundp 'project-current))
+                                  (project (project-current nil default-directory)))
+                        (project-root project))
+                      default-directory))))
+
+(defun agent-ui-source--asked (state)
+  "What a yes for STATE's source lets run: (KIND . WHAT), a file's true name."
+  (cons (agent-ui-source--state-kind state)
+        (if (eq (agent-ui-source--state-kind state) 'file)
+            (agent-ui-source--file state)
+          (agent-ui-source--state-what state))))
+
+(defun agent-ui-source--permission (state)
+  "Whether STATE's source runs, in the current canvas: t, `ask' or nil.
+Lisp's, or let run by the user (`agent-ui-source--allowed'), or a file in
+the agent's project: t (the file kept in it: `agent-ui-source--look-1').
+Else `agent-ui-source-allow': ask, run them, or nil."
+  (cond
+   ((not agent-ui--from-agent) t)
+   ((or (memq t agent-ui-source--allowed) (member (agent-ui-source--asked state) agent-ui-source--allowed)) t)
+   ((and (eq (agent-ui-source--state-kind state) 'file)
+         (let ((root (agent-ui-source--project)))
+           (when (file-in-directory-p (agent-ui-source--file state) root)
+             (setf (agent-ui-source--state-within state) root)
+             t))))
+   ((eq agent-ui-source-allow t) t)
+   ((eq agent-ui-source-allow 'ask) 'ask)))
+
+(defun agent-ui-source--visible (text)
+  "TEXT with what hides in it shown: control and bidi characters as \\uXXXX.
+A command asked about is read as it runs: a carriage return or a
+right-to-left override hid its end."
+  (replace-regexp-in-string
+   "[[:cntrl:]\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]"
+   (lambda (c) (format "\\u%04x" (string-to-char c)))
+   text t t))
+
+(defun agent-ui-source--question (state)
+  "What STATE's source asks the user, its command or file whole."
+  (let ((what (agent-ui-source--visible (agent-ui-source--state-what state)))
+        (dir (abbreviate-file-name (directory-file-name (agent-ui-source--state-dir state)))))
+    (pcase (agent-ui-source--state-kind state)
+      ('command (format "The agent asks Emacs to run, in %s: %s" dir what))
+      ('poll (format "The agent asks Emacs to run every %gs, in %s: %s"
+                     (agent-ui-source--state-every state) dir what))
+      (_ (format "The agent asks Emacs to read for it, outside its project: %s"
+                 (abbreviate-file-name (agent-ui-source--file state)))))))
+
+(defun agent-ui-source--footer (id &optional width)
+  "Component ID's source waiting for the user's yes: lines under it.
+What it runs (or reads) whole, then Allow, Allow all here and Deny
+\(`agent-ui-footer-functions'), WIDTH wide at most."
+  (when-let* ((state (and agent-ui-source--states (gethash id agent-ui-source--states)))
+              ((agent-ui-source--state-waiting state)))
+    (let ((canvas (current-buffer))
+          (question (concat "⏸ " (agent-ui-source--question state))))
+      (concat
+       (propertize (if width (agent-ui-wrap question width) question) 'face 'agent-ui-warning)
+       "\n"
+       (agent-ui-button-row
+        (list (agent-ui-button (propertize "⏵ Allow" 'face 'agent-ui-action)
+                               (lambda () (agent-ui-source--answer canvas id state 'one))
+                               "RET: run it, and the same again in this canvas, unasked")
+              (agent-ui-button (propertize "⏵ Allow all here" 'face 'agent-ui-action)
+                               (lambda () (agent-ui-source--answer canvas id state 'all))
+                               "RET: run it, and every source the agent gives this canvas, unasked")
+              (agent-ui-button (propertize "⏵ Deny" 'face 'agent-ui-action)
+                               (lambda () (agent-ui-source--answer canvas id state nil))
+                               "RET: don't run it (the agent sees it in its source's error)"))
+        width)))))
+
+(defun agent-ui-source--answer (canvas id state answer)
+  "The user's ANSWER to component ID's source STATE waiting in CANVAS.
+ANSWER: `one' (this command or file, remembered for CANVAS), `all' (every
+source of CANVAS), nil (not run, said in its error).  Allowed: it starts,
+and so do the others waiting that the yes covers."
+  (when (buffer-live-p canvas)
+    (with-current-buffer canvas
+      (when (and (eq (agent-ui-source--state canvas id) state) (agent-ui-source--state-waiting state))
+        (setf (agent-ui-source--state-waiting state) nil)
+        (if (null answer)
+            (progn
+              (setf (agent-ui-source--state-error state) "source: not run: the user didn't let it")
+              (agent-ui--dirty (list id)))
+          (push (if (eq answer 'all) t (agent-ui-source--asked state)) agent-ui-source--allowed)
+          (maphash (lambda (key other)
+                     (when (and (agent-ui-source--state-waiting other)
+                                (or (eq answer 'all)
+                                    (equal (agent-ui-source--asked other) (agent-ui-source--asked state))))
+                       (setf (agent-ui-source--state-waiting other) nil)
+                       (agent-ui-source--begin canvas key other)
+                       (agent-ui--dirty (list key))))
+                   agent-ui-source--states)
+          (agent-ui-source--begin canvas id state)
+          (agent-ui--dirty (list id)))))))
 
 
 (cl-defun agent-ui-source-status (id &key canvas)
@@ -679,6 +834,7 @@ none."
                                 (process-live-p (agent-ui-source--state-process state))))
                           t :false)
              :lines (agent-ui-source--state-count state))
+       (when (agent-ui-source--state-waiting state) (list :waiting t))
        (when (agent-ui-source--state-exit state) (list :exit (agent-ui-source--state-exit state)))
        (when (agent-ui-source--state-log state) (list :log (agent-ui-source--state-log state)))
        (when (agent-ui-source--state-error state) (list :error (agent-ui-source--state-error state)))))))

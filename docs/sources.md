@@ -9,6 +9,25 @@ command. A component's `source` has Emacs follow what changes instead, and updat
 | `{"file": "build.log", "from": "end"}` | A file followed as it grows, looked at every `agent-ui-source-file-interval` seconds (0.5). `"from": "start"` (the default) reads what's already there; `"from": "end"` only what's added. When the file is truncated (written again), it's read from its start again. Each look reads at most `agent-ui-source-file-chunk` bytes (256 KB), the rest at the next; a `tail` or `into` without rules starts that far from a big file's end. |
 | `{"poll": "df -h /", "every": 10}` | A command run every so many seconds. |
 
+## Your yes first
+
+A source makes Emacs do the work for the agent, and Emacs isn't in the agent's sandbox, nor behind its permission
+prompts: it runs commands and reads files as you. So what the agent asks for waits for your yes
+(`agent-ui-source-allow`, `ask` by default):
+
+- A `command` or a `poll`, and a `file` outside the agent's project, wait: the component is shown, and under it what
+  it would run (or read), whole, with **Allow**, **Allow all here** and **Deny**. Allowed, it starts, and the same
+  command (or file) runs unasked again in that canvas; **Allow all here** lets every source of that canvas run. Denied,
+  it doesn't run, and the agent sees why in its source's `error`. Meanwhile the agent's replies say
+  `"source": {"waiting": true}`.
+- A `file` in the agent's project is read unasked, and only while it stays there: made a link to a file outside, it
+  isn't read.
+- `agent-ui-source-allow` set to `t` runs them as the agent asks; `nil` refuses them.
+
+Sources given from Lisp (a package built on Agent UI) run unasked, and so do a project dashboard's once you let its code
+run ([Dashboards](dashboards.md)). Formulas (`math`) are typeset by LaTeX with no shell escape, reading and writing
+only in a folder of their own, and stopped after `agent-ui-math-timeout` seconds (20).
+
 ## Rules
 
 Rules turn the source's lines into changes to the component. A source has `rules`, a list of `{"match", "set",

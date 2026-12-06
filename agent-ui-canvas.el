@@ -170,9 +170,10 @@ canvas's, not the component's: a finished one's countdown), or nil.  The first
 one's are drawn.")
 
 (defconst agent-ui--footer-handlers
-  '(agent-ui--closing-footer)
+  '(agent-ui-source--footer agent-ui--closing-footer)
   "Agent UI's own, called first where `agent-ui-footer-functions' runs:
-a finished component's countdown (agent-ui-finished.el).")
+a source waiting for the user's yes (agent-ui-source.el), a finished
+component's countdown (agent-ui-finished.el).")
 
 (cl-defstruct (agent-ui--entry (:constructor agent-ui--make-entry))
   "A component of a canvas: its key (ID: its id, SECTION/ID in a section, see

@@ -87,12 +87,14 @@ to bind one with `let` before that, `(require 'agent-ui-parts)` first ([Getting 
 | `agent-ui-mermaid-cache-directory` | `~/.emacs.d/agent-ui/mermaid/` | Where the diagrams `agent-ui-mermaid-render` drew are kept. |
 | `agent-ui-math-tool` *(variable)* | `auto` | What typesets formulas: `mathjax`, `latex`, `none`, or `auto` (MathJax when it's in node's global modules, else LaTeX and `dvisvgm`). |
 | `agent-ui-math-cache-directory` *(variable)* | `~/.emacs.d/agent-ui/math/` | Where typeset formulas are kept, by their hash. |
+| `agent-ui-math-timeout` *(variable)* | `20` | Seconds a formula is typeset in at most: longer, it's stopped and said (one can loop for ever). |
 
 ## Sources
 
 | Option | Default | What it does |
 |---|---|---|
 | `agent-ui-source-log-directory` | `agent-ui/` in `temporary-file-directory` | Where commands' output is kept, for the agent to read. Made with mode 700; one already there that isn't the user's own, closed to others, isn't used (a folder of their own instead, made once per Emacs). |
+| `agent-ui-source-allow` | `ask` | Whether the agent's sources run without asking you ([Sources](sources.md#your-yes-first)): `ask` (a command, a poll, a file outside its project wait for your Allow), `t` (run them), `nil` (refuse them). |
 | `agent-ui-source-file-interval` | `0.5` | Seconds between looks at a followed file. |
 
 ## Project dashboards

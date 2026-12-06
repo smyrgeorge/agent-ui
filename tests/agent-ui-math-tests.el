@@ -125,6 +125,23 @@ read \"it failed\", under load)."
       ;; Nothing left running.
       (should-not (seq-some (lambda (p) (string-prefix-p "agent-ui-math" (process-name p))) (process-list))))))
 
+(ert-deftest agent-ui-components/math-latex-kept-in-its-folder ()
+  "LaTeX run with no shell escape, reading and writing in its folder only
+\(doom-ht6.163): a formula is the agent's, or a dashboard's not trusted
+yet; \\write18 ran commands, \\input{/etc/...} read files into the
+picture.  A formula looping for ever stopped, said."
+  (let ((command (nth 2 (agent-ui-math--command 'latex 'block "/tmp/x"))))
+    (should (string-match-p "openin_any=p openout_any=p latex -no-shell-escape " command)))
+  (let ((gui (agent-ui-context :width 60 :graphic t :char-width 8 :line-height 20))
+        (agent-ui-math-timeout 0.3))
+    (agent-ui-test-aue-math (list "sh" "-c" "cat >/dev/null; sleep 30")
+      (agent-ui-render '(:type "math" :tex "\\def\\x{\\x}\\x") gui)
+      (agent-ui-test-aue-math-wait)
+      (should-not agent-ui-math--running)
+      (should (equal (substring-no-properties (agent-ui-render '(:type "math" :tex "\\def\\x{\\x}\\x") gui))
+                     "  \\def\\x{\\x}\\x\nNot typeset: it took over 0.3s: stopped"))
+      (should-not (seq-some (lambda (p) (string-prefix-p "agent-ui-math" (process-name p))) (process-list))))))
+
 (ert-deftest agent-ui-components/math-redrawn-when-typeset ()
   "Typeset: the components showing it marked to be drawn again (a panel's
 child too; one whose TeX has blanks around it, doom-ht6.54)."

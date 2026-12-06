@@ -675,13 +675,125 @@ the canvas's directory, whatever buffer's it was when it was made: /usr/,
                    :children ((:id "here" :type "text" :text "" :source (:command "pwd" :tail 1))
                               (:id "sub" :type "text" :text "" :source (:command "pwd" :tail 1 :dir "sub"))
                               (:id "abs" :type "text" :text "" :source (:command "pwd" :tail 1 :dir ,other))))))))
-      (let ((agent-ui-canvas-function (lambda (_session _cwd) canvas)))
+      ;; The agent's: let run (asking: `agent-ui-source/the-agents-wait-for-the-users-yes').
+      (let ((agent-ui-canvas-function (lambda (_session _cwd) canvas))
+            (agent-ui-source-allow t))
         (agent-ui-request folder))
       (dolist (id '("here" "sub" "abs")) (agent-ui-test-ausrc-ended id))
       (cl-flet ((ran-in (id) (file-truename (file-name-as-directory (plist-get (agent-ui-get id) :text)))))
         (should (equal (ran-in "here") (file-truename cwd)))
         (should (equal (ran-in "sub") (file-truename (expand-file-name "sub/" cwd))))
         (should (equal (ran-in "abs") (file-truename other)))))))
+
+;; ====== THE USER'S YES ======
+
+(defun agent-ui-test-ausrc-press (label)
+  "Press the canvas's first button reading LABEL."
+  (with-current-buffer (agent-ui-canvas)
+    (agent-ui--flush)
+    (goto-char (point-min))
+    (should (search-forward label nil t))
+    (funcall (get-text-property (- (point) 2) 'agent-ui-action))))
+
+(ert-deftest agent-ui-source/the-agents-wait-for-the-users-yes ()
+  "What the agent asks Emacs to run or read for it waits for the user's yes
+\(doom-ht6.163): Emacs isn't in the agent's sandbox, nor its permission
+prompts.  A command, shown waiting, its command whole, Allow and Deny
+under it: allowed, it runs, and again unasked; denied, said.  Allow all:
+the others waiting run too.  A file in its project read unasked, not
+once it leads outside; one outside waits.  agent-ui-source-allow nil:
+refused; t: run.  Lisp's own, unasked."
+  (agent-ui-test-ausrc
+    (let* ((project (file-name-as-directory (make-temp-file (agent-ui-test-tmp-file "project-") t)))
+           (outside (file-name-as-directory (make-temp-file (agent-ui-test-tmp-file "outside-") t)))
+           (marker (expand-file-name "ran" outside))
+           (secret (expand-file-name "secret" outside))
+           (command (format "echo ran > %s; echo done" (shell-quote-argument marker)))
+           (agent-ui-source-allow 'ask))
+      (with-temp-file secret (insert "s3cret\n"))
+      (with-temp-file (expand-file-name "log.txt" project) (insert "line\n"))
+      (with-current-buffer canvas (setq default-directory project))
+      ;; No project found: the agent's folder its project.
+      (cl-letf (((symbol-function 'project-current) #'ignore))
+        (cl-flet ((show (component) (let ((agent-ui--from-agent t)) (agent-ui-show component))))
+          ;; Waiting: not run, said to the agent and the user.
+          (show `(:id "c" :type "text" :text "" :source (:command ,command :tail 1)))
+          (should (eq (plist-get (agent-ui-source-status "c") :waiting) t))
+          (should (eq (plist-get (agent-ui-source-status "c") :running) :false))
+          (let ((text (agent-ui-test-ausrc-text)))
+            ;; Its command whole, wrapped to the width.
+            (should (string-search "⏸ The agent asks Emacs to run, in" text))
+            (should (string-search marker (string-replace "\n" "" text)))
+            (should (string-match-p "⏵ Allow +⏵ Allow all here +⏵ Deny" text)))
+          (accept-process-output nil 0.2)
+          (should-not (file-exists-p marker))
+          ;; Allowed: run, the question gone.
+          (agent-ui-test-ausrc-press "⏵ Allow")
+          (agent-ui-test-ausrc-ended "c")
+          (should (file-exists-p marker))
+          (should (equal (plist-get (agent-ui-get "c") :text) "done"))
+          (should-not (string-search "⏸" (agent-ui-test-ausrc-text)))
+          ;; The same again: unasked.
+          (delete-file marker)
+          (show `(:id "c" :type "text" :text "" :source (:command ,command :tail 1)))
+          (should-not (plist-get (agent-ui-source-status "c") :waiting))
+          (agent-ui-test-ausrc-ended "c")
+          (should (file-exists-p marker))
+          ;; Denied: not run, said.
+          (show '(:id "d" :type "text" :text "" :source (:command "echo other" :tail 1)))
+          (agent-ui-test-ausrc-press "⏵ Deny")
+          (should (string-match-p "the user didn't let it" (plist-get (agent-ui-source-status "d") :error)))
+          (should (equal (plist-get (agent-ui-get "d") :text) ""))
+          ;; Allow all: the others waiting run too, and all from then on.
+          (show '(:id "a1" :type "text" :text "" :source (:command "echo one" :tail 1)))
+          (show '(:id "a2" :type "text" :text "" :source (:poll "echo two" :tail 1 :every 60)))
+          (agent-ui-test-ausrc-press "⏵ Allow all here")
+          (agent-ui-test-ausrc-ended "a1")
+          (agent-ui-test-ausrc-wait (lambda () (equal (plist-get (agent-ui-get "a2") :text) "two")))
+          (show '(:id "a3" :type "text" :text "" :source (:command "echo three" :tail 1)))
+          (should-not (plist-get (agent-ui-source-status "a3") :waiting))
+          (agent-ui-source-stop "a2")
+          (with-current-buffer canvas (setq agent-ui-source--allowed nil))
+          ;; A file in its project: read unasked; made a link outside: not read.
+          (show '(:id "f" :type "text" :text "" :source (:file "log.txt" :tail 1)))
+          (should-not (plist-get (agent-ui-source-status "f") :waiting))
+          (agent-ui-test-ausrc-wait (lambda () (equal (plist-get (agent-ui-get "f") :text) "line")))
+          (delete-file (expand-file-name "log.txt" project))
+          (make-symbolic-link secret (expand-file-name "log.txt" project))
+          (agent-ui-test-ausrc-wait (lambda () (plist-get (agent-ui-source-status "f") :error)))
+          (should (string-match-p "leads outside the agent's project" (plist-get (agent-ui-source-status "f") :error)))
+          (should (equal (plist-get (agent-ui-get "f") :text) "line"))
+          (agent-ui-source-stop "f")
+          ;; A file outside: waits.
+          (show `(:id "s" :type "text" :text "" :source (:file ,secret :tail 1)))
+          (should (eq (plist-get (agent-ui-source-status "s") :waiting) t))
+          (should (string-search "read for it, outside its project"
+                                 (string-replace "\n" " " (agent-ui-test-ausrc-text))))
+          (accept-process-output nil 0.2)
+          (should (equal (plist-get (agent-ui-get "s") :text) ""))
+          ;; Never: refused.  Always: run.
+          (let ((agent-ui-source-allow nil))
+            (show '(:id "n" :type "text" :text "" :source (:command "echo no" :tail 1)))
+            (should (string-match-p "agent-ui-source-allow is nil" (plist-get (agent-ui-source-status "n") :error))))
+          (let ((agent-ui-source-allow t))
+            (show '(:id "y" :type "text" :text "" :source (:command "echo yes" :tail 1)))
+            (agent-ui-test-ausrc-ended "y")
+            (should (equal (plist-get (agent-ui-get "y") :text) "yes"))))
+        ;; Through a request (bin/agent-ui, the MCP tools): the agent's.
+        (let ((folder (make-temp-file (agent-ui-test-tmp-file "req-") t)))
+          (with-temp-file (expand-file-name "request" folder)
+            (insert (format "show\n\n\n%s\n" project)))
+          (with-temp-file (expand-file-name "payload" folder)
+            (insert "{\"id\": \"r\", \"type\": \"text\", \"text\": \"\", \"source\": {\"command\": \"echo r\", \"tail\": 1}}"))
+          (let ((agent-ui-canvas-function (lambda (_session _cwd) canvas)))
+            (agent-ui-request folder))
+          (should (eq (plist-get (agent-ui-source-status "r") :waiting) t)))
+        ;; Lisp's own: unasked.
+        (agent-ui-show '(:id "l" :type "text" :text "" :source (:command "echo lisp" :tail 1)))
+        (agent-ui-test-ausrc-ended "l")
+        (should (equal (plist-get (agent-ui-get "l") :text) "lisp")))))
+  ;; What hides in a command, shown.
+  (should (equal (agent-ui-source--visible "make\rrm -rf ~\u202e") "make\\u000drm -rf ~\\u202e")))
 
 ;; ====== THE SKILL ======
 

@@ -408,6 +408,7 @@ its reply written there, as JSON.  Never signals: an error is the reply."
                              ((member part '(nil "")) base)
                              (t (agent-ui-sub-canvas base-name part)))))
                (let* ((agent-ui--request-options options)
+                      (agent-ui--from-agent t)
                       (agent-ui--request-canvas base-name)
                       (agent-ui--request-cwd (unless (equal cwd "") cwd))
                       (agent-ui-file-directory (and agent-ui--request-cwd
