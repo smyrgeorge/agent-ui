@@ -929,11 +929,24 @@ Its canvas's `window-selection-change-functions': WINDOW selected or left."
     (run-with-timer 0 nil #'agent-ui-dashboards--ask dashboard)))
 
 (defun agent-ui-dashboards--ask (dashboard)
-  "DASHBOARD's code, waiting, asked about, if its canvas is still selected."
+  "DASHBOARD's code, waiting, asked about, if its canvas is still selected.
+A command running (`this-command'): asked once it's done.  The timer came
+in its wait for input, as a mouse click's for its button's release (the
+click selected the canvas), where a question gets none of the user's keys:
+`read-key' gives them to an empty keymap."
   (when (and (agent-ui-dashboards--waiting dashboard)
              (agent-ui-dashboards--live-p dashboard)
              (eq (window-buffer (selected-window)) (agent-ui-dashboards--canvas dashboard)))
-    (agent-ui-dashboards--start dashboard (agent-ui-dashboards--waiting dashboard))))
+    (if this-command
+        (add-hook 'post-command-hook #'agent-ui-dashboards--command-done)
+      (agent-ui-dashboards--start dashboard (agent-ui-dashboards--waiting dashboard)))))
+
+(defun agent-ui-dashboards--command-done ()
+  "The command a dashboard's question waited for, done (`post-command-hook'):
+asked, if the window selected now shows it, in a moment (from a timer, run
+once Emacs waits for the next command, `this-command' nil)."
+  (remove-hook 'post-command-hook #'agent-ui-dashboards--command-done)
+  (agent-ui-dashboards--selected (selected-window)))
 
 (defun agent-ui-dashboards--stop (dashboard)
   "DASHBOARD's timer stopped, its commands killed, its :stop called."

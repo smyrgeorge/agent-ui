@@ -213,7 +213,8 @@ example drawn (doom-ht6.127)."
 (ert-deftest agent-ui-staging/a-kept-type-failing-to-load-said ()
   (agent-ui-test-aust
     (with-temp-file (expand-file-name "broken.el" agent-ui-kept-directory)
-      (insert "(error \"Broken\")"))
+      (insert ";;; broken.el --- A kept type that fails to load -*- lexical-binding: t; -*-\n"
+              "(error \"Broken\")"))
     (let (said)
       (cl-letf (((symbol-function 'message) (lambda (&rest args) (push (apply #'format args) said))))
         (agent-ui-load-kept))

@@ -981,6 +981,43 @@ trusted (p) only once confirmed with a yes typed, not a key (doom-ht6.101)."
                   (should (= asked 2)))
               (kill-buffer canvas))))))))
 
+(ert-deftest agent-ui-dashboards/asked-once-the-click-is-done ()
+  "Selected by a mouse click, its question's timer comes while the click's
+command waits for the button's release (in `read-key', which gives every key
+to an empty keymap: a question there gets none, not even C-g).  Not asked
+then; asked once the command is done, its canvas selected still."
+  (agent-ui-test-aud `(("counted" . ,(agent-ui-test-aud-fixture "counted")))
+    (let* ((agent-ui-trust-file (expand-file-name "trusted.eld" (make-temp-file "trust-" t)))
+           (agent-ui-dashboard-allow-function #'agent-ui-dashboards--allowed-p)
+           (asked 0))
+      (cl-letf (((symbol-function 'read-multiple-choice)
+                 (lambda (&rest _) (cl-incf asked) (list ?y))))
+        (save-window-excursion
+          (delete-other-windows)
+          (setq agent-ui-test-aud-calls nil)
+          (let* ((canvas (agent-ui-open-dashboard "counted" nil t))
+                 (dashboard (buffer-local-value 'agent-ui-dashboards--state canvas)))
+            (unwind-protect
+                (progn
+                  (agent-ui-test-sleep 0.05)
+                  (select-window (get-buffer-window canvas))
+                  ;; The click's command, its timers run as it waits.
+                  (let ((this-command 'mouse-drag-region))
+                    (agent-ui-dashboards--selected (selected-window))
+                    (agent-ui-test-sleep 0.05)
+                    (should (= asked 0))
+                    (should (agent-ui-dashboards--waiting dashboard))
+                    (should (memq #'agent-ui-dashboards--command-done (default-value 'post-command-hook)))
+                    (run-hooks 'post-command-hook))
+                  (should-not (memq #'agent-ui-dashboards--command-done (default-value 'post-command-hook)))
+                  (agent-ui-test-sleep 0.05)
+                  (should (= asked 1))
+                  (should-not (agent-ui-dashboards--waiting dashboard))
+                  (should (agent-ui-dashboards--script dashboard))
+                  (should (memq 'start agent-ui-test-aud-calls)))
+              (remove-hook 'post-command-hook #'agent-ui-dashboards--command-done)
+              (kill-buffer canvas))))))))
+
 ;; ====== THE AGENT AND DASHBOARDS ======
 
 (defun agent-ui-test-aud-request (lines &optional payload)
