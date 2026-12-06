@@ -10,8 +10,8 @@
 (require 'agent-ui-components-test-helper)
 
 (ert-deftest agent-ui-components/table-row-buttons-don-t-squeeze-it ()
-  "Row buttons beside the cells while the cells keep their widths; else on a
-line of their own under each row (they cut the cells to 3 columns, the rows
+  "Row buttons beside the cells; on a line of their own under each row where
+beside would leave a column out (they cut the cells to 3 columns, the rows
 past the width); clickable either way."
   (let ((component '(:type "table" :columns ("Test" "Result" "Time") :rows (("lexer" "passed" "0.4s") ("parser" "failed" "1.2s"))
                    :row-actions ((:label "Fix it" :prompt "Fix {Test}") (:label "Explain" :prompt "Explain {row}")))))
@@ -24,6 +24,76 @@ past the width); clickable either way."
         (should (<= (string-width line) 34))))
     (let ((text (agent-ui-render component (agent-ui-context :width 34))))
       (should (get-text-property (string-search "⏵ Fix it" text) 'agent-ui-action text)))))
+
+(ert-deftest agent-ui-components/table-row-buttons-beside-wrapped-cells ()
+  "Row buttons beside cells that wrap, on each row's first line, after the
+last column: under each row only where beside made the table longer (a
+column squeezed, its cells many more lines). Before, a cell wrapped at all
+\(a sentence in a pane) put them under. Clickable; the row-open's row not
+over them."
+  (let* ((issue "A dashboard file runs code before it is trusted, a record in its :ui bringing its own check and text functions, which run as it's listed")
+         (component `(:type "table" :columns ("ID" "Issue")
+                      :rows (("doom-1" ,issue) ("doom-2" "Short"))
+                      :row-actions ((:label "Fix" :prompt "Fix {ID}"))
+                      :row-open (:prompt "Open {ID}")))
+         (text (agent-ui-render component (agent-ui-context :width 100)))
+         (lines (split-string (substring-no-properties text) "\n")))
+    ;; On each row's first line, at its end, in one column.
+    (let ((first (seq-find (lambda (l) (string-prefix-p " doom-1 " l)) lines))
+          (second (seq-find (lambda (l) (string-prefix-p " doom-2 " l)) lines)))
+      (should (string-suffix-p "⏵ Fix" first))
+      (should (string-suffix-p "⏵ Fix" second))
+      (should (= (string-search "⏵ Fix" first) (string-search "⏵ Fix" second))))
+    ;; No line of buttons alone; the issue wrapped, every line within the width.
+    (should-not (seq-find (lambda (l) (string-match-p "\\`[ │]*⏵" l)) lines))
+    (should (> (length lines) 4))
+    (dolist (line lines) (should (<= (string-width line) 100)))
+    ;; The button its own, the row's cells the row-open's.
+    (let ((at (string-search "⏵ Fix" text))
+          (pressed nil))
+      (let ((agent-ui-action-function (lambda (prompt _submit) (push prompt pressed))))
+        (funcall (get-text-property at 'agent-ui-action text))
+        (funcall (get-text-property (string-search "doom-1" text) 'agent-ui-action text)))
+      (should (equal pressed '("Open doom-1" "Fix doom-1")))))
+  ;; Beside, a squeezed column's cells many more lines than a line of buttons
+  ;; under each row: under.
+  (let ((text (agent-ui-test-aue-draw '(:type "table" :columns ("ID" "Issue")
+                                        :rows (("doom-1" "A sentence long enough to wrap once in a pane fifty wide"))
+                                        :row-actions ((:label "Fix it now" :prompt "Fix {ID}")
+                                                      (:label "Explain this" :prompt "Explain {ID}")))
+                                      :width 50)))
+    (should (string-match-p "\n +⏵ Fix it now  ⏵ Explain this\\'" text))))
+
+(ert-deftest agent-ui-components/table-widths-cut-a-level-at-a-time ()
+  "Columns cut to fit a level at a time, as a column at a time cut them (the
+widest, the leftmost of those as wide, to its narrowest, then to 3): the
+same widths.  A column at a time, a cell of megabytes took a million turns."
+  (cl-flet ((one-at-a-time (columns max-width narrowests)
+              (let* ((widths (vconcat (mapcar (lambda (cells) (apply #'max cells)) columns)))
+                     (floors (vconcat (or narrowests (make-list (length widths) 3)))))
+                (cl-flet ((total () (+ (cl-reduce #'+ widths) (* 3 (length widths)) -2))
+                          (widest (own)
+                            (let ((best nil))
+                              (dotimes (i (length widths))
+                                (when (and (> (aref widths i) (max 3 (if own (aref floors i) 3)))
+                                           (or (null best) (> (aref widths i) (aref widths best))))
+                                  (setq best i)))
+                              best)))
+                  (let (cut)
+                    (while (and (> (total) max-width) (setq cut (or (widest t) (widest nil))))
+                      (cl-decf (aref widths cut)))))
+                (append widths nil))))
+    (let ((seed 7))
+      (cl-flet ((next (below) (setq seed (% (+ (* seed 1103515245) 12345) 2147483648)) (% (/ seed 65536) below)))
+        (dotimes (_ 500)
+          (let* ((n (1+ (next 6)))
+                 (columns (cl-loop repeat n collect (list (next 4) (next 90))))
+                 (narrowests (and (= (next 2) 0) (cl-loop repeat n collect (next 12))))
+                 (max-width (+ 2 (next 160))))
+            (should (equal (agent-ui-table--widths columns max-width narrowests)
+                           (one-at-a-time columns max-width narrowests)))))))
+    ;; A cell of megabytes: cut at once.
+    (should (equal (agent-ui-table--widths '((2 6) (4 1000000)) 50) '(6 40)))))
 
 ;; RET or a click on a row: its prompt, its cells filled in.
 (ert-deftest agent-ui-components/table-rows-opened-on-one-line ()

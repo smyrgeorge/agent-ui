@@ -245,23 +245,56 @@ See `--cell-widths'.  Its
 widest cell's, the widest cut down until the table fits MAX-WIDTH, none
 under its NARROWESTS' (`--narrowests'), else under 3."
   (let* ((widths (vconcat (mapcar (lambda (cells) (apply #'max cells)) columns)))
-         (floors (vconcat (or narrowests (make-list (length widths) 3)))))
-    ;; A table's width: each column and a space either side, a │ between,
-    ;; less the last one's trailing space.
-    (cl-flet ((total () (+ (cl-reduce #'+ widths) (* 3 (length widths)) -2))
-              ;; The widest column wider than FLOOR (its own, or 3).
-              (widest (own)
-                (let ((best nil))
-                  (dotimes (i (length widths))
-                    (when (and (> (aref widths i) (max 3 (if own (aref floors i) 3)))
-                               (or (null best) (> (aref widths i) (aref widths best))))
-                      (setq best i)))
-                  best)))
-      (let (cut)
-        (while (and (> (total) max-width)
-                    (setq cut (or (widest t) (widest nil))))
-          (cl-decf (aref widths cut)))))
+         (n (length widths))
+         ;; A table's width: each column and a space either side, a │ between,
+         ;; less the last one's trailing space.
+         (over (- (+ (cl-reduce #'+ widths) (* 3 n) -2) max-width)))
+    (when (> over 0)
+      ;; Down to their own narrowests first, then to 3.
+      (agent-ui-table--cut widths (make-vector n 3)
+                           (agent-ui-table--cut widths
+                                                (vconcat (mapcar (lambda (f) (max 3 f))
+                                                                 (or narrowests (make-list n 3))))
+                                                over)))
     (append widths nil)))
+
+(defun agent-ui-table--cut (widths floors over)
+  "Cut OVER columns off WIDTHS (a vector, changed), none under its FLOORS'.
+The widest first, the leftmost of those as wide, as cutting a column at a
+time would, but a level at a time: the widest down to the next widest's
+width (or their highest floor) at once.  A column at a time, a cell of
+megabytes took a million turns.  Return what's left of OVER: what the
+floors kept."
+  (let ((n (length widths)) (done nil))
+    (while (and (> over 0) (not done))
+      (let ((top nil) (tied nil))
+        ;; The widest above its floor, and those as wide, left to right.
+        (dotimes (i n)
+          (let ((w (aref widths i)))
+            (when (> w (aref floors i))
+              (cond ((or (null top) (> w top)) (setq top w tied (list i)))
+                    ((= w top) (push i tied))))))
+        (if (null top)
+            (setq done t)
+          (setq tied (nreverse tied))
+          ;; The level they go down to: the next widest's above its floor,
+          ;; or the highest of their own floors.
+          (let ((next (apply #'max (mapcar (lambda (i) (aref floors i)) tied)))
+                (k (length tied)))
+            (dotimes (i n)
+              (let ((w (aref widths i)))
+                (when (and (< w top) (> w (aref floors i)) (> w next))
+                  (setq next w))))
+            (if (>= over (* k (- top next)))
+                (progn (dolist (i tied) (aset widths i next))
+                       (setq over (- over (* k (- top next)))))
+              ;; Partway: each as much, the leftmost ones one more.
+              (let ((each (/ over k)) (more (% over k)))
+                (cl-loop for i in tied
+                         for j from 0
+                         do (aset widths i (- top each (if (< j more) 1 0))))
+                (setq over 0)))))))
+    over))
 
 (defun agent-ui-table--fitting (narrowests max-width)
   "How many columns fit MAX-WIDTH, each at its NARROWESTS' (`--narrowests'):
@@ -271,6 +304,26 @@ those on the left, one at least."
                 (> (+ (apply #'+ (seq-take narrowests k)) (* 3 k) -2) max-width))
       (cl-decf k))
     k))
+
+(defun agent-ui-table--fit (cell-widths key room buttons)
+  "Return how many columns fit ROOM and their widths, as (SHOWN . WIDTHS).
+CELL-WIDTHS are their cells' widths (`--cell-widths'); KEY and BUTTONS as
+`--narrowests' takes them."
+  (let* ((narrowests (agent-ui-table--narrowests cell-widths key room buttons))
+         (shown (agent-ui-table--fitting narrowests room)))
+    (cons shown (agent-ui-table--widths (seq-take cell-widths shown) room (seq-take narrowests shown)))))
+
+(defun agent-ui-table--height (measured widths)
+  "Return about how many lines rows take in columns WIDTHS wide.
+MEASURED are each row's cells' widths: a cell wider than its column is
+its width over the column's lines, `agent-ui-max-cell-lines' at most.
+Broken at spaces, it may take a line more: an estimate, to compare two
+layouts by."
+  (let ((most (max 1 agent-ui-max-cell-lines)))
+    (cl-loop for row in measured
+             sum (cl-loop for w in row
+                          for width in widths
+                          maximize (min most (max 1 (ceiling w (max 1 width))))))))
 
 (defun agent-ui-table--number (cell)
   "Return CELL as a number, if it's one.
@@ -433,9 +486,6 @@ widths, alignments, buttons beside or under)."
          (actions-width (if actions
                             (+ 2 (apply #'+ (mapcar (lambda (a) (+ 4 (string-width (plist-get a :label)))) actions)))
                           0))
-         ;; Buttons at a row's end only while its cells keep their widths
-         ;; beside them; else on a line of their own under it (they squeezed
-         ;; the cells to 3 columns and the rows past the width).
          ;; Each cell measured once.
          (measured (mapcar (lambda (row) (mapcar #'string-width row)) rows))
          (cell-widths (agent-ui-table--cell-widths (mapcar #'string-width header) measured))
@@ -450,18 +500,28 @@ widths, alignments, buttons beside or under)."
                                          do (setq any t)
                                          (aset widest i (max w (aref widest i)))))
                     (and any (append widest nil))))
-         (beside (and actions
-                      (let ((full (agent-ui-table--widths cell-widths most-positive-fixnum)))
-                        (<= (+ (apply #'+ full) (* 3 (length full)) -2 actions-width)
-                            (plist-get ctx :width)))))
-         (room (max 4 (- (plist-get ctx :width) (if beside actions-width 0))))
          ;; The columns that fit, each at its narrowest (the key column
          ;; whole, the others 8 wide, less when narrow): the others left
          ;; out, said under it (squeezed to 3, every cell a few characters
-         ;; a line).
-         (narrowests (agent-ui-table--narrowests cell-widths (agent-ui-table--answer-index props) room buttons))
-         (shown (agent-ui-table--fitting narrowests room))
-         (widths (agent-ui-table--widths (seq-take cell-widths shown) room (seq-take narrowests shown)))
+         ;; a line).  Its rows' buttons on lines of their own: the whole
+         ;; width the columns'.
+         (key (agent-ui-table--answer-index props))
+         (alone (agent-ui-table--fit cell-widths key (max 4 (plist-get ctx :width)) buttons))
+         ;; Beside: their room taken from the columns.
+         (with (and actions (agent-ui-table--fit cell-widths key (max 4 (- (plist-get ctx :width) actions-width))
+                                                 buttons)))
+         ;; Buttons beside the cells, on each row's first line, unless that
+         ;; leaves a column out or makes the table longer than a line of
+         ;; them under each row would (a column squeezed, its cells many
+         ;; more lines).  Wrapped cells don't put them under: they did
+         ;; whenever a cell wrapped at all, a sentence in a pane, most tables.
+         (beside (and with
+                      (= (car with) (car alone))
+                      (or (eq (plist-get props :nowrap) t)
+                          (<= (agent-ui-table--height measured (cdr with))
+                              (+ (agent-ui-table--height measured (cdr alone)) (length rows))))))
+         (shown (car (if beside with alone)))
+         (widths (cdr (if beside with alone)))
          (align (cl-loop for i below n
                          collect (or (nth i (plist-get props :align))
                                      ;; Numbers to the right.
@@ -537,15 +597,18 @@ the whole table, its header, \"no rows yet\" and what's left out too."
         (setq-local buffer-undo-list t)
         (let ((inhibit-modification-hooks t))
           (erase-buffer)
-          (cl-flet ((line (cells &optional face trim measured)
+          (cl-flet ((line (cells &optional face trim measured after)
                       ;; Each cell its column's (`s' there sorts by it), one too
                       ;; wide for it wrapped there: the row as many lines as its
                       ;; tallest cell's, the others blank under theirs, a line
                       ;; after the first under its start (asking: under its
                       ;; mark).  MEASURED its cells' widths (else measured here);
                       ;; TRIM: each line's trailing spaces left out, its marks
-                      ;; cut there.
-                      (let* ((cell-widths (or measured (mapcar #'string-width cells)))
+                      ;; cut there.  AFTER (its buttons): at its first line's
+                      ;; end, after the last column; where, (START . END), its
+                      ;; value (else nil).
+                      (let* ((after-at nil)
+                             (cell-widths (or measured (mapcar #'string-width cells)))
                              ;; Its cells too wide, as their lines; the others
                              ;; nil.  Most rows have none: nil, a line.
                              (pieces (and (cl-loop for w in cell-widths for width in widths
@@ -605,6 +668,10 @@ the whole table, its header, \"no rows yet\" and what's left out too."
                                                   (push (list start end (car prop) (cadr prop)) marks))))
                                              ((or face state)
                                               (push (list (1+ from) (1- (point)) 'face (or face state)) marks))))))
+                            (when (and after (= k 0))
+                              (let ((from (point)))
+                                (insert " " after)
+                                (setq after-at (cons from (point)))))
                             (when trim
                               (let ((end (point)))
                                 (skip-chars-backward " \t\n\r" start)
@@ -616,7 +683,8 @@ the whole table, its header, \"no rows yet\" and what's left out too."
                                     (cond ((>= (car m) cut))
                                           ((> (cadr m) cut) (push (list (car m) cut (nth 2 m) (nth 3 m)) kept))
                                           (t (push m kept)))))
-                                (setq marks (nconc (nreverse kept) marks)))))))))
+                                (setq marks (nconc (nreverse kept) marks))))))
+                        after-at)))
             ;; No column named: no header, the rows alone.
             (when (and full (not (cl-every #'string-empty-p columns)))
               (when select (insert "    "))
@@ -637,36 +705,44 @@ the whole table, its header, \"no rows yet\" and what's left out too."
                                 (answer (and select (gethash row (plist-get layout :answer-of))))
                                 (multiple (and select (eq (plist-get select :multiple) t)))
                                 ;; The row (its mark and cells, not its buttons) a
-                                ;; button picking it, while it can be.
-                                (pickable (lambda ()
-                                            (if-let* ((open (and (not (plist-get layout :pick))
-                                                                 (not (plist-get ctx :still))
-                                                                 (plist-get props :row-open))))
-                                                ;; ROW-OPEN: the row itself a button.
-                                                (let ((end (point)))
-                                                  (dolist (prop (agent-ui-table--button-props
-                                                                 (agent-ui-table--fill (plist-get open :prompt) columns row)
-                                                                 (eq (plist-get open :submit) t)
-                                                                 (plist-get open :help)
-                                                                 origin))
-                                                    (push (list row-start end (car prop) (cadr prop)) marks)))
-                                            (when (plist-get layout :pick)
-                                              (let ((end (point))
-                                                    (toggled (agent-ui-ask-toggled props answer multiple)))
-                                                (dolist (prop (list (list 'agent-ui-action
-                                                                          (lambda () (agent-ui-ask-change
-                                                                                      ctx (list :selected toggled))))
-                                                                    (list 'keymap agent-ui-button-map)
-                                                                    (list 'mouse-face 'highlight)
-                                                                    (list 'help-echo (if multiple "RET: (un)check it"
-                                                                                       "RET: choose it"))))
-                                                  (push (list row-start end (car prop) (cadr prop)) marks))))))))
+                                ;; button picking it, while it can be.  BUTTONS:
+                                ;; where they are in it, (START . END), beside.
+                                (pickable (lambda (&optional buttons)
+                                            (let ((parts (cl-remove-if-not
+                                                          (lambda (part) (< (car part) (cdr part)))
+                                                          (if buttons
+                                                              (list (cons row-start (car buttons))
+                                                                    (cons (cdr buttons) (point)))
+                                                            (list (cons row-start (point))))))
+                                                  (props-of
+                                                   (if-let* ((open (and (not (plist-get layout :pick))
+                                                                        (not (plist-get ctx :still))
+                                                                        (plist-get props :row-open))))
+                                                       ;; ROW-OPEN: the row itself a button.
+                                                       (agent-ui-table--button-props
+                                                        (agent-ui-table--fill (plist-get open :prompt) columns row)
+                                                        (eq (plist-get open :submit) t)
+                                                        (plist-get open :help)
+                                                        origin)
+                                                     (when (plist-get layout :pick)
+                                                       (let ((toggled (agent-ui-ask-toggled props answer multiple)))
+                                                         (list (list 'agent-ui-action
+                                                                     (lambda () (agent-ui-ask-change
+                                                                                 ctx (list :selected toggled))))
+                                                               (list 'keymap agent-ui-button-map)
+                                                               (list 'mouse-face 'highlight)
+                                                               (list 'help-echo (if multiple "RET: (un)check it"
+                                                                                  "RET: choose it"))))))))
+                                              (dolist (part parts)
+                                                (dolist (prop props-of)
+                                                  (push (list (car part) (cdr part) (car prop) (cadr prop)) marks)))))))
                            (when select
                              (insert (agent-ui-ask-mark (agent-ui-ask-picked-p props answer) multiple) " "))
                            (cond
-                            (beside (line row nil nil row-widths)
-                                    (funcall pickable)
-                                    (insert " " (agent-ui-table--row-buttons actions columns row)))
+                            ;; Its buttons on its first line, after the last column.
+                            (beside (funcall pickable
+                                             (line row nil nil row-widths
+                                                   (agent-ui-table--row-buttons actions columns row))))
                             (actions (line row nil t row-widths)
                                      (funcall pickable)
                                      (insert "\n " (agent-ui-truncate (agent-ui-table--row-buttons actions columns row)
