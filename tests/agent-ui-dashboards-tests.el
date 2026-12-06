@@ -166,6 +166,58 @@ accept-process-output with a timeout)."
       (should (string-match-p "no -\\*- lexical-binding"
                               (aref (plist-get (agent-ui-dashboard-check (agent-ui-dashboard-file "plain")) :warnings) 0))))))
 
+(ert-deftest agent-ui-dashboards/ui-only-data-nothing-run ()
+  "Its :ui only data, as JSON gives (doom-ht6.162): `read' makes more, run
+before its code is trusted, as it's listed, checked and drawn.  A record
+\(#s(agent-ui-type ...), a type of its own whose functions ran), a string
+whose text properties run code as it's shown, a list in itself: refused,
+nothing run.  A type record not one defined: refused.  A file checked or
+opened: one of the project's dashboards, none from elsewhere."
+  (let* ((marker (agent-ui-test-tmp-file (format "ran-at-read-%d" (random 100000))))
+         (run (format "(lambda (&rest _) (write-region \"ran\" nil %S) nil)" marker))
+         (record (format "#s(agent-ui-type evil \"\" nil nil nil %s nil nil %s nil nil nil nil nil nil)" run run)))
+    (agent-ui-test-aud `(("record" . ,(format "(agent-ui-dashboard :ui (:type %s :id \"x\"))" record))
+                         ("nested" . ,(format "(agent-ui-dashboard :ui (:type \"panel\" :id \"p\" :children ((:type %s :id \"x\"))))" record))
+                         ("propertied" . ,(format "(agent-ui-dashboard :ui (:type \"text\" :id \"t\" :text #(\"x\" 0 1 (display (when %s . \"y\")))))" run))
+                         ("circular" . "(agent-ui-dashboard :ui (:type \"text\" :id \"t\" :text #1=(#1#)))")
+                         ("dotted" . "(agent-ui-dashboard :ui (:type \"text\" :id \"t\" :text (\"a\" . \"b\")))"))
+      (dolist (name '("record" "nested"))
+        (should (string-match-p "its :ui holds an agent-ui-type, not data"
+                                (agent-ui-error-message
+                                 (should-error (agent-ui-dashboard-read (agent-ui-dashboard-file name))
+                                               :type 'agent-ui-error))))
+        (should-error (agent-ui-dashboard-check (agent-ui-dashboard-file name)) :type 'agent-ui-error))
+      (should (string-match-p "a string with text properties"
+                              (agent-ui-error-message
+                               (should-error (agent-ui-dashboard-read (agent-ui-dashboard-file "propertied"))
+                                             :type 'agent-ui-error))))
+      (should (string-match-p "nested deeper than"
+                              (agent-ui-error-message
+                               (should-error (agent-ui-dashboard-read (agent-ui-dashboard-file "circular"))
+                                             :type 'agent-ui-error))))
+      (should (string-match-p "not a proper list"
+                              (agent-ui-error-message
+                               (should-error (agent-ui-dashboard-read (agent-ui-dashboard-file "dotted"))
+                                             :type 'agent-ui-error))))
+      ;; Listed for the picker: each an error, nothing run.
+      (dolist (facts (agent-ui-dashboards--picker-facts root '("record" "nested" "propertied" "circular")))
+        (should (plist-get (cdr facts) :error)))
+      (should-not (file-exists-p marker))
+      ;; A file from elsewhere, or none in a project: refused.
+      (let ((elsewhere (agent-ui-test-tmp-file "elsewhere/x.el")))
+        (with-temp-file elsewhere (insert (agent-ui-test-aud-dashboard "")))
+        (should (string-match-p "give its name"
+                                (agent-ui-error-message
+                                 (should-error (agent-ui-dashboard-file elsewhere) :type 'agent-ui-error))))
+        (should-error (agent-ui-dashboard-file "../x.el") :type 'agent-ui-error)))
+    (should-not (file-exists-p marker)))
+  ;; A type record: only the one defined, by its name.
+  (let ((text (agent-ui-type "text")))
+    (should (eq (agent-ui-type text) text))
+    (should (string-match-p "a type is given by its name"
+                            (agent-ui-error-message
+                             (should-error (agent-ui-type (copy-agent-ui-type text)) :type 'agent-ui-error))))))
+
 (ert-deftest agent-ui-dashboards/not-compiled-untrusted ()
   "A dashboard whose code isn't trusted: not compiled (its macros and
 eval-when-compile would run), said; read and its waiting calls found all

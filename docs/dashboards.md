@@ -64,13 +64,14 @@ ids are written and used in one place.
 
 | Key | What it is |
 |---|---|
-| `:ui` | What it shows: a component as `show` takes it, written as a plist (`:type "table"`, lists in parentheses, `t` and `:false`), usually a `panel` of children, with its data left out. It's read as data, never evaluated, so it's drawn before its code is trusted. |
+| `:ui` | What it shows: a component as `show` takes it, written as a plist (`:type "table"`, lists in parentheses, `t` and `:false`), usually a `panel` of children, with its data left out. It's read as data, never evaluated, so it's drawn before its code is trusted: strings, numbers, symbols, and lists and vectors of them only (no `#s(...)` records, `#[...]` functions, strings with text properties, or lists in themselves). |
 | `:every` | The seconds between fetches. Without it, the dashboard is fetched once, when it opens. |
 | `:fetch` | A function of the dashboard that fills it. |
 | `:start`, `:stop` | Functions of the dashboard, run when it opens and when it closes. |
 | `:version` | `1`. |
 
-`agent-ui check NAME` (the MCP tool `check`) checks a file as it's written, and runs nothing. It checks its `:ui` as
+`agent-ui check NAME` (the MCP tool `check`) checks a file as it's written, and runs nothing: one of the project's
+dashboards, by its name or its file in `.agent-ui/dashboards/`. It checks its `:ui` as
 `show` would, compiles its code (reporting the compiler's warnings), and finds the calls in it that wait, freezing
 Emacs (`shell-command-to-string`, `call-process`, `sleep-for` and the like). Compiling runs its macros
 (`eval-when-compile` too), so code you haven't let run isn't compiled; the reply says so.

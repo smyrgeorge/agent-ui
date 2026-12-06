@@ -123,12 +123,19 @@ See `agent-ui-dashboard-root'.  Nil if it has none."
 
 (defun agent-ui-dashboard-file (name &optional dir)
   "The file of dashboard NAME, of DIR's project.
-NAME ending in .el, a file taken as it is (relative to DIR).  An error
+NAME ending in .el, a file taken as it is (relative to DIR), one in the
+project's dashboards' folder only: one from elsewhere, an agent's, was
+read and checked as a dashboard, outside what the user sees.  An error
 naming the project's dashboards if there's none."
   (let* ((root (agent-ui-dashboard-root dir))
-         (file (cond ((string-suffix-p ".el" name) (expand-file-name name (or dir default-directory)))
-                     (root (expand-file-name (concat name ".el")
-                                             (expand-file-name agent-ui-dashboard-directory root))))))
+         (folder (and root (expand-file-name agent-ui-dashboard-directory root)))
+         (file (cond ((string-suffix-p ".el" name)
+                      (let ((file (expand-file-name name (or dir default-directory))))
+                        (unless (and folder (file-in-directory-p file folder))
+                          (agent-ui--fail "dashboard %s: not one of this project's (in %s): give its name"
+                                          name agent-ui-dashboard-directory))
+                        file))
+                     (root (expand-file-name (concat name ".el") folder)))))
     (unless (and file (file-readable-p file))
       (let ((dashboards (and root (agent-ui-dashboards root))))
         (agent-ui--fail "dashboard %s: %s" name
@@ -165,6 +172,39 @@ An error for WHAT saying where it doesn't read."
                                what (line-number-at-pos) (error-message-string err))))
       (nreverse forms))))
 
+(defconst agent-ui-dashboards--deepest 100
+  "How deep a dashboard's :ui nests lists at most: deeper, a list in itself.")
+
+(defun agent-ui-dashboards--data (value what &optional depth)
+  "Signal an error for WHAT unless VALUE is data, as JSON gives it.
+Strings (no text properties), numbers, symbols, and proper lists and
+vectors of them, `agent-ui-dashboards--deepest' deep at most (DEPTH: how
+deep VALUE is).  `read' makes more, and a dashboard's :ui is read, drawn
+and checked before its code is trusted: #s(agent-ui-type ...) a type of
+its own, its functions run as it's checked and drawn; #[...] a function;
+#(\"...\" ...) a string whose text properties run code as it's shown;
+#1=(#1#) a list in itself, never done with."
+  (let ((depth (or depth 0)))
+    (when (> depth agent-ui-dashboards--deepest)
+      (agent-ui--fail "%s: nested deeper than %d (a list in itself?)" what agent-ui-dashboards--deepest))
+    (cond
+     ((or (numberp value) (symbolp value)))
+     ((stringp value)
+      (when (or (text-properties-at 0 value) (next-property-change 0 value))
+        (agent-ui--fail "%s: a string with text properties, %S: plain strings only"
+                        what (truncate-string-to-width (substring-no-properties value) 40 nil nil "…"))))
+     ((consp value)
+      (unless (proper-list-p value)
+        (agent-ui--fail "%s: (%S . ...) is not a proper list (a dotted pair, or a list in itself)"
+                        what (car value)))
+      (dolist (v value) (agent-ui-dashboards--data v what (1+ depth))))
+     ((vectorp value)
+      (mapc (lambda (v) (agent-ui-dashboards--data v what (1+ depth))) value))
+     (t
+      (agent-ui--fail "%s holds a%s %s, not data: strings, numbers, symbols, lists and vectors only"
+                      what (if (string-match-p "\\`[aeiou]" (symbol-name (type-of value))) "n" "")
+                      (type-of value))))))
+
 (defun agent-ui-dashboard-read (file)
   "FILE, a dashboard's (see the top of this file), read, never evaluated.
 The value is a plist, :name (its file's), :file, :ui (its component, right
@@ -197,6 +237,7 @@ what's wrong with it."
         (agent-ui--fail "%s: every is how many seconds between fetches, a number above 0, not %s"
                         what (agent-ui--show-value every))))
     (let ((ui (plist-get props :ui)))
+      (agent-ui-dashboards--data ui (format "%s: its :ui" what))
       (unless (agent-ui--plist-p ui)
         (agent-ui--fail "%s: its :ui is what it shows, a component: (:type \"panel\" :id ... :children (...))" what))
       (condition-case err

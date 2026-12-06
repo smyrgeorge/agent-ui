@@ -25,7 +25,7 @@ One form, `agent-ui-dashboard`:
 - `:ui`: what it shows, a component as `show` takes it, written as a plist (`:type "table"`, lists in parentheses,
   `t` and `:false`), usually a `panel` of children. No data in it (empty rows, values at 0): its code fills it. Give
   every component its code changes an `id`. It's read as data, never evaluated: it's drawn even before the user trusts
-  its code.
+  its code. So data only: strings, numbers, symbols, lists and vectors (no `#s(...)`, `#[...]` or `#("..." ...)`).
 - `:every`: seconds between fetches (a number); none: fetched once, when it opens.
 - `:fetch`: a function of the dashboard, filling it; `:start` and `:stop`: run when it opens and closes.
 - `:version`: 1.

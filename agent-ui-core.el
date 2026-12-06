@@ -133,6 +133,9 @@ Loaded at each start (`agent-ui-load-kept'), when there are any."
   "A component type (see `agent-ui-define')."
   name doc props example animated text gui append check prepare extend file finished whole framed)
 
+(defvar agent-ui--defining nil
+  "The type being defined, while its example is checked (`agent-ui--register').")
+
 (defvar agent-ui--types (make-hash-table :test #'eq)
   "The component types, by name (a symbol).")
 
@@ -236,9 +239,11 @@ FRAMED and FILE are those of `agent-ui-define'."
                                     :file file)))
     (when (/= (length keys) (length (delete-dups (copy-sequence keys))))
       (agent-ui--fail "%s: a property is named twice" name))
-    ;; Its example must be right: the agent copies it.
+    ;; Its example must be right: the agent copies it.  The type given as
+    ;; itself, not defined yet (`agent-ui-type' takes it).
     (when example
-      (agent-ui-check type example))
+      (let ((agent-ui--defining type))
+        (agent-ui-check type example)))
     (puthash name type agent-ui--types)
     name))
 
@@ -360,10 +365,17 @@ loaded yet."
 
 (defun agent-ui-type (type)
   "The component type TYPE: an `agent-ui-type', its name (a symbol or a string).
-Its file is loaded first if it isn't yet (`agent-ui-autoload-type').
-Signals `agent-ui-error' if there's none."
+Its file is loaded first if it isn't yet (`agent-ui-autoload-type').  An
+`agent-ui-type' only the one defined by its name: one made elsewhere (a
+dashboard's :ui read, #s(agent-ui-type ...)) brought functions of its
+own, run as it was checked and drawn.  Signals `agent-ui-error' if
+there's none."
   (cond
-   ((agent-ui-type-p type) type)
+   ((agent-ui-type-p type)
+    (if (or (eq type (gethash (agent-ui-type-name type) agent-ui--types))
+            (eq type agent-ui--defining))
+        type
+      (agent-ui--fail "a type is given by its name (\"text\", \"table\"...), not as a record")))
    ((and (or (symbolp type) (stringp type)) type
          (agent-ui--type-get (if (stringp type) (intern type) type))))
    ((null type)

@@ -42,7 +42,7 @@
 #   agent-ui open NAME           one of them opened in the user's Emacs
 #                                (its code asked for, if it must be)
 #   agent-ui check NAME          a project dashboard's file (.agent-ui/
-#                                dashboards/NAME.el, or a FILE.el) checked,
+#                                dashboards/NAME.el, or that FILE.el) checked,
 #                                nothing run: its UI, its code compiled, its
 #                                calls that wait: {"warnings", "blocking"}
 #   agent-ui bug [JSON]          a bug in Agent UI itself, filed in its own
