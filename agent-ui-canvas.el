@@ -1002,7 +1002,19 @@ its type can't (then it's drawn whole)."
                      (with-demoted-errors "Agent UI: drawing only what changed failed, drawn whole: %S"
                        (ignore-error agent-ui-error
                          (funcall extend (agent-ui-check type old) (agent-ui-check type new)
-                                  (plist-put (copy-sequence ctx) :id (agent-ui--entry-id entry))))))))
+                                  (plist-put (copy-sequence ctx) :id (agent-ui--entry-id entry)))))))
+         ;; Cut already, or past the cap (`agent-ui-max-chars') once edited:
+         ;; drawn whole, cut where it should be (a table's rows appended went
+         ;; after its "… N characters more", the rows between them gone).
+         (edits (and edits
+                     (or (agent-ui-type-whole type)
+                         (<= (+ (- (agent-ui--entry-end entry) (agent-ui--entry-start entry))
+                                (cl-loop for edit in edits
+                                         sum (pcase edit
+                                               (`(,(or 'insert 'replace) ,_ ,text) (1+ (length text)))
+                                               (_ 0))))
+                             agent-ui-max-chars))
+                     edits)))
     (when edits
       ;; Its drawing's lines counted from its own first, under its title's
       ;; (they were the entry's: a titled log's counts went over its title),

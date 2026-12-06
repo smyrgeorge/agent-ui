@@ -64,6 +64,29 @@ over them."
                                       :width 50)))
     (should (string-match-p "\n +⏵ Fix it now  ⏵ Explain this\\'" text))))
 
+(ert-deftest agent-ui-components/table-appended-past-its-cut ()
+  "A table drawn past `agent-ui-max-chars', cut, \"… N characters more\"
+under it: a row appended draws it whole again, cut, the rows in order.
+Drawing only the row appended put it after the cut line, the rows
+between them gone, the count left as it was."
+  (agent-ui-test-aue-canvas
+    (let ((rows (cl-loop for i from 1 to 300
+                         collect (list (format "tests/parser/test_case_number_%03d" i)
+                                       "passed with all assertions ok" (format "%d.%02ds" (/ i 10) (% i 100))))))
+      (agent-ui-show (list :id "tests" :type "table" :columns '("Test" "Result" "Time") :rows rows))
+      (cl-flet ((lines () (with-current-buffer canvas
+                            (agent-ui--flush)
+                            (split-string (string-trim (buffer-substring-no-properties (point-min) (point-max))) "\n"))))
+        (let ((before (lines)))
+          (should (string-match-p "characters more" (car (last before))))
+          (agent-ui-append "tests" '(:rows (("tests/parser/test_case_number_301" "failed: expected 2 got 3" "9.99s"))))
+          (let ((after (lines)))
+            ;; Its cut line still last, counting the row appended.
+            (should (string-match-p "characters more" (car (last after))))
+            (should-not (cl-some (lambda (l) (string-search "number_301" l)) after))
+            (should (> (string-to-number (replace-regexp-in-string "[^0-9]" "" (car (last after))))
+                       (string-to-number (replace-regexp-in-string "[^0-9]" "" (car (last before))))))))))))
+
 (ert-deftest agent-ui-components/table-widths-cut-a-level-at-a-time ()
   "Columns cut to fit a level at a time, as a column at a time cut them (the
 widest, the leftmost of those as wide, to its narrowest, then to 3): the
