@@ -1270,12 +1270,26 @@ canvas (its id; in a section, SECTION/ID), or nil.")
 ;; called first where it runs, in their order (each once its file is
 ;; loaded: a type's, the review's, when first used).
 
+(defun agent-ui--call-alone (fn args)
+  "Call FN with ARGS; an error it signals said in *Messages*, nil returned."
+  (condition-case err
+      (apply fn args)
+    (error (message "Agent UI: %s failed: %s"
+                    (if (symbolp fn) fn "a hook's function") (error-message-string err))
+           nil)))
+
 (defun agent-ui--run-hook (handlers hook &rest args)
-  "Call HANDLERS (Agent UI's own, those loaded) with ARGS, then HOOK's."
+  "Call HANDLERS (Agent UI's own, those loaded) with ARGS, then HOOK's.
+Each on its own (`agent-ui--call-alone'): one signalling an error is said
+in *Messages*, the others called all the same.  They're called once a
+change is done (a component shown, removed...): one failing (the pane
+laid out in a window being deleted) made the request that was done reply
+it failed, and stopped the others (the canvas saved, a finished one's
+countdown)."
   (dolist (handler handlers)
     (when (fboundp handler)
-      (apply handler args)))
-  (apply #'run-hook-with-args hook args))
+      (agent-ui--call-alone handler args)))
+  (apply #'run-hook-wrapped hook (lambda (fn &rest args) (agent-ui--call-alone fn args) nil) args))
 
 (defun agent-ui--run-hook-until-success (handlers hook &rest args)
   "The first non-nil of HANDLERS (Agent UI's own, those loaded), then HOOK's.

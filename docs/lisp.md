@@ -136,6 +136,9 @@ What Agent UI draws with, for code of your own that shows things beside it:
 | `agent-ui-kept-functions` | With a type's name and its file, once you kept it. |
 | `agent-ui-type-reviewed-functions` | With a type's name, what to tell the agent that made it, and its session's canvas (or nil), once you kept or discarded it, or it couldn't be kept. |
 
+The canvas's hooks (shown, removed, changed, title changed), and the staged and reviewed ones, are called once the
+change is done: a function that signals an error is said in `*Messages*`, and the others are called all the same.
+
 For example, a message when a question is left waiting (swap in your notification tool of choice):
 
 ```elisp

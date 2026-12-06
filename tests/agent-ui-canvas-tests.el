@@ -306,6 +306,30 @@ minibuffer still open (one opened from it): once that one's closed."
           (remove-hook 'minibuffer-exit-hook #'agent-ui--minibuffer-exit-h)
           (setq agent-ui--after-minibuffer nil))))))
 
+(ert-deftest agent-ui-canvas/a-failing-hook-alone ()
+  "A hook's function failing once the change is done: said in *Messages*,
+the others called all the same, the request done replying it's done
+\(doom-ht6.166): it replied it failed (the agent showing it again), the
+canvas not saved, a finished one's countdown not started."
+  (agent-ui-test-auc
+    (let* ((after nil)
+           (changed 0)
+           (agent-ui-shown-functions (list (lambda (_id _component) (error "Window is dedicated"))
+                                           (lambda (id _component) (push id after))))
+           (agent-ui-changed-hook (list (lambda () (cl-incf changed)))))
+      (agent-ui-test-clear-messages)
+      (let ((reply (agent-ui-do "show" nil '(:id "a" :type "meter" :value 1) canvas)))
+        (should (eq (plist-get reply :ok) t)))
+      (should (equal after '("a")))
+      (should (> changed 0))
+      (should (equal (agent-ui-test-auc-text) "1/10\n\n"))
+      (should (= (agent-ui-test-messages "failed: Window is dedicated") 1))
+      ;; Agent UI's own handlers too.
+      (cl-letf (((symbol-function 'agent-ui--pane-shown-h) (lambda (&rest _) (error "Attempt to delete minibuffer"))))
+        (setq after nil)
+        (should (eq (plist-get (agent-ui-do "show" nil '(:id "b" :type "meter" :value 2) canvas) :ok) t))
+        (should (equal after '("b")))))))
+
 (ert-deftest agent-ui-canvas/shown-though-its-pane-cant-open ()
   "Its pane can't open (tiling's \"No room for another pane\"): the component
 shown all the same, drawn, its sources started (`agent-ui-shown-functions'),
