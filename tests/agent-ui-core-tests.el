@@ -506,6 +506,26 @@ strings; a matrix's rows (lists starting with a number) still an array."
   (should (= (agent-ui-time-seconds "2026-11-10T18:30:00.500Z") 1794335400.5))
   (should-not (agent-ui-time-seconds "soon")))
 
+;; doom-ht6.161
+(ert-deftest agent-ui-core/an-svg-printed-in-a-buffer-kept ()
+  "An SVG image is printed in a buffer kept for it, not one made and killed
+for each (`svg-image''s): an animated bar's GUI frame spent most of its
+time killing them.  The same image as `svg-image' makes."
+  (require 'svg)
+  (let ((svg (svg-create 20 10)))
+    (svg-rectangle svg 0 0 10 10 :fill "red")
+    (agent-ui-svg-image svg)
+    (let ((buffers (length (buffer-list)))
+          (made 0))
+      (cl-letf* ((generate (symbol-function 'generate-new-buffer))
+                 ((symbol-function 'generate-new-buffer)
+                  (lambda (&rest args) (cl-incf made) (apply generate args))))
+        (let ((image (agent-ui-svg-image svg)))
+          (should (= made 0))
+          (should (= (length (buffer-list)) buffers))
+          (should (equal (plist-get (cdr image) :data)
+                         (plist-get (cdr (svg-image svg)) :data))))))))
+
 ;; ====== THE CATALOG ======
 
 (ert-deftest agent-ui-core/the-catalog ()

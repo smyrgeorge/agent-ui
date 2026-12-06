@@ -56,9 +56,10 @@ Updates within it are drawn together."
   "The share of the time an animated component's frames may take.
 One whose frame takes longer than this share of the time until its next
 \(a panel of a spinner beside a big table, a chart redrawn each frame) is
-drawn less often: its next frame waits until its last one's time is this
-share of the time since, a second at most.  Emacs then isn't kept busy
-by an animation, whatever it draws."
+drawn less often: its next frame waits until its last one's time (a
+garbage collection in it not counted) is this share of the time since, a
+second at most.  Emacs then isn't kept busy by an animation, whatever it
+draws."
   :type 'number :group 'agent-ui)
 
 (defcustom agent-ui-default-width 80
@@ -782,26 +783,153 @@ ENTRY is its own."
          (footer (agent-ui--run-hook-until-success agent-ui--footer-handlers 'agent-ui-footer-functions (agent-ui--entry-id entry)
                                                    (plist-get ctx :width)))
          ;; Its id in the context: a component's buttons may change it (a choice).
-         (text (concat (agent-ui-render (agent-ui--entry-component entry)
-                                        (plist-put (copy-sequence ctx) :id (agent-ui--entry-id entry)))
-                       (when footer (concat "\n" footer)))))
-    ;; A frame drawing it as the last one did (a countdown's time as shown
-    ;; the same): left as it is.
-    (unless (and agent-ui--memo (equal-including-properties text (gethash :drawn agent-ui--memo)))
-      (when agent-ui--memo
-        (puthash :drawn text agent-ui--memo))
+         (text (agent-ui--joined nil
+                                 (agent-ui-render (agent-ui--entry-component entry)
+                                                  (plist-put (copy-sequence ctx) :id (agent-ui--entry-id entry)))
+                                 (when footer (concat "\n" footer)))))
+    ;; A frame: only its lines that changed (a spinner's), the others left
+    ;; as they are.
+    (unless (and agent-ui--memo (agent-ui--splice entry text))
       (let ((places (agent-ui--places-in start end)))
         (save-excursion
           (delete-region start end)
           (goto-char start)
-          (insert (propertize (agent-ui--even text) 'agent-ui-id (agent-ui--entry-id entry)))
+          (insert (agent-ui--even text))
+          (agent-ui--inserted start (point) (agent-ui--entry-id entry))
           ;; The end follows what's inserted at it; the start stays before it.
           (set-marker end (point)))
         (when places
-          (agent-ui--restore-places places start end))))
+          (agent-ui--restore-places places start end)))
+      (when agent-ui--memo
+        (agent-ui--splice-kept entry text)))
     (setf (agent-ui--entry-drawn entry)
           (list (agent-ui--entry-component entry) (plist-get ctx :width) (plist-get ctx :graphic) (and footer t)
                 (plist-get ctx :untitled)))))
+
+(defun agent-ui--inserted (start end id)
+  "The drawing just inserted from START to END made component ID's.
+Its id on it; its lines' marks (`agent-ui-same') left in the drawing,
+not the buffer: they're for comparing it with the next frame's."
+  (put-text-property start end 'agent-ui-id id)
+  (remove-list-of-text-properties start end '(agent-ui-same)))
+
+(defun agent-ui--line-starts (text)
+  "Where TEXT's lines start, and one past its end: a vector, from 0."
+  (let ((starts (list 0)) (pos 0))
+    (while (setq pos (string-search "\n" text pos))
+      (push (setq pos (1+ pos)) starts))
+    (push (1+ (length text)) starts)
+    (vconcat (nreverse starts))))
+
+(defun agent-ui-same (line)
+  "LINE, a copy, marked as drawn the same from frame to frame.
+For a part of an animated component's drawing that reuses a line it drew
+in its last frame (a panel's still child's): marked once, as it's first
+drawn, and reused as it is, the frame that draws it again leaves it as it
+is without comparing it (`agent-ui--same-text-p'), a big table's 300 lines
+compared each frame (3 ms) not.  Its mark, `agent-ui-same', on its first
+and last characters (over it all, the panel's whole text took five times
+as long to join); an empty line isn't marked."
+  (let ((line (copy-sequence line))
+        (mark (list 'same)))
+    (when (> (length line) 0)
+      (put-text-property 0 1 'agent-ui-same mark line)
+      (put-text-property (1- (length line)) (length line) 'agent-ui-same mark line))
+    line))
+
+(defun agent-ui--same-mark-p (a from-a to-a b from-b to-b)
+  "Whether A's line FROM-A..TO-A and B's FROM-B..TO-B are marked the same.
+As long, the same mark of `agent-ui-same' on the first and last
+characters of each: the same line, drawn again (a line made of a marked
+one and another isn't marked at both ends)."
+  (when-let* (((> to-a from-a))
+              (mark (get-text-property from-a 'agent-ui-same a)))
+    (and (= (- to-a from-a) (- to-b from-b))
+         (eq mark (get-text-property (1- to-a) 'agent-ui-same a))
+         (eq mark (get-text-property from-b 'agent-ui-same b))
+         (eq mark (get-text-property (1- to-b) 'agent-ui-same b)))))
+
+(defun agent-ui--same-text-p (a from-a to-a b from-b to-b)
+  "Whether A from FROM-A to TO-A is B from FROM-B to TO-B, faces and all.
+Marked the same (`agent-ui-same'); else its characters, then its
+properties, compared in place: nothing copied.  Nil also where they're
+the same, cut in other places (drawn again)."
+  (or (agent-ui--same-mark-p a from-a to-a b from-b to-b)
+      (agent-ui--same-chars-p a from-a to-a b from-b to-b)))
+
+(defun agent-ui--same-chars-p (a from-a to-a b from-b to-b)
+  "Whether A from FROM-A to TO-A is B from FROM-B to TO-B, compared in place.
+Its characters, then its properties (`agent-ui--same-text-p')."
+  (and (= (- to-a from-a) (- to-b from-b))
+       (eq t (compare-strings a from-a to-a b from-b to-b))
+       (let ((i from-a) (j from-b) (same t))
+         (while (and same (< i to-a))
+           (let ((next-a (next-property-change i a to-a))
+                 (next-b (next-property-change j b to-b)))
+             (setq same (and (= (- next-a i) (- next-b j))
+                             (equal (text-properties-at i a) (text-properties-at j b)))
+                   i next-a
+                   j next-b)))
+         same)))
+
+(defun agent-ui--splice-kept (entry text)
+  "Keep ENTRY's TEXT, as just drawn whole, for its next frame's splice.
+TEXT, where its lines start, and how long each is in the buffer (evened in
+the GUI: a line's length may change), in its memo (`agent-ui--splice')."
+  (let ((sizes nil))
+    (save-excursion
+      (goto-char (agent-ui--entry-start entry))
+      (let ((end (agent-ui--entry-end entry)))
+        (while (progn (push (- (min (line-end-position) end) (point)) sizes)
+                      (and (< (line-end-position) end)
+                           (zerop (forward-line 1)))))))
+    (puthash :text text agent-ui--memo)
+    (puthash :starts (agent-ui--line-starts text) agent-ui--memo)
+    (puthash :sizes (vconcat (nreverse sizes)) agent-ui--memo)))
+
+(defun agent-ui--splice (entry text)
+  "Put ENTRY's TEXT in place of its last frame's, its changed lines alone.
+In an animation's frame (`agent-ui--memo'): its lines compared in place
+with the last frame's, each changed one evened and put in its place; the
+others left as they are, not copied, evened and inserted again (a big
+panel's whole text, every frame, beside a spinner: garbage collected for
+120 ms every second).  Nil if it can't (no last frame kept, its lines
+more or fewer, its text changed since): then it's drawn whole."
+  (let* ((old (gethash :text agent-ui--memo))
+         (old-starts (gethash :starts agent-ui--memo))
+         (sizes (gethash :sizes agent-ui--memo))
+         (start (agent-ui--entry-start entry))
+         (end (agent-ui--entry-end entry))
+         (starts (and old (agent-ui--line-starts text)))
+         (n (1- (length starts))))
+    (when (and starts
+               (= (length starts) (length old-starts))
+               (= n (length sizes))
+               (= (- end start) (+ (cl-reduce #'+ sizes) (1- n))))
+      (let ((pos (marker-position start))
+            (id (agent-ui--entry-id entry)))
+        (dotimes (i n)
+          (let ((size (aref sizes i))
+                (from (aref starts i))
+                (to (1- (aref starts (1+ i)))))
+            (unless (agent-ui--same-text-p text from to old (aref old-starts i) (1- (aref old-starts (1+ i))))
+              (let ((places (agent-ui--places-in pos (+ pos size)))
+                    (line (agent-ui--even (substring text from to))))
+                (save-excursion
+                  (goto-char pos)
+                  (delete-region pos (+ pos size))
+                  (insert line)
+                  (agent-ui--inserted pos (point) id))
+                (setq size (length line))
+                (aset sizes i size)
+                (when places
+                  (agent-ui--restore-places places pos (+ pos size)))))
+            (setq pos (+ pos size 1))))
+        ;; Its end after its last line, whatever was inserted at it.
+        (set-marker end (1- pos))
+        (puthash :text text agent-ui--memo)
+        (puthash :starts starts agent-ui--memo)
+        t))))
 
 (defun agent-ui--edit (entry edits &optional head tail)
   "EDITS (see `agent-ui-define''s :extend) done on ENTRY's drawing.
@@ -1057,12 +1185,17 @@ started again once it's shown (`agent-ui--shown')."
               (dolist (id ids)
                 (let* ((entry (gethash id agent-ui--entries))
                        (agent-ui--memo (agent-ui--entry-memo-table entry))
-                       (now (float-time)))
+                       (now (float-time))
+                       (collecting gc-elapsed))
                   ;; A slow one drawn less often (`agent-ui-animation-share');
                   ;; changed, drawn at once (its memo made anew).
                   (when (>= now (gethash :not-before agent-ui--memo 0))
                     (agent-ui--draw entry ctx)
-                    (let ((wait (min 1.0 (/ (- (float-time) now) (max agent-ui-animation-share 0.01)))))
+                    ;; Its own time: a garbage collection that came in it
+                    ;; (120 ms, every few seconds) left out, its animation
+                    ;; held a second after each.
+                    (let ((wait (min 1.0 (/ (- (float-time) now (- gc-elapsed collecting))
+                                            (max agent-ui-animation-share 0.01)))))
                       (when (> wait agent-ui-animation-interval)
                         (puthash :not-before (+ now wait) agent-ui--memo))))))
               (dolist (section sections)

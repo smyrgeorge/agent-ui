@@ -41,7 +41,7 @@
 (autoload 'color-rgb-to-hex "color")
 (autoload 'svg-circle "svg")
 (autoload 'svg-create "svg")
-(autoload 'svg-image "svg")
+(autoload 'svg-print "svg")
 (autoload 'svg-node "svg")
 (autoload 'svg-rectangle "svg")
 (autoload 'svg-text "svg")
@@ -820,8 +820,10 @@ its frame (`agent-ui--border-title': CTX's :border-title), its actions
 under it: by its type's :gui in a graphic frame (CTX's :graphic) if
 it has one, else :text.  An error (an unknown type, a property wrong, the
 drawing failing) is drawn in its place, so a canvas goes on with its other
-components.  No newline at its end."
-  (concat
+components.  No newline at its end.  The type's drawing itself when
+nothing is added to it (a copy cost an animation's frame a big panel's
+whole text): change it only once copied."
+  (agent-ui--joined
    (agent-ui--title-text component ctx)
    (condition-case err
        (let* ((type (agent-ui-type (plist-get component :type)))
@@ -855,6 +857,10 @@ components.  No newline at its end."
      (error
       (propertize (concat "⚠ " (agent-ui-error-message err)) 'face 'agent-ui-error)))
    (agent-ui--actions-text component ctx)))
+
+(defun agent-ui--joined (before text after)
+  "TEXT with BEFORE and AFTER (text, or nil) around it; TEXT itself if none."
+  (if (or before after) (concat before text after) text))
 
 ;; ====== HELPERS FOR TYPES ======
 
@@ -1351,7 +1357,22 @@ it out, gaps in it)."
 
 SVG as an image on its line (centred on it), without a background of its
 own (`agent-ui-image')."
-  (agent-ui-image (svg-image svg :scale 1 :ascent 'center)))
+  (agent-ui-image (create-image (agent-ui-svg-string svg) 'svg t :scale 1 :ascent 'center)))
+
+(defvar agent-ui--svg-buffer nil
+  "The buffer SVGs are printed in (`agent-ui-svg-string'), kept.")
+
+(defun agent-ui-svg-string (svg)
+  "Return SVG's text, as `svg-print' writes it.
+Printed in a buffer kept for it: `svg-image''s, made and killed for each
+image, took most of an animated bar's frame in the GUI (a buffer killed
+is slow among many)."
+  (unless (buffer-live-p agent-ui--svg-buffer)
+    (setq agent-ui--svg-buffer (generate-new-buffer " *agent-ui-svg*" t)))
+  (with-current-buffer agent-ui--svg-buffer
+    (erase-buffer)
+    (svg-print svg)
+    (buffer-string)))
 
 ;; THE SVGS' TEXT: drawn by librsvg, the editor's by the system.  On macOS its
 ;; font smoothing thickens the editor's strokes (light text on a dark

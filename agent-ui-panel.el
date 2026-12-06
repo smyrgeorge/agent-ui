@@ -212,7 +212,7 @@ child whose type isn't animated: in an animation's frames, as last drawn
                                                 (agent-ui-key-section (plist-get ctx :id)))
                                (plist-get ctx :id))))
          (draw (lambda ()
-                 (let ((text (agent-ui-render child ctx)))
+                 (let ((text (copy-sequence (agent-ui-render child ctx))))
                    (when-let* ((id (plist-get child :id)))
                      (let ((pos 0))
                        (while (< pos (length text))
@@ -451,7 +451,7 @@ what else FN's result depends on.  FN itself otherwise."
                        (puthash key (make-hash-table :test #'eq :weakness 'key) memo))))
         (lambda (line)
           (or (gethash line kept)
-              (puthash line (funcall fn line) kept))))
+              (puthash line (agent-ui-same (funcall fn line)) kept))))
     fn))
 
 (defun agent-ui-panel--draw (props ctx)
@@ -531,29 +531,35 @@ what else FN's result depends on.  FN itself otherwise."
     (if (not border)
         (mapconcat (agent-ui-panel--kept #'agent-ui-panel--trim-right ctx inner) body "\n")
       (let ((edge (lambda (s) (propertize s 'face 'agent-ui-muted))))
-        (concat (agent-ui-panel--top width title) "\n"
-                (mapconcat (agent-ui-panel--kept
-                            (lambda (line)
-                             (cond
-                              ;; A row as one SVG: its sides drawn in it.
-                              ((eq line row-image) line)
-                              ;; Wider than its room (an image): its right side left out.
-                              ((and (agent-ui-panel--image-p line)
-                                    (let ((pixels (agent-ui-panel--pixels line (or (plist-get ctx :char-width) 8))))
-                                      (or (null pixels) (> pixels (* inner (or (plist-get ctx :char-width) 8))))))
-                               (concat (funcall edge "│ ") line))
-                              ;; Taller than a line (an image): its sides as tall.
-                              ((let ((height (and (plist-get ctx :graphic) (plist-get ctx :char-width)
-                                                  (agent-ui-panel--image-p line)
-                                                  (agent-ui-panel--line-height line))))
-                                 (and height (> height (or (plist-get ctx :line-height) 16))
-                                      (concat (agent-ui-panel--side "│ " height ctx) line
-                                              (agent-ui-panel--side " │" height ctx)))))
-                              (t
-                               (concat (funcall edge "│ ") line (funcall edge " │")))))
-                            ctx (list inner row-image))
-                           body "\n")
-                "\n" (funcall edge (concat "╰" (make-string (- width 2) ?─) "╯")))))))
+        ;; One join, its top and bottom borders in it (joined again, its
+        ;; whole text was copied twice).
+        (mapconcat
+         #'identity
+         (append
+          (list (agent-ui-panel--top width title))
+          (mapcar (agent-ui-panel--kept
+                   (lambda (line)
+                     (cond
+                      ;; A row as one SVG: its sides drawn in it.
+                      ((eq line row-image) line)
+                      ;; Wider than its room (an image): its right side left out.
+                      ((and (agent-ui-panel--image-p line)
+                            (let ((pixels (agent-ui-panel--pixels line (or (plist-get ctx :char-width) 8))))
+                              (or (null pixels) (> pixels (* inner (or (plist-get ctx :char-width) 8))))))
+                       (concat (funcall edge "│ ") line))
+                      ;; Taller than a line (an image): its sides as tall.
+                      ((let ((height (and (plist-get ctx :graphic) (plist-get ctx :char-width)
+                                          (agent-ui-panel--image-p line)
+                                          (agent-ui-panel--line-height line))))
+                         (and height (> height (or (plist-get ctx :line-height) 16))
+                              (concat (agent-ui-panel--side "│ " height ctx) line
+                                      (agent-ui-panel--side " │" height ctx)))))
+                      (t
+                       (concat (funcall edge "│ ") line (funcall edge " │")))))
+                   ctx (list inner row-image))
+                  body)
+          (list (funcall edge (concat "╰" (make-string (- width 2) ?─) "╯"))))
+         "\n")))))
 
 (agent-ui-define panel
   "Components laid out together, as a row or a column, in a border.

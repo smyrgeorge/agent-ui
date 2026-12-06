@@ -893,6 +893,84 @@ since, a second at most; changed, it's drawn at once."
           (agent-ui--frame canvas)
           (should (= drawn 1)))))))
 
+(ert-deftest agent-ui-canvas/a-frame-replaces-the-lines-that-changed ()
+  "A frame puts in only the lines that changed (a spinner's), the others
+left as they are in the buffer, not copied and inserted again: a big
+panel beside a spinner was garbage collected for 120 ms every second.
+One whose lines grow or shrink is drawn whole; either way, as a fresh
+drawing has it."
+  (agent-ui-test-auc
+    (agent-ui-define ticker "A still line, then one that ticks, then a still one." :animated t
+      :text (lambda (_props ctx)
+              (format "still above\ntick %d\n%sstill below" (plist-get ctx :tick)
+                      (if (cl-evenp (plist-get ctx :tick)) "" "grown\n"))))
+    (agent-ui-show '(:id "t" :type "ticker"))
+    (save-window-excursion
+      (switch-to-buffer canvas)
+      (let ((agent-ui-animation-share 1000))
+        (with-current-buffer canvas (setq agent-ui--tick 1))
+        ;; Tick 2: drawn whole (no frame before it), kept.
+        (agent-ui--frame canvas)
+        (should (equal (agent-ui-test-auc-text) "still above\ntick 2\nstill below\n\n"))
+        ;; Its still lines marked in the buffer: kept by a frame that changes
+        ;; another line alone... but tick 3 grows: drawn whole, the mark gone.
+        (cl-flet ((mark () (with-current-buffer canvas
+                             (save-excursion
+                               (goto-char (point-min))
+                               (search-forward "still above")
+                               (let ((inhibit-read-only t))
+                                 (put-text-property (match-beginning 0) (match-end 0) 'probe t)))))
+                  (marked () (with-current-buffer canvas
+                               (save-excursion
+                                 (goto-char (point-min))
+                                 (search-forward "still above")
+                                 (get-text-property (match-beginning 0) 'probe)))))
+          (mark)
+          (agent-ui--frame canvas)
+          (should (equal (agent-ui-test-auc-text) "still above\ntick 3\ngrown\nstill below\n\n"))
+          (should-not (marked))
+          ;; Tick 4 shrinks back (whole), tick 5 grows again (whole); then a
+          ;; frame of as many lines: its still line left as it was.
+          (agent-ui--frame canvas)
+          (agent-ui--frame canvas)
+          (mark)
+          (with-current-buffer canvas (cl-incf agent-ui--tick))
+          (agent-ui--frame canvas)
+          (should (equal (agent-ui-test-auc-text) "still above\ntick 7\ngrown\nstill below\n\n"))
+          (should (marked))
+          ;; As a fresh drawing has it, its id on every line.
+          (let ((framed (agent-ui-test-auc-text)))
+            (with-current-buffer canvas
+              (should (equal (get-text-property (+ 2 (point-min)) 'agent-ui-id) "t"))
+              (save-excursion
+                (goto-char (point-min))
+                (search-forward "tick 7")
+                (should (equal (get-text-property (match-beginning 0) 'agent-ui-id) "t")))
+              (agent-ui--draw (gethash "t" agent-ui--entries) (agent-ui--context)))
+            (should (equal (agent-ui-test-auc-text) framed))))))))
+
+(ert-deftest agent-ui-canvas/a-garbage-collection-isnt-a-frames-time ()
+  "A garbage collection that comes in a frame isn't counted as its time:
+Emacs's (120 ms in a big one, every few seconds) held its animation a
+second after each."
+  (agent-ui-test-auc
+    (let ((now 100.0) (agent-ui-animation-share 0.1) (drawn 0))
+      (agent-ui-define collected "A garbage collection in each frame." :animated t
+        :text (lambda (_props ctx)
+                (cl-incf drawn) (cl-incf now 0.13) (cl-incf gc-elapsed 0.125)
+                (format "frame %d" (plist-get ctx :tick))))
+      (agent-ui-show '(:id "c" :type "collected"))
+      (save-window-excursion
+        (switch-to-buffer canvas)
+        (let ((gc-elapsed gc-elapsed))
+          (cl-letf (((symbol-function 'float-time) (lambda (&optional _) now)))
+            (setq drawn 0)
+            (agent-ui--frame canvas)
+            ;; 5 ms its own: the next frame drawn.
+            (cl-incf now 0.15)
+            (agent-ui--frame canvas)
+            (should (= drawn 2))))))))
+
 (ert-deftest agent-ui-canvas/timers-stopped-when-killed ()
   (agent-ui-test-auc
     (agent-ui-show '(:id "s" :type "spinner"))
