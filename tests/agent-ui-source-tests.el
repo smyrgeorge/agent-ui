@@ -71,6 +71,19 @@
 
 ;; ====== CHECKING ======
 
+(ert-deftest agent-ui-source/no-regexp-that-repeats-a-repeat ()
+  "A rule's match that repeats a group repeating inside, (\\w+\\s?)* or
+(a*)*b, is refused: on a line it doesn't match it backtracks
+exponentially (21 s on 33 characters, doubling with each one more), in a
+process filter or a timer, where C-g can't stop it.  The common ones
+pass."
+  (dolist (match '("^(\\w+\\s?)*: (\\d+)" "(a*)*b" "((a+))*x" "(\\d+,?)+$" "(x+){2,}"))
+    (should (string-match-p "repeats a group that repeats inside"
+                            (agent-ui-test-ausrc-error `(:file "x.log" :match ,match :set (:text "$0"))))))
+  (dolist (match '("^\\[(\\d+)/(\\d+)\\] (.*)$" "(foo|bar)+" "(\\d+)\\.(\\d+)" "x{2,3}" "(ab)+c"
+                   "^test (\\S+) \\.\\.\\. (ok|FAILED|ignored)$" "[(+*]+(a)?" "\\(a+\\)*"))
+    (should (agent-ui-source-check `(:file "x.log" :match ,match :set (:text "$0"))))))
+
 (ert-deftest agent-ui-source/a-wrong-source-explained ()
   (should (string-match-p "give one of command, file, poll" (agent-ui-test-ausrc-error '(:match "x" :set (:a 1)))))
   (should (string-match-p "give one of" (agent-ui-test-ausrc-error '(:command "a" :file "b" :tail 1))))

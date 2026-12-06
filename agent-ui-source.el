@@ -202,6 +202,36 @@ PCRE's common part: grep -E's, with \\d \\s \\w \\b (?:...)."
           (cl-incf i)))))
     (apply #'concat (nreverse out))))
 
+(defun agent-ui-source--nested-repeat (pcre)
+  "Where PCRE repeats a group that repeats inside: the repeat's index, or nil.
+As (\\w+\\s?)* or (a*)*b: such a regexp backtracks exponentially on a
+line it doesn't match, each character more doubling the time (21 s on 33
+characters), in a process filter or a timer, where quitting is inhibited."
+  (let ((i 0) (n (length pcre))
+        ;; Each open group: whether something in it repeats, so far.
+        (groups nil)
+        ;; Whether what's just before (a group closed) repeats inside.
+        (inner nil)
+        (found nil))
+    (while (and (< i n) (not found))
+      (let ((c (aref pcre i)))
+        (cond
+         ((and (eq c ?\\) (< (1+ i) n)) (setq inner nil i (+ i 2)))
+         ((eq c ?\[) (setq inner nil i (cdr (agent-ui-source--class pcre i))))
+         ((eq c ?\() (push nil groups) (setq inner nil i (1+ i)))
+         ((eq c ?\))
+          (setq inner (pop groups) i (1+ i))
+          ;; Its group repeats inside too.
+          (when (and inner groups) (setcar groups t)))
+         ((memq c '(?* ?+ ?{))
+          (if inner
+              (setq found i)
+            (when groups (setcar groups t))
+            (setq inner nil
+                  i (if (and (eq c ?{) (string-match "}" pcre i)) (match-end 0) (1+ i)))))
+         (t (setq inner nil i (1+ i))))))
+    found))
+
 ;; ====== CHECKING A SOURCE ======
 
 (defun agent-ui-source--patch (value what)
@@ -224,6 +254,9 @@ INDEX is its number, for the errors."
       (agent-ui--fail "source: rule %d has no match (a regular expression)" index))
     (unless (or (plist-get rule :set) (plist-get rule :append))
       (agent-ui--fail "source: rule %d changes nothing: give set or append" index))
+    (when (agent-ui-source--nested-repeat match)
+      (agent-ui--fail "source: rule %d's match %S repeats a group that repeats inside, as (\\w+\\s?)*: on a line it doesn't match, that takes minutes, Emacs frozen; repeat one thing (a class: [\\w\\s]*), not a group of repeats"
+                      index match))
     (let ((regexp (agent-ui-source-regexp match)))
       (condition-case err
           (string-match-p regexp "")
@@ -327,7 +360,9 @@ added up, each property's values pushed, in order again at the end)."
         (case-fold-search nil))
     (dolist (line lines)
       (dolist (rule (agent-ui-source--state-rules state))
-        (when (string-match (plist-get rule :regexp) line)
+        ;; C-g can stop a match that takes too long (one the check let
+        ;; through): in a filter or a timer, quitting is inhibited.
+        (when (let ((inhibit-quit nil)) (string-match (plist-get rule :regexp) line))
           (let ((groups (agent-ui-source--groups line)))
             (when-let* ((s (plist-get rule :set)))
               (cl-loop for (k v) on (agent-ui-source--fill s groups) by #'cddr

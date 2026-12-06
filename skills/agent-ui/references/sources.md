@@ -20,7 +20,8 @@ home folder, every file waits.
 Each line of its output that matches a rule's `match` changes the component: `set` as an update, `append` as an
 append. In them, a string that's only `"$1"` is that group (a number if it reads as one), `"$0"` the match, and `$N`
 in other text is replaced. `match` is a regular expression as in `grep -E` (groups, `\d`, `\s`, `\w`, `|`, `?`, `+`,
-`*`, `{n,m}`), written in JSON: each `\` doubled (`\\d`, `\\[`). `tail: N` instead sets a `text` component to the last N
+`*`, `{n,m}`), written in JSON: each `\` doubled (`\\d`, `\\[`). Never repeat a group of repeats (`(\w+\s?)*`: refused,
+it can freeze Emacs); repeat a class instead (`[\w\s]*`). `tail: N` instead sets a `text` component to the last N
 lines; `into: PROP` sets that property to all of it (a `diff`'s `diff`).
 
 ```sh

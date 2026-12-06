@@ -39,7 +39,9 @@ Rules turn the source's lines into changes to the component. A source has `rules
 
 - Each line that matches a rule's `match` applies its `set` (as an update) and its `append` (as an append).
 - `match` is a regular expression as in `grep -E` or PCRE: groups, `\d`, `\s`, `\w`, `|`, `?`, `+`, `*`, `{n,m}`. In
-  JSON, each backslash is doubled (`\\d`, `\\[`).
+  JSON, each backslash is doubled (`\\d`, `\\[`). One that repeats a group repeating inside (`(\w+\s?)*`, `(a*)*b`)
+  is refused: on a line it doesn't match, it takes minutes (each character more doubles the time), Emacs frozen. A
+  match that's slow anyway can be stopped with `C-g`.
 - In `set` and `append`, a string that is only `"$1"` is that group's value (a number if it reads as one), `"$0"` is
   the whole match, and `$N` inside other text is replaced.
 - `\r` ends a line too, as progress meters use it. A line longer than `agent-ui-source-line-max` characters (64 KB)
