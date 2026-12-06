@@ -508,6 +508,37 @@ that can't be cut (scaled): sides as tall, drawn."
     (should (string-suffix-p " │" (substring-no-properties chart-line)))
     (should (= (agent-ui-panel--pixels chart-line 8) (* 30 8)))))
 
+(ert-deftest agent-ui-components/panel-a-change-draws-only-the-child-changed ()
+  "One child of a panel changed (updated, a source's line): that child drawn
+again, the others (code, a table) as last drawn, the panel as it would be
+whole.  Every child was drawn again (21 children: 15-22 ms and 7 MB each
+change; code fontified, a table measured).  g draws them all again."
+  (agent-ui-test-aue-canvas
+    (agent-ui-show '(:id "p" :type "panel"
+                     :children ((:id "a" :type "text" :text "one")
+                                (:id "src" :type "code" :code "int x = 1;" :language "c")
+                                (:id "t" :type "table" :columns ("A" "B") :rows (("1" "2"))))))
+    (with-current-buffer canvas (agent-ui--flush))
+    (let ((drawn nil))
+      (cl-letf* ((render (symbol-function 'agent-ui-render))
+                 ((symbol-function 'agent-ui-render)
+                  (lambda (component ctx)
+                    (push (plist-get component :type) drawn)
+                    (funcall render component ctx))))
+        (agent-ui-update "a" '(:text "two"))
+        (with-current-buffer canvas (agent-ui--flush))
+        (should (member "text" drawn))
+        (should-not (member "code" drawn))
+        (should-not (member "table" drawn))
+        (with-current-buffer canvas
+          (should (agent-ui-test-aue--same-drawing-p (agent-ui-test-aue--region "p")
+                                                     (agent-ui-test-aue--drawn-whole "p"))))
+        ;; g: all of them.
+        (setq drawn nil)
+        (agent-ui-canvas-redraw canvas)
+        (should (member "code" drawn))
+        (should (member "table" drawn))))))
+
 (ert-deftest agent-ui-components/panel-a-frame-draws-only-its-animated-children ()
   "A panel animated by a child: its frames draw that child again, the others
 \(code, a table) as last drawn, not anew; the panel drawn as it would be

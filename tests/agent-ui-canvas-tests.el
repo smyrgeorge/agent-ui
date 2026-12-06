@@ -880,10 +880,11 @@ Drawn as without the frames' memo."
             (with-current-buffer canvas
               (agent-ui--draw (gethash "p" agent-ui--entries) (agent-ui--context)))
             (should (equal (agent-ui-test-auc-text) framed)))
-          ;; Changed: checked again.
+          ;; Changed: checked again (as it's drawn again, its frames then
+          ;; reusing that).
+          (setq checked 0)
           (agent-ui-update "p" '(:title "Run 2"))
           (agent-ui-test-auc-flush)
-          (setq checked 0)
           (agent-ui--frame canvas)
           (should (> checked 0))))))))
 

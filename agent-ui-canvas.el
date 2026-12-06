@@ -771,12 +771,27 @@ is current (another's text replaced by it, else)."
 
 (defun agent-ui--draw-here (entry ctx)
   "Draw ENTRY again (see `agent-ui--draw') for CTX, in the current canvas.
-ENTRY is its own."
+ENTRY is its own.  Otherwise than as an animation's frame (it changed):
+what's drawn the same as last time (a panel's children that didn't
+change) taken from its last drawing's memo, the rest drawn anew, into a
+memo of its own (what wasn't taken gone); its lines that changed alone
+put in its place.  Every child was drawn again (a panel of 21: 15-22 ms
+and 7 MB each change; code fontified, tables measured)."
+  (if agent-ui--memo
+      (agent-ui--draw-here-1 entry ctx)
+    (let* ((before (agent-ui--entry-memo entry))
+           (agent-ui--memo-before before)
+           (agent-ui--memo (setf (agent-ui--entry-memo entry) (make-hash-table :test #'equal))))
+      ;; Its last drawing as it is in the buffer: its lines compared.
+      (when before
+        (dolist (key '(:text :starts :sizes))
+          (when-let* ((value (gethash key before)))
+            (puthash key value agent-ui--memo))))
+      (agent-ui--draw-here-1 entry ctx))))
+
+(defun agent-ui--draw-here-1 (entry ctx)
+  "Draw ENTRY again for CTX, in its memo (`agent-ui--draw-here')."
   (agent-ui--drawn-at ctx)
-  ;; Drawn otherwise than as an animation's frame: its frames' drawings
-  ;; drawn anew.
-  (unless agent-ui--memo
-    (setf (agent-ui--entry-memo entry) nil))
   (let* ((inhibit-read-only t)
          (ctx (agent-ui--entry-context entry ctx))
          (start (agent-ui--entry-start entry))
@@ -788,8 +803,8 @@ ENTRY is its own."
                                  (agent-ui-render (agent-ui--entry-component entry)
                                                   (plist-put (copy-sequence ctx) :id (agent-ui--entry-id entry)))
                                  (when footer (concat "\n" footer)))))
-    ;; A frame: only its lines that changed (a spinner's), the others left
-    ;; as they are.
+    ;; Only its lines that changed (a spinner's, a child's), the others
+    ;; left as they are.
     (unless (and agent-ui--memo (agent-ui--splice entry text))
       (let ((places (agent-ui--places-in start end)))
         (save-excursion
@@ -1081,6 +1096,9 @@ With any others by then."
   (interactive)
   (agent-ui--in (or canvas (current-buffer))
     (agent-ui--show-if-hidden)
+    ;; Drawn anew, nothing as last drawn: a file it reads, the theme's
+    ;; colours may have changed.
+    (maphash (lambda (_ entry) (setf (agent-ui--entry-memo entry) nil)) agent-ui--entries)
     (agent-ui--dirty-all)
     (agent-ui--flush)))
 

@@ -524,6 +524,24 @@ VALUE of PROP, a property of TYPE (its name), as the type gets it; signals
 Bound by a canvas while it draws a frame of an animated component, to
 the drawings of its parts kept from its earlier frames (`agent-ui-memo').")
 
+(defvar agent-ui--memo-before nil
+  "While a component that changed is drawn again: its last drawing's memo.
+`agent-ui--memo' is then a new one: what's drawn the same as last time
+\(a panel's children that didn't change, their checks) is taken from this
+one into it (`agent-ui--memo-get'), the rest drawn anew; what isn't taken
+goes with this one.")
+
+(defun agent-ui--memo-get (key default)
+  "KEY's value in `agent-ui--memo', else DEFAULT.
+Not there, but in `agent-ui--memo-before': taken from there into it."
+  (let ((kept (gethash key agent-ui--memo default)))
+    (if (and (eq kept default) agent-ui--memo-before)
+        (let ((before (gethash key agent-ui--memo-before default)))
+          (unless (eq before default)
+            (puthash key before agent-ui--memo))
+          before)
+      kept)))
+
 (defun agent-ui-check (type component)
   "Check and complete the properties of COMPONENT.
 
@@ -541,7 +559,7 @@ twice, whether it's animated and as it's drawn; a panel each child, again)."
             ;; What it's checked against: its type, the folder its files
             ;; are relative to (a file kind, :here).
             (key (list :checked of component agent-ui-file-directory default-directory)))
-      (let ((kept (gethash key memo memo)))
+      (let ((kept (agent-ui--memo-get key memo)))
         ;; A type of no properties checks to nil: kept too.
         (copy-sequence (if (eq kept memo)
                            (puthash key (agent-ui--check of component) memo)
@@ -716,14 +734,17 @@ of TYPE: an error saying what's wrong, else itself."
 For a part of a component drawn the same as time passes (a panel's child
 not animated, a step's body): an animation's frames draw it once, then
 reuse it (`agent-ui--memo'; by KEY and CTX, its :tick aside), not each
-frame (a table, code, Markdown drawn anew every 0.15 s).  Drawn anew
-otherwise.  VERSION: what else its drawing depends on (a countdown's time
-as shown): drawn anew when it changes, only the last one's drawing kept."
+frame (a table, code, Markdown drawn anew every 0.15 s); the component
+drawn again as it changed, as its last drawing drew it, if KEY and CTX are
+the same (`agent-ui--memo-before': a panel's children that didn't
+change).  Drawn anew outside a canvas's drawing.  VERSION: what else
+its drawing depends on (a countdown's time as shown): drawn anew when it
+changes, only the last one's drawing kept."
   (if (not agent-ui--memo)
       (funcall draw)
     (let* ((key (cons key (cl-loop for (k v) on ctx by #'cddr
                                    unless (eq k :tick) append (list k v))))
-           (kept (gethash key agent-ui--memo)))
+           (kept (agent-ui--memo-get key nil)))
       ;; A copy: what's drawn may be changed by what it's drawn into.
       (copy-sequence (cdr (if (and kept (equal (car kept) version))
                               kept
