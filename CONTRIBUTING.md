@@ -210,7 +210,9 @@ This is especially useful for inputs that are converted into some output: a comp
 `(:value 3 :max 12)`, says more than a description of one.
 
 A type's docstring and its properties' descriptions in `agent-ui-define` are what `agent-ui types TYPE` gives the
-agent: write them for an agent choosing and filling in the type.
+agent: write them for an agent choosing and filling in the type. They're kept in `agent-ui-catalog.el` too, so that
+the catalog is given without loading every type's file (each session's MCP server asks for it as it starts): run
+`make catalog` after changing them. A test fails until you do.
 
 ### Comments say why; no LLM-generated comments or emojis
 

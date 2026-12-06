@@ -221,9 +221,20 @@ child whose type isn't animated: in an animation's frames, as last drawn
                              (put-text-property pos next 'agent-ui-child id text))
                            (setq pos next)))))
                    text))))
-    (if (ignore-error agent-ui-error (agent-ui-type-animated (agent-ui-type (plist-get child :type))))
+    (if (agent-ui-animated-p child)
         (funcall draw)
       (agent-ui-memo child ctx draw))))
+
+(defun agent-ui-panel--child-lines (child ctx width)
+  "Return CHILD drawn at WIDTH in CTX, its lines padded to it.
+As `agent-ui-panel--child' draws it, cut in lines by
+`agent-ui-panel--lines'.  A child not animated: in an animation's frames,
+its lines as last made (`agent-ui-memo'), not padded again each frame (a
+table of 500 rows beside a spinner)."
+  (let ((lines (lambda () (agent-ui-panel--lines (agent-ui-panel--child child ctx width) width ctx))))
+    (if (agent-ui-animated-p child)
+        (funcall lines)
+      (agent-ui-memo (list :lines child) (plist-put (copy-sequence ctx) :width width) lines))))
 
 (defun agent-ui-panel--line-height (line)
   "Return the height LINE is shown at, in pixels, if an image in it says.
@@ -426,6 +437,23 @@ the row has a blank between them, not a │."
                    (>= width 6)))
             children widths))
 
+(defun agent-ui-panel--kept (fn ctx key)
+  "FN, of a line of a panel drawn in CTX, its results kept in a frame.
+In an animation's frames (`agent-ui--memo'), a line given again (the
+same string: a child not animated is drawn as last time, its lines too,
+see `agent-ui-panel--child-lines') gets what FN returned for it then,
+not framed again each frame (a table's 500 rows beside a spinner).  KEY:
+what else FN's result depends on.  FN itself otherwise."
+  (if-let* ((memo agent-ui--memo))
+      (let* ((key (list :panel-lines key (cl-loop for (k v) on ctx by #'cddr
+                                                  unless (eq k :tick) append (list k v))))
+             (kept (or (gethash key memo)
+                       (puthash key (make-hash-table :test #'eq :weakness 'key) memo))))
+        (lambda (line)
+          (or (gethash line kept)
+              (puthash line (funcall fn line) kept))))
+    fn))
+
 (defun agent-ui-panel--draw (props ctx)
   "Draw a panel of PROPS in context CTX: its children, framed if bordered."
   (let* ((children (plist-get props :children))
@@ -474,7 +502,7 @@ the row has a blank between them, not a │."
             (let* ((text-ctx (plist-put (copy-sequence ctx) :graphic nil))
                    (columns (if inline
                                 (cl-mapcar (lambda (text w) (agent-ui-panel--lines text w ctx)) texts widths)
-                              (cl-mapcar (lambda (child w) (agent-ui-panel--lines (agent-ui-panel--child child text-ctx w) w text-ctx))
+                              (cl-mapcar (lambda (child w) (agent-ui-panel--child-lines child text-ctx w))
                                          children widths)))
                    (height (apply #'max (mapcar #'length columns))))
               (cl-loop for i below height
@@ -490,7 +518,7 @@ the row has a blank between them, not a │."
                              (make-string inner ?\s))))
               (cdr (apply #'append
                           (mapcar (lambda (child) (cons between
-                                                        (agent-ui-panel--lines (agent-ui-panel--child child ctx inner) inner ctx)))
+                                                        (agent-ui-panel--child-lines child ctx inner)))
                                   children))))))))
     (setq body (agent-ui-panel--cap body inner))
     ;; In the GUI, a bordered line taller than a text line: cut in lines.
@@ -501,10 +529,11 @@ the row has a blank between them, not a │."
                              (list line)))
                          body)))
     (if (not border)
-        (mapconcat #'agent-ui-panel--trim-right body "\n")
+        (mapconcat (agent-ui-panel--kept #'agent-ui-panel--trim-right ctx inner) body "\n")
       (let ((edge (lambda (s) (propertize s 'face 'agent-ui-muted))))
         (concat (agent-ui-panel--top width title) "\n"
-                (mapconcat (lambda (line)
+                (mapconcat (agent-ui-panel--kept
+                            (lambda (line)
                              (cond
                               ;; A row as one SVG: its sides drawn in it.
                               ((eq line row-image) line)
@@ -522,6 +551,7 @@ the row has a blank between them, not a │."
                                               (agent-ui-panel--side " │" height ctx)))))
                               (t
                                (concat (funcall edge "│ ") line (funcall edge " │")))))
+                            ctx (list inner row-image))
                            body "\n")
                 "\n" (funcall edge (concat "╰" (make-string (- width 2) ?─) "╯")))))))
 

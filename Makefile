@@ -10,7 +10,7 @@ TEST_FILES = tests/agent-ui-test-helper.el $(sort $(wildcard tests/*-tests.el))
 
 BATCH = $(EMACS) -Q --batch --eval '(setq load-prefer-newer t)' $(LOAD_PATH)
 
-.PHONY: all deps media-deps compile lint package-lint checkdoc melpazoid test media clean
+.PHONY: all deps media-deps compile lint package-lint checkdoc melpazoid test catalog media clean
 
 all: compile lint test
 
@@ -60,6 +60,11 @@ test:
 	  --eval '(setq ert-load-file-name "test-results")' \
 	  $(addprefix --load ,$(TEST_FILES)) \
 	  -f ert-run-tests-batch-and-exit
+
+# The built-in types' entries in the catalog, written to agent-ui-catalog.el
+# (scripts/catalog.el): run after changing a type; a test checks it.
+catalog:
+	$(BATCH) -l scripts/catalog.el
 
 # The README's screenshots and GIFs, made again (macOS; see scripts/media.sh).
 media:

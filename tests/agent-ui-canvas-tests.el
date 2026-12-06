@@ -824,6 +824,75 @@ the canvas's animation stops, and starts again once it's shown
       (agent-ui--frame canvas)
       (should (string-suffix-p "spin 3\n\n" (agent-ui-test-auc-text))))))
 
+;; doom-ht6.161
+(ert-deftest agent-ui-canvas/a-frame-checks-what-changed ()
+  "An animation's frames check a component once, until it changes: a frame
+checked it twice (whether it's animated, as it's drawn), a panel's
+children each time; a still child's lines are padded and framed once.
+Drawn as without the frames' memo."
+  (let ((panel (agent-ui-type 'panel)))
+   (agent-ui-test-auc
+    (puthash 'panel panel agent-ui--types)
+    (agent-ui-show '(:id "p" :type "panel" :title "Run"
+                     :children ((:id "s" :type "spinner") (:id "m" :type "meter" :value 3))))
+    (save-window-excursion
+      (switch-to-buffer canvas)
+      (let ((agent-ui-animation-share 1000)
+            (checked 0))
+        (agent-ui--frame canvas)
+        (cl-letf* ((check (symbol-function 'agent-ui--check))
+                   ((symbol-function 'agent-ui--check)
+                    (lambda (type component) (cl-incf checked) (funcall check type component))))
+          (let ((draws agent-ui-test-auc-draws))
+            (agent-ui--frame canvas)
+            (agent-ui--frame canvas)
+            ;; The spinner's own drawing aside, nothing checked again, the
+            ;; meter not drawn again.
+            (should (= checked 0))
+            (should (= agent-ui-test-auc-draws draws)))
+          (should (string-search "spin 3" (agent-ui-test-auc-text)))
+          ;; Its text as a fresh drawing has it.
+          (let ((framed (agent-ui-test-auc-text)))
+            (with-current-buffer canvas
+              (agent-ui--draw (gethash "p" agent-ui--entries) (agent-ui--context)))
+            (should (equal (agent-ui-test-auc-text) framed)))
+          ;; Changed: checked again.
+          (agent-ui-update "p" '(:title "Run 2"))
+          (agent-ui-test-auc-flush)
+          (setq checked 0)
+          (agent-ui--frame canvas)
+          (should (> checked 0))))))))
+
+(ert-deftest agent-ui-canvas/a-slow-animation-drawn-less-often ()
+  "A component whose frame takes long is drawn less often: its next frame
+waits until its last one's time is `agent-ui-animation-share' of the time
+since, a second at most; changed, it's drawn at once."
+  (agent-ui-test-auc
+    (let ((now 100.0) (agent-ui-animation-share 0.1) (drawn 0))
+      (agent-ui-define slow "Takes 50 ms a frame." :animated t
+        :text (lambda (_props ctx) (cl-incf drawn) (cl-incf now 0.05) (format "slow %d" (plist-get ctx :tick))))
+      (agent-ui-show '(:id "s" :type "slow"))
+      (save-window-excursion
+        (switch-to-buffer canvas)
+        (cl-letf (((symbol-function 'float-time) (lambda (&optional _) now)))
+          (setq drawn 0)
+          (agent-ui--frame canvas)
+          (should (= drawn 1))
+          ;; 50 ms: the next no sooner than 0.5 s after it began.
+          (cl-incf now 0.15)
+          (agent-ui--frame canvas)
+          (should (= drawn 1))
+          (cl-incf now 0.35)
+          (agent-ui--frame canvas)
+          (should (= drawn 2))
+          ;; Changed: drawn at the next frame.
+          (agent-ui-update "s" '(:title "x"))
+          (agent-ui-test-auc-flush)
+          (setq drawn 0)
+          (cl-incf now 0.01)
+          (agent-ui--frame canvas)
+          (should (= drawn 1)))))))
+
 (ert-deftest agent-ui-canvas/timers-stopped-when-killed ()
   (agent-ui-test-auc
     (agent-ui-show '(:id "s" :type "spinner"))

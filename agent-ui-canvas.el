@@ -52,6 +52,15 @@ Updates within it are drawn together."
   "Seconds between frames of animated components (a spinner)."
   :type 'number :group 'agent-ui)
 
+(defcustom agent-ui-animation-share 0.1
+  "The share of the time an animated component's frames may take.
+One whose frame takes longer than this share of the time until its next
+\(a panel of a spinner beside a big table, a chart redrawn each frame) is
+drawn less often: its next frame waits until its last one's time is this
+share of the time since, a second at most.  Emacs then isn't kept busy
+by an animation, whatever it draws."
+  :type 'number :group 'agent-ui)
+
 (defcustom agent-ui-default-width 80
   "The width components are drawn at while their canvas isn't in a window."
   :type 'natnum :group 'agent-ui)
@@ -174,8 +183,9 @@ SHOWN, it as it was shown, before updates and its sources' changes (its
 data left out: what a dashboard saved from it keeps); PART, in a section
 hosting a session's canvas, the session's other canvas it was shown on
 \(\"ask\"), nil for its own; MEMO, the drawings of its parts its
-animation's frames reuse (`agent-ui-memo') and its last frame's, until
-it's drawn otherwise."
+animation's frames reuse (`agent-ui-memo'), their checks (`agent-ui-check'),
+its last frame's, and when its next may be drawn (`agent-ui-animation-share'),
+until it's drawn otherwise."
   id component start end drawn shown part memo)
 
 (defvar-local agent-ui--canvas-name nil "This canvas's name.")
@@ -1016,6 +1026,11 @@ in a window configuration saved), its layout restored now."
       (agent-ui--close-empty-window window (current-buffer))
     (agent-ui--animate)))
 
+(defun agent-ui--entry-memo-table (entry)
+  "ENTRY's memo for its animation's frames (`agent-ui--memo'), made if none."
+  (or (agent-ui--entry-memo entry)
+      (setf (agent-ui--entry-memo entry) (make-hash-table :test #'equal))))
+
 (defun agent-ui--frame (buffer)
   "The next frame of BUFFER's animated components, if it's in a window.
 Those animated at its last change looked at alone (not every component
@@ -1030,7 +1045,9 @@ started again once it's shown (`agent-ui--shown')."
         (let ((ids (setq agent-ui--animated
                          (seq-filter (lambda (id)
                                        (when-let* ((entry (gethash id agent-ui--entries)))
-                                         (agent-ui-animated-p (agent-ui--entry-component entry))))
+                                         ;; Its check kept for its drawing.
+                                         (let ((agent-ui--memo (agent-ui--entry-memo-table entry)))
+                                           (agent-ui-animated-p (agent-ui--entry-component entry)))))
                                      agent-ui--animated)))
               (sections (agent-ui--running-sections)))
           (if (not (or ids sections))
@@ -1039,10 +1056,15 @@ started again once it's shown (`agent-ui--shown')."
             (let ((ctx (agent-ui--context)))
               (dolist (id ids)
                 (let* ((entry (gethash id agent-ui--entries))
-                       (agent-ui--memo (or (agent-ui--entry-memo entry)
-                                           (setf (agent-ui--entry-memo entry)
-                                                 (make-hash-table :test #'equal)))))
-                  (agent-ui--draw entry ctx)))
+                       (agent-ui--memo (agent-ui--entry-memo-table entry))
+                       (now (float-time)))
+                  ;; A slow one drawn less often (`agent-ui-animation-share');
+                  ;; changed, drawn at once (its memo made anew).
+                  (when (>= now (gethash :not-before agent-ui--memo 0))
+                    (agent-ui--draw entry ctx)
+                    (let ((wait (min 1.0 (/ (- (float-time) now) (max agent-ui-animation-share 0.01)))))
+                      (when (> wait agent-ui-animation-interval)
+                        (puthash :not-before (+ now wait) agent-ui--memo))))))
               (dolist (section sections)
                 (agent-ui--draw-section section ctx))
               (when sections

@@ -27,6 +27,8 @@ In short, before a change is done:
 - `make deps` once, then `make compile` (warnings are errors, the tests' too), `make lint` (package-lint and checkdoc)
   and `make test` all pass. CI runs them on Emacs 29.1, 30.2, 31.1 and a snapshot, so use nothing newer than Emacs 29.1
   without a fallback.
+- A type's documentation, properties or example changed: `make catalog`, which writes them to `agent-ui-catalog.el`
+  (the catalog given without loading every type's file, as a session starts). A test fails until it's run.
 - The change comes with tests (`tests/agent-ui-FILE-tests.el`). A fix comes with a test that fails without it.
 - Tests run with `make test`, in `emacs -Q --batch`. Don't load the test files into a running Emacs: the test helper
   points `user-emacs-directory` at a temp folder and advises image functions.

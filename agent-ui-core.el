@@ -432,6 +432,11 @@ VALUE of PROP, a property of TYPE (its name), as the type gets it; signals
                           ((symbolp value) value))))
            (if (and sym (memq sym choices)) sym (bad))))))))
 
+(defvar agent-ui--memo nil
+  "The drawings an animation's frame reuses: a hash table, or nil.
+Bound by a canvas while it draws a frame of an animated component, to
+the drawings of its parts kept from its earlier frames (`agent-ui-memo').")
+
 (defun agent-ui-check (type component)
   "Check and complete the properties of COMPONENT.
 
@@ -439,7 +444,25 @@ The properties of COMPONENT (a plist), of TYPE (a type or its name): checked,
 each of TYPE's there, its default if COMPONENT doesn't give it.  Signals
 `agent-ui-error' for a property TYPE doesn't have, one of the wrong kind, a
 required one missing, or what the type's :check refuses.  COMPONENT's :id,
-:type and :title are left out."
+:type and :title are left out.
+In an animation's frames (`agent-ui--memo'), the same component checked
+once: what its first frame's check returned, a copy (a frame checked it
+twice, whether it's animated and as it's drawn; a panel each child, again)."
+  (if-let* ((memo agent-ui--memo)
+            ((consp component))
+            (of (agent-ui-type type))
+            ;; What it's checked against: its type, the folder its files
+            ;; are relative to (a file kind, :here).
+            (key (list :checked of component agent-ui-file-directory default-directory)))
+      (let ((kept (gethash key memo memo)))
+        ;; A type of no properties checks to nil: kept too.
+        (copy-sequence (if (eq kept memo)
+                           (puthash key (agent-ui--check of component) memo)
+                         kept)))
+    (agent-ui--check type component)))
+
+(defun agent-ui--check (type component)
+  "Check and complete the properties of COMPONENT, of TYPE (`agent-ui-check')."
   (let* ((type (agent-ui-type type))
          (name (agent-ui-type-name type))
          (props (agent-ui-type-props type))
@@ -600,11 +623,6 @@ of TYPE: an error saying what's wrong, else itself."
             (and (funcall animated (agent-ui-check type component)) t)
           (and animated t)))
     (error nil)))
-
-(defvar agent-ui--memo nil
-  "The drawings an animation's frame reuses: a hash table, or nil.
-Bound by a canvas while it draws a frame of an animated component, to
-the drawings of its parts kept from its earlier frames (`agent-ui-memo').")
 
 (defun agent-ui-memo (key ctx draw &optional version)
   "Return what DRAW, called with no arguments, draws of KEY in CTX.
@@ -1630,32 +1648,49 @@ arrays, symbols as strings, nil as null; a string's raw bytes as U+FFFD
 
 ;; ====== THE CATALOG ======
 
+(defvar agent-ui-catalog-built-in)
+
 (defun agent-ui-catalog ()
   "Return the component types, for the agent.
 
 The component types, for the agent: a list of plists (:name :doc :props
-:example), ready for `agent-ui-to-json'."
-  (mapcar
-   (lambda (name)
-     (let ((type (agent-ui-type name)))
-       (append
-        (list :name (symbol-name name)
-              :doc (agent-ui-type-doc type)
-              :props (vconcat
-                      (mapcar (lambda (p)
-                                (append
-                                 (list :name (substring (symbol-name (agent-ui-prop-key p)) 1)
-                                       :kind (agent-ui--kind-name (agent-ui-prop-kind p))
-                                       :doc (agent-ui-prop-doc p))
-                                 (when (agent-ui-prop-required p) (list :required t))
-                                 (when (agent-ui-prop-default p)
-                                   (list :default (agent-ui-to-json (agent-ui-prop-default p))))))
-                              (agent-ui-type-props type))))
-        (when (agent-ui-type-example type)
-          (list :example (agent-ui-to-json
-                          (append (list :type (symbol-name name))
-                                  (agent-ui-type-example type))))))))
-   (agent-ui-types)))
+:example), ready for `agent-ui-to-json'.  A built-in type not loaded yet:
+its entry as made with the package (`agent-ui-catalog-built-in'), its file
+left unloaded; a session's start asked for the catalog (its MCP server),
+which loaded every type's file."
+  (mapcar (lambda (name)
+            (or (and (not (gethash name agent-ui--types))
+                     (agent-ui--built-in-entry name))
+                (agent-ui-catalog-entry name (agent-ui-type name))))
+          (agent-ui-types)))
+
+(defun agent-ui--built-in-entry (name)
+  "The catalog's entry for type NAME made with the package, if it's built in.
+Built in: its file is Agent UI's own (agent-ui-NAME.el), as
+agent-ui-components.el autoloads it; nil for another."
+  (when (eq (alist-get name agent-ui--type-features) (intern (format "agent-ui-%s" name)))
+    (require 'agent-ui-catalog)
+    (alist-get name agent-ui-catalog-built-in)))
+
+(defun agent-ui-catalog-entry (name type)
+  "The catalog's entry for TYPE, named NAME (see `agent-ui-catalog')."
+  (append
+   (list :name (symbol-name name)
+         :doc (agent-ui-type-doc type)
+         :props (vconcat
+                 (mapcar (lambda (p)
+                           (append
+                            (list :name (substring (symbol-name (agent-ui-prop-key p)) 1)
+                                  :kind (agent-ui--kind-name (agent-ui-prop-kind p))
+                                  :doc (agent-ui-prop-doc p))
+                            (when (agent-ui-prop-required p) (list :required t))
+                            (when (agent-ui-prop-default p)
+                              (list :default (agent-ui-to-json (agent-ui-prop-default p))))))
+                         (agent-ui-type-props type))))
+   (when (agent-ui-type-example type)
+     (list :example (agent-ui-to-json
+                     (append (list :type (symbol-name name))
+                             (agent-ui-type-example type)))))))
 
 
 (provide 'agent-ui-core)

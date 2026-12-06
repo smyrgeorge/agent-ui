@@ -10,6 +10,8 @@
 
 (require 'agent-ui-components-test-helper)
 
+(defvar agent-ui-catalog-built-in)
+
 (ert-deftest agent-ui-components/the-types ()
   (should (equal (agent-ui-types) '(activity chart choice code compare confirm countdown diff files form gauge graph heatmap html image log markdown math mermaid panel progress rank slider stats steps table tags text timeline todo)))
   ;; Each with an example (checked when defined), drawn without an error.
@@ -44,6 +46,38 @@ commands there before (a key of the canvas's)."
                                 t)
                            (seq-filter (lambda (entry) (featurep (cdr entry))) agent-ui--type-features))))
                  '(nil nil 30 t t ((text . agent-ui-text))))))
+
+;; doom-ht6.155
+(ert-deftest agent-ui-components/catalog-without-loading-the-types ()
+  "The catalog, at a session's start (its MCP server asks for it), loads no
+type's file: the built-in types' entries are made with the package
+\(agent-ui-catalog.el), each as its type's file gives it once loaded; it
+loaded all 30 (0.26 s).  A type of the user's, or one loaded, is read from
+its definition."
+  (should (equal (agent-ui-test-fresh
+                  '(progn
+                     (require 'agent-ui-parts)
+                     (agent-ui-define dial "A dial." :props ((value integer "Percent")) :text (lambda (_p _c) ""))
+                     (let ((catalog (agent-ui-catalog)))
+                       (list (length catalog)
+                             (seq-filter (lambda (entry) (featurep (cdr entry))) agent-ui--type-features)
+                             (plist-get (seq-find (lambda (e) (equal (plist-get e :name) "dial")) catalog) :doc)
+                             (and (seq-find (lambda (e) (equal (plist-get e :name) "table")) catalog) t)))))
+                 '(31 nil "A dial." t))))
+
+(ert-deftest agent-ui-components/catalog-made-with-the-package-current ()
+  "agent-ui-catalog.el says what the built-in types' definitions say: run
+`make catalog' after changing a type (its documentation, properties,
+example)."
+  (require 'agent-ui-catalog)
+  (let ((built-in (cl-loop for (name . feature) in agent-ui--type-features
+                           when (eq feature (intern (format "agent-ui-%s" name)))
+                           collect name)))
+    (should (equal (sort (mapcar #'car agent-ui-catalog-built-in) #'string<)
+                   (sort (copy-sequence built-in) #'string<)))
+    (dolist (name built-in)
+      (should (equal (list name (alist-get name agent-ui-catalog-built-in))
+                     (list name (agent-ui-catalog-entry name (agent-ui-type name))))))))
 
 (ert-deftest agent-ui-components/parts-loaded-when-used ()
   "Agent UI loaded, its mode on, as at Emacs's start: agent-ui.el only (its

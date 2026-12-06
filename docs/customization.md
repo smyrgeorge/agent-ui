@@ -28,6 +28,7 @@ to bind one with `let` before that, `(require 'agent-ui-parts)` first ([Getting 
 | `agent-ui-close-finished` | `10` | Seconds a finished `steps`, `todo` or `progress` stays before it closes itself. nil: only those whose `close` gives seconds close. |
 | `agent-ui-redraw-delay` | `0.1` | Seconds from an update to its redraw. The updates within it are drawn together. |
 | `agent-ui-animation-interval` | `0.15` | Seconds between frames of animated components (a spinner). |
+| `agent-ui-animation-share` | `0.1` | The share of the time an animated component's frames may take: one whose frames take longer (a panel of a spinner beside a big table) is drawn less often, once a second at least. |
 | `agent-ui-spinner-frames` | `("●")` | The spinner's frames, one per animation tick, each a column wide, such as `("▟" "▙" "▛" "▜")`. |
 | `agent-ui-spinner-pulse` | `8` | Animation ticks over which the spinner's colour glows brighter and dimmer. nil: no glow (frames that move need none). |
 | `agent-ui-default-width` | `80` | The width components are drawn at while their canvas isn't in a window. |
