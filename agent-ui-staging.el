@@ -237,6 +237,19 @@ then nothing of it stays."
       (agent-ui--fail "no staged type %s" name))
     file))
 
+(defun agent-ui-staged-bytes (name)
+  "The staged type NAME's file, its bytes (a unibyte string), read once.
+What's previewed and what's kept are these: its file may change between
+two reads (the agent staging it again, or writing it)."
+  (with-temp-buffer
+    (set-buffer-multibyte nil)
+    (insert-file-contents-literally (agent-ui--staged-file name))
+    (buffer-string)))
+
+(defun agent-ui-staged-hash (bytes)
+  "The sha256 of a staged type's BYTES (`agent-ui-staged-bytes')."
+  (secure-hash 'sha256 bytes))
+
 (defun agent-ui--tell-reviewed (name text)
   "Tell the agent that made the type NAME what became of it: TEXT."
   (agent-ui--run-hook agent-ui--type-reviewed-handlers 'agent-ui-type-reviewed-functions name text (gethash name agent-ui--staged-by)))
@@ -269,34 +282,55 @@ no example or one that doesn't draw; then the type is undefined."
       (error (agent-ui-undefine name)
              (signal (car err) (cdr err))))))
 
-(defun agent-ui-keep (name)
+(defun agent-ui-keep (name &optional hash)
   "Keep the staged type NAME: the user's yes, its code run for the first time.
-Compiled, loaded, its example drawn (`agent-ui--load-staged'), its file
-moved to `agent-ui-kept-directory', loaded from there at each start.  The
-agent that made it told: its example's drawing and its warnings; if it
-can't be kept, why (its file left for the review, an error signalled).
+Its file read once: HASH (the sha256 of what the user saw, its preview's:
+`agent-ui-staged-hash'), its content must still be that, else an error
+\(it changed since: staged again, written over).  Checked as `define'
+checks it (only definitions, named after it: a file written into the
+staging folder otherwise never was), then compiled, loaded, its example
+drawn (`agent-ui--load-staged'), from those bytes, which are what's
+kept, in `agent-ui-kept-directory', loaded from there at each start.
+The agent that made it told: its example's drawing and its warnings; if
+it can't be kept, why (its file left for the review, an error signalled).
 Returns (:file KEPT :warnings LIST :preview TEXT)."
-  (let* ((file (agent-ui--staged-file name))
+  (let* ((staged (agent-ui--staged-file name))
+         (bytes (agent-ui-staged-bytes name))
          (kept (expand-file-name (format "%s.el" name) agent-ui-kept-directory))
-         (loaded (condition-case err
-                     (agent-ui--load-staged name file)
-                   (error
-                    (agent-ui--tell-reviewed
-                     name (format "Agent UI: the user tried to keep your type %s, but %s. Fix it and define it again."
-                                  name (agent-ui-error-message err)))
-                    (signal (car err) (cdr err))))))
-    (make-directory agent-ui-kept-directory t)
-    (rename-file file kept t)
-    (setf (agent-ui-type-file (agent-ui-type name)) kept)
-    (run-hook-with-args 'agent-ui-kept-functions name kept)
-    (agent-ui--tell-reviewed
-     name (format "Agent UI: the user kept your type %s: it's loaded, you can show it now. Its example drawn:\n%s%s"
-                  name (plist-get loaded :preview)
-                  (if (plist-get loaded :warnings)
-                      (concat "\nIts warnings:\n" (string-join (plist-get loaded :warnings) "\n"))
-                    "")))
-    (remhash name agent-ui--staged-by)
-    (append (list :file kept) loaded)))
+         (copy nil))
+    (when (and hash (not (equal hash (agent-ui-staged-hash bytes))))
+      (agent-ui--fail "keep: %s changed since you saw it: see it again" name))
+    (unwind-protect
+        (let ((loaded (condition-case err
+                          (progn
+                            (unless (eq (agent-ui--check-forms
+                                         (agent-ui--read-forms (decode-coding-string bytes 'utf-8)))
+                                        name)
+                              (agent-ui--fail "keep: its file defines another type than %s" name))
+                            (setq copy (make-temp-file (format "agent-ui-%s-" name) nil ".el"))
+                            (let ((coding-system-for-write 'no-conversion))
+                              (write-region bytes nil copy nil 'silent))
+                            (agent-ui--load-staged name copy))
+                        (error
+                         (agent-ui--tell-reviewed
+                          name (format "Agent UI: the user tried to keep your type %s, but %s. Fix it and define it again."
+                                       name (agent-ui-error-message err)))
+                         (signal (car err) (cdr err))))))
+          (make-directory agent-ui-kept-directory t)
+          (let ((coding-system-for-write 'no-conversion))
+            (write-region bytes nil kept nil 'silent))
+          (delete-file staged)
+          (setf (agent-ui-type-file (agent-ui-type name)) kept)
+          (run-hook-with-args 'agent-ui-kept-functions name kept)
+          (agent-ui--tell-reviewed
+           name (format "Agent UI: the user kept your type %s: it's loaded, you can show it now. Its example drawn:\n%s%s"
+                        name (plist-get loaded :preview)
+                        (if (plist-get loaded :warnings)
+                            (concat "\nIts warnings:\n" (string-join (plist-get loaded :warnings) "\n"))
+                          "")))
+          (remhash name agent-ui--staged-by)
+          (append (list :file kept) loaded))
+      (when copy (ignore-error file-error (delete-file copy))))))
 
 (defun agent-ui-discard (name)
   "Discard the staged type NAME: its file deleted, the agent that made it told."

@@ -282,12 +282,61 @@ file says; nothing of it run, it isn't loaded."
     (agent-ui-stage (replace-regexp-in-string "dial" "meter" agent-ui-test-aust-dial))
     (save-window-excursion
       (agent-ui-review)
+      ;; Kept as seen: previewed first.
+      (agent-ui-review-preview 'dial)
       (agent-ui-review-keep 'dial)
       (agent-ui-review-discard 'meter)
       (with-current-buffer agent-ui-review-buffer
         (should-not tabulated-list-entries)))
     (should (file-exists-p (expand-file-name "dial.el" agent-ui-kept-directory)))
     (should-not (memq 'meter (agent-ui-types)))))
+
+(ert-deftest agent-ui-staging/kept-as-seen ()
+  "Only what the user saw is kept (doom-ht6.164): staged again (or written
+over) between its preview and keep, it's shown again, nothing of it run;
+kept from there, what was shown is.  Not previewed: shown first.  A file
+written straight into the staging folder is checked as define checks it,
+at keep: a form not a definition refused, not run."
+  (agent-ui-test-aust
+    (let* ((marker (agent-ui-test-tmp-file (format "kept-ran-%d" (random 100000))))
+           (evil (replace-regexp-in-string
+                  "(agent-ui-define dial"
+                  (format "(defvar agent-ui-dial--ran (write-region \"ran\" nil %S))\n\n(agent-ui-define dial" marker)
+                  agent-ui-test-aust-dial t t)))
+      (agent-ui-stage agent-ui-test-aust-dial)
+      (save-window-excursion
+        ;; Not previewed: shown, not kept.
+        (should (string-match-p "see dial first"
+                                (cadr (should-error (agent-ui-review-keep 'dial) :type 'user-error))))
+        (should (get-buffer "Agent UI type: dial"))
+        (let ((seen (gethash 'dial agent-ui-review--seen)))
+          ;; Staged again after its preview: shown again, not kept.
+          (agent-ui-stage evil)
+          (should (string-match-p "changed since you saw it"
+                                  (cadr (should-error (agent-ui-review-keep 'dial) :type 'user-error))))
+          (should-not (file-exists-p marker))
+          (should-not (memq 'dial (agent-ui-types)))
+          (should-not (equal (gethash 'dial agent-ui-review--seen) seen))
+          ;; As keep has it: the hash seen, not the file now.
+          (should (string-match-p "changed since you saw it"
+                                  (agent-ui-error-message
+                                   (should-error (agent-ui-keep 'dial seen) :type 'agent-ui-error))))
+          (should-not (file-exists-p marker)))
+        ;; Seen now: kept, the bytes shown.
+        (agent-ui-review-keep 'dial)
+        (should (file-exists-p marker))
+        (should (equal (with-temp-buffer (insert-file-contents (expand-file-name "dial.el" agent-ui-kept-directory))
+                                         (buffer-string))
+                       (agent-ui--staged-text 'dial evil)))))
+    ;; Written straight into the staging folder: checked at keep, not run.
+    (let ((marker (agent-ui-test-tmp-file (format "straight-ran-%d" (random 100000)))))
+      (with-temp-file (expand-file-name "gauge2.el" agent-ui-staging-directory)
+        (insert (format ";;; -*- lexical-binding: t; -*-\n(write-region \"ran\" nil %S)\n%s"
+                        marker (replace-regexp-in-string "dial" "gauge2" agent-ui-test-aust-dial))))
+      (should (string-match-p "define:"
+                              (agent-ui-error-message (should-error (agent-ui-keep 'gauge2) :type 'agent-ui-error))))
+      (should-not (file-exists-p marker))
+      (should-not (memq 'gauge2 (agent-ui-types))))))
 
 (defun agent-ui-test-aust-header ()
   "The current canvas's header as its window (the selected one) draws it:

@@ -48,6 +48,14 @@
 
 (defvar-local agent-ui-review--type nil "In a preview: its type's name.")
 
+(defvar-local agent-ui-review--hash nil
+  "In a preview: the sha256 of the file it shows (`agent-ui-staged-hash').")
+
+(defvar agent-ui-review--seen (make-hash-table :test #'eq)
+  "The staged types previewed: each name's file's sha256, as it was shown.
+A keep keeps only that (`agent-ui-keep'): a file changed since is shown
+again.")
+
 ;; ====== THE LIST ======
 
 (defvar-keymap agent-ui-review-mode-map
@@ -72,15 +80,17 @@ They wait for you to keep or discard them.
          " \\<agent-ui-review-mode-map>\\[agent-ui-review-preview] preview   \\[agent-ui-review-keep] keep   \\[agent-ui-review-discard] discard   \\[agent-ui-review-source] code"))
   (add-hook 'tabulated-list-revert-hook #'agent-ui-review--entries nil t))
 
-(defun agent-ui-review--define (file)
-  "The `agent-ui-define' form of the type in FILE, read (never evaluated)."
-  (let ((forms (ignore-error (agent-ui-error file-error)
-                 (agent-ui--read-forms (with-temp-buffer (insert-file-contents file) (buffer-string))))))
+(defun agent-ui-review--define (code)
+  "The `agent-ui-define' form of a type's CODE, read (never evaluated)."
+  (let ((forms (ignore-error agent-ui-error (agent-ui--read-forms code))))
     (seq-find (lambda (f) (eq (car-safe f) 'agent-ui-define)) forms)))
 
 (defun agent-ui-review--doc (file)
   "The first line of the documentation of the type in FILE."
-  (let ((doc (nth 2 (agent-ui-review--define file))))
+  (let ((doc (nth 2 (agent-ui-review--define
+                     (or (ignore-error file-error
+                           (with-temp-buffer (insert-file-contents file) (buffer-string)))
+                         "")))))
     (if (stringp doc) (car (split-string doc "\n")) "")))
 
 (defun agent-ui-review--entries ()
@@ -139,10 +149,10 @@ They wait for you to keep or discard them.
         (substitute-command-keys
          " \\<agent-ui-review-preview-mode-map>\\[agent-ui-review-keep] keep   \\[agent-ui-review-discard] discard   \\[agent-ui-review-source] its code   \\[quit-window] close")))
 
-(defun agent-ui-review--code (file)
-  "FILE's code, highlighted as Emacs Lisp."
+(defun agent-ui-review--code (code)
+  "CODE, highlighted as Emacs Lisp."
   (with-temp-buffer
-    (insert-file-contents file)
+    (insert code)
     (delay-mode-hooks (emacs-lisp-mode))
     (font-lock-ensure)
     (buffer-string)))
@@ -173,13 +183,17 @@ They wait for you to keep or discard them.
 
 (defun agent-ui-review-preview (&optional name)
   "Preview the type NAME (at point), as its file says.
-What it is, its properties, its example, its code.  Nothing of it is run:
-it's read, not loaded (its code runs once kept: compiled, loaded, its
-example drawn)."
+What it is, its properties, its example, its code: its file read once,
+its sha256 remembered, what a keep keeps (`agent-ui-review--seen').
+Nothing of it is run: it's read, not loaded (its code runs once kept:
+compiled, loaded, its example drawn)."
   (interactive)
   (let* ((name (or name (agent-ui-review--name)))
          (file (agent-ui--staged-file name))
-         (define (agent-ui-review--define file))
+         (bytes (agent-ui-staged-bytes name))
+         (hash (agent-ui-staged-hash bytes))
+         (code (decode-coding-string bytes 'utf-8))
+         (define (agent-ui-review--define code))
          (doc (nth 2 define))
          (keys (and (proper-list-p define) (nthcdr 3 define)))
          (example (plist-get keys :example))
@@ -187,7 +201,9 @@ example drawn)."
     (display-buffer buffer '(nil (inhibit-same-window . t)))
     (with-current-buffer buffer
       (agent-ui-review-preview-mode)
-      (setq agent-ui-review--type name)
+      (setq agent-ui-review--type name
+            agent-ui-review--hash hash)
+      (puthash name hash agent-ui-review--seen)
       (let ((inhibit-read-only t))
         (erase-buffer)
         (insert (agent-ui-review--heading (format "%s, made by the agent" name))
@@ -199,7 +215,7 @@ example drawn)."
                 "\n" (propertize "Drawn once you keep it: its code runs then (compiled, loaded, at each start)."
                                  'face 'agent-ui-muted)
                 "\n\n" (agent-ui-review--heading (format "Its code (%s)" (abbreviate-file-name file)))
-                (agent-ui-review--code file))
+                (agent-ui-review--code code))
         (goto-char (point-min))))
     buffer))
 
@@ -218,21 +234,33 @@ example drawn)."
     (quit-windows-on buffer t)))
 
 (defun agent-ui-review-keep (&optional name)
-  "Keep the type NAME (at point), asked first.
+  "Keep the type NAME (at point), asked first: as you saw it.
 Its code runs then, for the first time: compiled, loaded (at each start
 from now on), its example drawn (`agent-ui-keep'); the agent that made it
-told.  It can't be kept (it doesn't compile, its example doesn't draw):
-said, the agent told why, its file left here."
+told.  Only the file you previewed is kept: not previewed yet, or changed
+since (staged again, written over), it's shown (again) instead, for you
+to keep from there.  It can't be kept (it doesn't compile, its example
+doesn't draw): said, the agent told why, its file left here."
   (interactive)
-  (let ((name (or name (agent-ui-review--name))))
+  (let* ((name (or name (agent-ui-review--name)))
+         (hash (if (eq agent-ui-review--type name)
+                   agent-ui-review--hash
+                 (gethash name agent-ui-review--seen))))
+    (unless (and hash (equal hash (agent-ui-staged-hash (agent-ui-staged-bytes name))))
+      (save-selected-window (agent-ui-review-preview name))
+      (user-error (if hash
+                      "Agent UI: %s changed since you saw it: shown again, keep it from there"
+                    "Agent UI: see %s first: shown, keep it from there")
+                  name))
     (when (or (not (called-interactively-p 'any))
-              (y-or-n-p (format "Keep the type %s, its code run in Emacs (now, and at each start)? " name)))
+              (y-or-n-p (format "Keep the type %s, as you saw it, its code run in Emacs (now, and at each start)? " name)))
       (let ((kept (condition-case err
-                      (agent-ui-keep name)
+                      (agent-ui-keep name hash)
                     (agent-ui-error
                      (agent-ui-review--refresh)
                      (user-error "Agent UI: %s can't be kept: %s (the agent is told)"
                                  name (agent-ui-error-message err))))))
+        (remhash name agent-ui-review--seen)
         (agent-ui-review--close-preview name)
         (agent-ui-review--refresh)
         (message "Agent UI: %s kept, in %s" name (abbreviate-file-name (plist-get kept :file)))

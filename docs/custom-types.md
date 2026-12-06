@@ -116,11 +116,14 @@ definitions it uses, like the example above. `agent-ui define FILE` (the MCP too
    it's waiting; a type staged again under the same name replaces the one waiting.
 
 A message says the agent made one, and each canvas's header line lists the types waiting for your review. Keeping one
-is your yes to its code:
+is your yes to its code, as you saw it in its preview: a type not previewed yet, or changed since (staged again, or
+its file written over), is shown (again) instead, for you to keep from there. Then it's:
 
-1. **Compiled** by the byte compiler, with nothing written. Errors refuse it.
-2. **Loaded**, and **its example drawn.** An example that doesn't draw refuses it.
-3. **Kept**: its file moves to `agent-ui-kept-directory`, loaded at each start from now on.
+1. **Checked** as when it was staged (only definitions named after it), its file read once: what's checked is what's
+   compiled, loaded and kept.
+2. **Compiled** by the byte compiler, with nothing written. Errors refuse it.
+3. **Loaded**, and **its example drawn.** An example that doesn't draw refuses it.
+4. **Kept**: its file moves to `agent-ui-kept-directory`, loaded at each start from now on.
 
 The agent that made it is told in its session's prompt (sent): kept, its example's drawing and the compiler's warnings,
 by line; refused, why (its file stays for your review, nothing of it loaded); discarded, that too. After a restart, the
@@ -130,7 +133,7 @@ session that made a type isn't known: nobody is told.
 |---|---|
 | `R` (in a canvas), or `M-x agent-ui-review` | List the types waiting for your review. |
 | `RET` | Preview it, as its file says: what it is, its properties, its example, its code. Nothing of it runs. |
-| `a` | Keep it, asked first: compiled, loaded, its example drawn, its file moved to `agent-ui-kept-directory`. |
+| `a` | Keep it as you saw it, asked first: compiled, loaded, its example drawn, its file moved to `agent-ui-kept-directory`. Not previewed, or changed since: previewed instead. |
 | `x` | Discard it, asked first: its file is deleted. |
 | `v` | Its code, read-only. |
 | `q` | Close the list. |
