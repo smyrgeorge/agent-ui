@@ -14,7 +14,8 @@ Your tool calls run one after another: while you wait on a command, nothing you'
 Emacs isn't in your sandbox, so a `command`, a `poll` or a `file` outside your project **waits for the user's yes**:
 it's shown with Allow and Deny under it, and your reply's `source` says `"waiting": true`. Say what it's for, in a
 line, and go on: it starts once they allow it (the same command again then runs unasked in that canvas). Denied, its
-`error` says so. A file in your project is read unasked.
+`error` says so. A file in your project (your session's) is read unasked; with no session, or one in the user's
+home folder, every file waits.
 
 Each line of its output that matches a rule's `match` changes the component: `set` as an update, `append` as an
 append. In them, a string that's only `"$1"` is that group (a number if it reads as one), `"$0"` the match, and `$N`

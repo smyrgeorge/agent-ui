@@ -732,7 +732,7 @@ Else `agent-ui-source-allow': ask, run them, or nil."
    ((or (memq t agent-ui-source--allowed) (member (agent-ui-source--asked state) agent-ui-source--allowed)) t)
    ((and (eq (agent-ui-source--state-kind state) 'file)
          (let ((root (agent-ui--agent-project)))
-           (when (file-in-directory-p (agent-ui-source--file state) root)
+           (when (and root (file-in-directory-p (agent-ui-source--file state) root))
              (setf (agent-ui-source--state-within state) root)
              t))))
    ((eq agent-ui-source-allow t) t)

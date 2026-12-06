@@ -210,7 +210,7 @@ plist for `agent-ui-to-json'.  Signals `agent-ui-error' if it can't."
             (buffer (and (agent-ui--live-canvas-p canvas) (agent-ui--buffer canvas)))
             (window (and buffer (get-buffer-window buffer t))))
        (agent-ui-check type component)
-       (agent-ui--keep-files-in component "render")
+       (agent-ui--keep-files-in component "render" canvas)
        (let ((text (agent-ui-render component
                                     (agent-ui-context
                                      :width (if window (agent-ui-window-columns window)
@@ -222,7 +222,7 @@ plist for `agent-ui-to-json'.  Signals `agent-ui-error' if it can't."
                              (substring-no-properties text))))))
     ("snapshot"
      (agent-ui--require 'agent-ui-snapshot)
-     (agent-ui--keep-files-in (agent-ui-get (agent-ui--need-id op id) :canvas canvas) "snapshot")
+     (agent-ui--keep-files-in (agent-ui-get (agent-ui--need-id op id) :canvas canvas) "snapshot" canvas)
      (append (list :ok t)
              (agent-ui-snapshot (agent-ui--need-id op id) :canvas canvas :directory agent-ui--request-cwd)))
     ;; The project's dashboards (agent-ui-dashboards.el): which, opening one.
@@ -265,10 +265,10 @@ plist for `agent-ui-to-json'.  Signals `agent-ui-error' if it can't."
      (agent-ui--require 'agent-ui-bug)
      (let ((bug (agent-ui--payload-object payload "bug")))
        ;; Its repro and its live component are drawn into the issue.
-       (agent-ui--keep-files-in (plist-get bug :repro) "bug")
+       (agent-ui--keep-files-in (plist-get bug :repro) "bug" canvas)
        (when-let* ((live (plist-get bug :component))
                    ((stringp live)))
-         (agent-ui--keep-files-in (ignore-error agent-ui-error (agent-ui-get live :canvas canvas)) "bug"))
+         (agent-ui--keep-files-in (ignore-error agent-ui-error (agent-ui-get live :canvas canvas)) "bug" canvas))
        (agent-ui-bug-reply bug canvas)))
     ("define"
      (agent-ui--require 'agent-ui-staging)

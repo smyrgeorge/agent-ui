@@ -21,7 +21,8 @@ prompts: it runs commands and reads files as you. So what the agent asks for wai
   it doesn't run, and the agent sees why in its source's `error`. Meanwhile the agent's replies say
   `"source": {"waiting": true}`.
 - A `file` in the agent's project is read unasked, and only while it stays there: made a link to a file outside, it
-  isn't read.
+  isn't read. Its project is its agent-shell session's: the project of the folder the session works in, never a folder
+  the agent gives. With no session, or one working in your home folder (or `/`), there's none: every file waits.
 - `agent-ui-source-allow` set to `t` runs them as the agent asks; `nil` refuses them.
 
 Sources given from Lisp (a package built on Agent UI) run unasked, and so do a project dashboard's once you let its code

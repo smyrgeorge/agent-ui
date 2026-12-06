@@ -695,6 +695,43 @@ the canvas's directory, whatever buffer's it was when it was made: /usr/,
     (should (search-forward label nil t))
     (funcall (get-text-property (- (point) 2) 'agent-ui-action))))
 
+(ert-deftest agent-ui-source/the-agents-project-its-sessions ()
+  "The agent's project is its session's (agent-shell's working directory's),
+not a directory the agent gives: the canvas's (made where its request
+came from: cd / && agent-ui --canvas x ... made all of / its project,
+~/.ssh read unasked).  No session, or one working in ~ or above it: no
+project, every file waits."
+  (agent-ui-test-ausrc
+    (let* ((project (file-name-as-directory (make-temp-file (agent-ui-test-tmp-file "project-") t)))
+           (outside (file-name-as-directory (make-temp-file (agent-ui-test-tmp-file "outside-") t)))
+           (secret (expand-file-name "id_rsa" outside))
+           (log (expand-file-name "log.txt" project))
+           (agent-ui-source-allow 'ask))
+      (with-temp-file secret (insert "PRIVATE KEY\n"))
+      (with-temp-file log (insert "line\n"))
+      (cl-letf (((symbol-function 'project-current) #'ignore))
+        (cl-flet ((show (component) (let ((agent-ui--from-agent t)) (agent-ui-show component)))
+                  (waiting (id) (eq (plist-get (agent-ui-source-status id) :waiting) t)))
+          ;; No session, the canvas made from / (the agent's cd): no project.
+          (with-current-buffer canvas (setq default-directory "/"))
+          (show `(:id "a" :type "text" :text "" :source (:file ,secret :tail 1)))
+          (should (waiting "a"))
+          (let ((session (agent-ui-test-tie-session canvas project)))
+            (unwind-protect
+                (progn
+                  ;; Its session working in PROJECT: a file there unasked, the
+                  ;; secret waiting, whatever the canvas's directory.
+                  (show `(:id "b" :type "text" :text "" :source (:file ,log :tail 1)))
+                  (should-not (waiting "b"))
+                  (show `(:id "c" :type "text" :text "" :source (:file ,secret :tail 1)))
+                  (should (waiting "c"))
+                  ;; Its session working in ~ (or above it): no project.
+                  (let ((process-environment (cons (concat "HOME=" project) process-environment)))
+                    (show `(:id "d" :type "text" :text "" :source (:file ,log :tail 1)))
+                    (should (waiting "d"))))
+              (kill-buffer session)))
+          (should (equal (plist-get (agent-ui-get "c") :text) "")))))))
+
 (ert-deftest agent-ui-source/the-agents-wait-for-the-users-yes ()
   "What the agent asks Emacs to run or read for it waits for the user's yes
 \(doom-ht6.163): Emacs isn't in the agent's sandbox, nor its permission
@@ -709,7 +746,9 @@ refused; t: run.  Lisp's own, unasked."
            (marker (expand-file-name "ran" outside))
            (secret (expand-file-name "secret" outside))
            (command (format "echo ran > %s; echo done" (shell-quote-argument marker)))
-           (agent-ui-source-allow 'ask))
+           (agent-ui-source-allow 'ask)
+           ;; Its session working in PROJECT: the agent's project.
+           (session (agent-ui-test-tie-session canvas project)))
       (with-temp-file secret (insert "s3cret\n"))
       (with-temp-file (expand-file-name "log.txt" project) (insert "line\n"))
       (with-current-buffer canvas (setq default-directory project))
@@ -791,7 +830,8 @@ refused; t: run.  Lisp's own, unasked."
         ;; Lisp's own: unasked.
         (agent-ui-show '(:id "l" :type "text" :text "" :source (:command "echo lisp" :tail 1)))
         (agent-ui-test-ausrc-ended "l")
-        (should (equal (plist-get (agent-ui-get "l") :text) "lisp")))))
+        (should (equal (plist-get (agent-ui-get "l") :text) "lisp")))
+      (kill-buffer session)))
   ;; What hides in a command, shown.
   (should (equal (agent-ui-source--visible "make\rrm -rf ~\u202e") "make\\u000drm -rf ~\\u202e")))
 

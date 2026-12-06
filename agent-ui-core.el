@@ -371,22 +371,41 @@ loaded yet."
 
 (declare-function project-root "project")
 
-(defun agent-ui--agent-project (&optional dir)
-  "The root of the agent's project, its true name, a folder name.
-DIR's (default: the current buffer's directory) project's root, or DIR
-itself in none.  What Emacs reads for the agent unasked lies in it: a
-file source's file, a component's file whose drawing it's given back."
-  (let ((dir (or dir default-directory)))
-    (file-name-as-directory
-     (file-truename (or (when-let* (((fboundp 'project-current))
-                                    (project (project-current nil dir)))
-                          (project-root project))
-                        dir)))))
+(defvar agent-ui--session-buffer)
+(declare-function agent-ui--session-cwd "agent-ui-agent" (buffer))
+(declare-function agent-ui--canvas-session "agent-ui-agent" (name))
+
+(defun agent-ui--agent-project (&optional canvas)
+  "The root of the agent's project, its true name, a folder name; or nil.
+What Emacs reads for the agent unasked lies in it: a file source's file,
+a component's file whose drawing it's given back.  The project of the
+working directory of CANVAS's session (a canvas buffer or its name;
+default: the current buffer): agent-shell's, never a directory the agent
+gives (the canvas's was where its request came from: `cd /' made all of
+/ its project).  Nil, no project: no session, or one whose project root
+is the home directory, / or above the home directory (all of ~ isn't a
+project)."
+  (let* ((buffer (cond ((bufferp canvas) canvas)
+                       ((null canvas) (current-buffer))))
+         (session (cond ((and (buffer-live-p buffer) (local-variable-p 'agent-ui--session-buffer buffer))
+                         (buffer-local-value 'agent-ui--session-buffer buffer))
+                        ((and (stringp canvas) (fboundp 'agent-ui--canvas-session))
+                         (car (agent-ui--canvas-session canvas))))))
+    (when (and (buffer-live-p session) (fboundp 'agent-ui--session-cwd))
+      (let* ((dir (agent-ui--session-cwd session))
+             (root (file-name-as-directory
+                    (file-truename (or (when-let* (((fboundp 'project-current))
+                                                   (project (project-current nil dir)))
+                                         (project-root project))
+                                       dir)))))
+        (unless (file-in-directory-p (expand-file-name "~") root)
+          root)))))
 
 (defun agent-ui--files-outside (component root)
   "The files COMPONENT and its children read that are outside ROOT.
 Their file properties' values (code's, html's, image's); a folder one
-\(its default the agent's directory: files', diff's) isn't read."
+\(its default the agent's directory: files', diff's) isn't read.  ROOT
+nil (no project): all of them."
   (let ((found nil))
     (cl-labels ((walk (c)
                   (when (agent-ui--plist-p c)
@@ -396,26 +415,28 @@ Their file properties' values (code's, html's, image's); a folder one
                           (when (and (eq (agent-ui-prop-kind prop) 'file)
                                      (not (eq (agent-ui-prop-default prop) :here))
                                      (stringp value) (not (string-empty-p value))
-                                     (not (file-in-directory-p (expand-file-name value agent-ui-file-directory)
-                                                               root)))
+                                     (not (and root (file-in-directory-p (expand-file-name value agent-ui-file-directory)
+                                                                         root))))
                             (push value found)))))
                     (let ((children (plist-get c :children)))
                       (mapc #'walk (if (vectorp children) (append children nil) children))))))
       (walk component))
     (nreverse found)))
 
-(defun agent-ui--keep-files-in (component what)
+(defun agent-ui--keep-files-in (component what canvas)
   "Signal an error for WHAT if COMPONENT reads a file outside the project.
-WHAT gives COMPONENT's drawing back to the agent; its project is
-`agent-ui--agent-project'.  Emacs isn't in the agent's sandbox:
-{\"type\": \"code\", \"file\": \"~/.ssh/id_rsa\"} rendered gave it the
-key.  Only the agent's request (`agent-ui--from-agent'); drawn for the
-user, wherever it is."
+WHAT gives COMPONENT's drawing back to the agent; its project is CANVAS's
+session's (`agent-ui--agent-project').  Emacs isn't in the agent's
+sandbox: {\"type\": \"code\", \"file\": \"~/.ssh/id_rsa\"} rendered
+gave it the key.  Only the agent's request (`agent-ui--from-agent');
+drawn for the user, wherever it is."
   (when agent-ui--from-agent
-    (let ((root (agent-ui--agent-project agent-ui-file-directory)))
+    (let ((root (agent-ui--agent-project canvas)))
       (when-let* ((files (agent-ui--files-outside component root)))
         (agent-ui--fail "%s: %s is outside your project (%s): its text isn't given back to you (Emacs isn't in your sandbox); shown, it's drawn for the user"
-                        what (car files) (abbreviate-file-name (directory-file-name root)))))))
+                        what (car files)
+                        (if root (abbreviate-file-name (directory-file-name root))
+                          "none: no agent-shell session, or it works in your home folder"))))))
 
 (defun agent-ui-type (type)
   "The component type TYPE: an `agent-ui-type', its name (a symbol or a string).

@@ -101,6 +101,14 @@
   "Nothing: Agent UI is loaded already (kept for the tests' first lines)."
   nil)
 
+(defun agent-ui-test-tie-session (canvas dir)
+  "Tie CANVAS to a stand-in agent-shell session working in DIR: its buffer.
+agent-shell isn't loaded: its working directory is its buffer's."
+  (let ((session (generate-new-buffer "stand-in session")))
+    (with-current-buffer session (setq default-directory (file-name-as-directory dir)))
+    (with-current-buffer canvas (setq agent-ui--session-buffer session))
+    session))
+
 (defun agent-ui-test-reset ()
   "One window, on *scratch*; the buffers tests made killed."
   (dolist (window (window-list nil 'nomini))

@@ -329,6 +329,8 @@ render: as ever."
            (agent-ui-canvas-function (lambda (_session _cwd) canvas)))
       (with-temp-file secret (insert "PRIVATE KEY\n"))
       (with-temp-file (expand-file-name "main.py" project) (insert "print(1)\n"))
+      ;; Its session working in PROJECT: the agent's project.
+      (agent-ui-test-tie-session canvas project)
       (cl-letf (((symbol-function 'project-current) #'ignore))
         (cl-flet ((request (op &optional id payload)
                     (agent-ui-test-aur-request op id (and payload (json-serialize payload)) nil project))
