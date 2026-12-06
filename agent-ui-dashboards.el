@@ -1177,7 +1177,9 @@ process."
 ;; S on a canvas: the component at point (a top-level one; a child: its panel)
 ;; saved as one of the project's dashboards, as it was shown (its data, the
 ;; updates and its sources' changes, left out), with a :fetch to write;
-;; the user made it: trusted as it's written.
+;; the user made it: trusted as it's written.  Its sources left out: their
+;; commands are the agent's, never shown to the user, and trusted with the
+;; file they'd run unasked at each opening, for anyone whose trust covers it.
 
 (defun agent-ui-dashboards--file-text (name ui)
   "A dashboard file's text: dashboard NAME showing UI, its code to write."
@@ -1187,7 +1189,7 @@ process."
            (if-let* ((title (plist-get ui :title)))
                (concat ": " (replace-regexp-in-string "[\n\r]+" " " title))
              ""))
-   ";; Saved from a canvas (S): what it shows, its data left out. Its code fills it:\n"
+   ";; Saved from a canvas (S): what it shows, its data and sources left out. Its code fills it:\n"
    ";; see the agent-ui skill's references/dashboards.md (agent-ui check NAME checks it).\n"
    "(agent-ui-dashboard\n :version 1\n :ui "
    (string-trim (replace-regexp-in-string "\n" "\n     " (pp-to-string ui)))
@@ -1197,7 +1199,8 @@ process."
 (defun agent-ui-save-dashboard (name)
   "Save the component at point, as it was shown, as the project's dashboard NAME.
 \(S): its file, .agent-ui/dashboards/NAME.el, written (asked before replacing
-one), trusted (the user made it)."
+one), trusted (the user made it).  Its sources and its children's are left
+out: the agent's commands, the user never saw them; its :fetch is to write."
   (interactive
    (progn
      (unless (derived-mode-p 'agent-ui-canvas-mode) (user-error "Not a canvas"))
@@ -1208,7 +1211,8 @@ one), trusted (the user made it)."
   (let* ((root (or (agent-ui-dashboard-root)
                    (user-error "No project here (this canvas's folder: %s)" default-directory)))
          (id (agent-ui--entry-id (car (agent-ui--resolve (agent-ui--component-at-point)))))
-         (ui (agent-ui-shown-component id :canvas (current-buffer)))
+         (shown (agent-ui-shown-component id :canvas (current-buffer)))
+         (ui (agent-ui-persist--without-sources shown))
          (folder (expand-file-name agent-ui-dashboard-directory root))
          (file (expand-file-name (concat name ".el") folder)))
     (when (and (file-exists-p file)
@@ -1219,8 +1223,9 @@ one), trusted (the user made it)."
       (setq-local coding-system-for-write 'utf-8)
       (insert (agent-ui-dashboards--file-text name ui)))
     (agent-ui-dashboard-trust file)
-    (message "Saved as dashboard %s (%s): M-x agent-ui-open-dashboard opens it; its :fetch is to write"
-             name (abbreviate-file-name file))
+    (message "Saved as dashboard %s (%s): M-x agent-ui-open-dashboard opens it; its :fetch is to write%s"
+             name (abbreviate-file-name file)
+             (if (equal ui shown) "" " (its sources left out: write what they ran in its :fetch)"))
     file))
 
 

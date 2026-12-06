@@ -233,6 +233,38 @@ the same (doom-ht6.42)."
         (should (equal (plist-get reply :warnings) []))
         (should (= (length (plist-get reply :blocking)) 1))))))
 
+(ert-deftest agent-ui-dashboards/saved-without-the-agent-s-sources ()
+  "S saves the component as it was shown, trusted, its sources and its
+children's left out (doom-ht6.165): their commands are the agent's, never
+shown to the user, and would run unasked at each opening, trusted with
+the file."
+  (agent-ui-test-aud nil
+    (let* ((agent-ui-default-canvas (make-temp-name "save-"))
+           (agent-ui-display-function #'ignore)
+           (canvas (agent-ui-canvas)))
+      (unwind-protect
+          (with-current-buffer canvas
+            (setq default-directory root)
+            (agent-ui-show '(:type "panel" :id "board" :title "Board"
+                             :children ((:type "text" :id "a" :text "" :source (:command "echo secret-command" :tail 1))
+                                        (:type "progress" :id "b" :max 3))
+                             :source (:poll "echo other-command" :every 60 :tail 1)))
+            (agent-ui--flush)
+            (goto-char (point-min))
+            (goto-char (prop-match-beginning (text-property-search-forward 'agent-ui-id "board" t)))
+            (let* ((file (agent-ui-save-dashboard "board"))
+                   (text (with-temp-buffer (insert-file-contents file) (buffer-string)))
+                   (read (agent-ui-dashboard-read file)))
+              (should-not (string-search "secret-command" text))
+              (should-not (string-search "other-command" text))
+              (should-not (string-search ":source" text))
+              (should (equal (mapcar (lambda (c) (plist-get c :id)) (plist-get (plist-get read :ui) :children))
+                             '("a" "b")))
+              (should (agent-ui-dashboard-trusted-p file))
+              ;; Its only code the :fetch to write.
+              (should-not (agent-ui-dashboards--code-p (list 'agent-ui-dashboard) (plist-get read :ui)))))
+        (kill-buffer canvas)))))
+
 (ert-deftest agent-ui-dashboards/saved-with-a-title-of-two-lines ()
   "A dashboard saved from a component whose title has a new line: its file read
 as one form, the title on its header's line (doom-ht6.73)."

@@ -147,5 +147,6 @@ read at once.
   under it; never one working above it, in `~`). While the dashboard isn't trusted (its file or its project), a button
   never sends its prompt: it's put into the session's prompt, for you to read and send.
 - `S` on a canvas saves the component at point as one of the project's dashboards. Its file is written with the
-  component as it was first shown, before its updates and its sources' changes, so with no data. Its `:fetch` is empty,
-  for you (or the agent) to write. It's trusted, since you made it.
+  component as it was first shown, before its updates and its sources' changes, so with no data. Its sources are left
+  out: their commands are the agent's, and you never saw them, so they aren't trusted with the file; what they ran goes
+  in its `:fetch`, which is empty, for you (or the agent) to write. It's trusted, since you made it.

@@ -85,8 +85,8 @@ let its code run once they select it (it waits till then, said on it), the file 
 open dashboard: `agent-ui list --dashboard service`, `agent-ui get --dashboard service`. Its components' buttons
 (`actions`) put their prompt into the project's agent session, the latest (sent, with `submit`, only once the
 dashboard is trusted). The user can also save a component of a
-canvas as a dashboard (`S`): its file written with the component as it was first shown and an empty `:fetch`, for you to
-fill in.
+canvas as a dashboard (`S`): its file written with the component as it was first shown, its sources left out, and an
+empty `:fetch`, for you to fill in (with what its sources ran).
 
 ## Reading it
 
