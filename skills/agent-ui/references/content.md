@@ -28,7 +28,8 @@ agent-ui show '{"id":"notes","type":"markdown","title":"Plan","markdown":"1. **P
 
 A snippet, highlighted by its `language`'s mode (python, c, rust, emacs-lisp...; else its `file`'s), each line
 numbered from `from` and linked to `file` (`RET` opens it there). Give `code`, or a `file` with `from` and `to` (read
-as it is now). `marks`: `{"line", "kind", "note"}`, kind error, warning, change or info: a sign in the gutter, the note
+as it is now; one outside your project is drawn for the user, but `render`, `snapshot` and `bug` refuse it: Emacs
+isn't in your sandbox). `marks`: `{"line", "kind", "note"}`, kind error, warning, change or info: a sign in the gutter, the note
 after the line. For the line an error is on, the code a change is about.
 
 ```sh

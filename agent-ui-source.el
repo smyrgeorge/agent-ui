@@ -58,7 +58,6 @@
 (require 'agent-ui-core)
 (require 'agent-ui-canvas)
 
-(declare-function project-root "project")
 
 ;; ====== VARIABLES ======
 
@@ -716,14 +715,6 @@ Not run: said in its status, the component shown all the same."
   "STATE's file, its true name."
   (file-truename (expand-file-name (agent-ui-source--state-what state) (agent-ui-source--state-dir state))))
 
-(defun agent-ui-source--project ()
-  "The agent's project's root: its directory's (the canvas's), or that itself."
-  (file-name-as-directory
-   (file-truename (or (when-let* (((fboundp 'project-current))
-                                  (project (project-current nil default-directory)))
-                        (project-root project))
-                      default-directory))))
-
 (defun agent-ui-source--asked (state)
   "What a yes for STATE's source lets run: (KIND . WHAT), a file's true name."
   (cons (agent-ui-source--state-kind state)
@@ -740,7 +731,7 @@ Else `agent-ui-source-allow': ask, run them, or nil."
    ((not agent-ui--from-agent) t)
    ((or (memq t agent-ui-source--allowed) (member (agent-ui-source--asked state) agent-ui-source--allowed)) t)
    ((and (eq (agent-ui-source--state-kind state) 'file)
-         (let ((root (agent-ui-source--project)))
+         (let ((root (agent-ui--agent-project)))
            (when (file-in-directory-p (agent-ui-source--file state) root)
              (setf (agent-ui-source--state-within state) root)
              t))))

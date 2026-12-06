@@ -313,6 +313,44 @@ so (it was ok false, the component half added)."
     (should (string-match-p "unknown property"
                             (plist-get (agent-ui-test-aur-request "render" nil "{\"type\":\"text\",\"txt\":1}") :error)))))
 
+(ert-deftest agent-ui-request/no-file-outside-the-project-given-back ()
+  "A file a component reads (code's, html's, image's) is drawn for the
+user wherever it is, but its text isn't given back to the agent from
+outside its project: not by render, snapshot nor bug.  Emacs isn't in
+the agent's sandbox: {\"type\": \"code\", \"file\": \"~/.ssh/id_rsa\"}
+rendered gave it the key.  In its project: given back.  Lisp's own
+render: as ever."
+  (agent-ui-test-aur
+    (let* ((project (file-name-as-directory (make-temp-file (agent-ui-test-tmp-file "project-") t)))
+           (outside (file-name-as-directory (make-temp-file (agent-ui-test-tmp-file "outside-") t)))
+           (secret (expand-file-name "id_rsa" outside))
+           (filed nil)
+           (agent-ui-bug-function (lambda (&rest args) (push args filed) '(:id "lib-1" :new t :dir "/lib/")))
+           (agent-ui-canvas-function (lambda (_session _cwd) canvas)))
+      (with-temp-file secret (insert "PRIVATE KEY\n"))
+      (with-temp-file (expand-file-name "main.py" project) (insert "print(1)\n"))
+      (cl-letf (((symbol-function 'project-current) #'ignore))
+        (cl-flet ((request (op &optional id payload)
+                    (agent-ui-test-aur-request op id (and payload (json-serialize payload)) nil project))
+                  (refused (reply)
+                    (should (eq (plist-get reply :ok) :false))
+                    (should (string-match-p "outside your project" (plist-get reply :error)))
+                    (should-not (string-search "PRIVATE" (format "%S" reply)))))
+          (refused (request "render" nil `(:type "code" :file ,secret)))
+          (refused (request "render" nil `(:type "html" :file ,secret :lines 5)))
+          (refused (request "render" nil `(:type "panel" :children [(:type "code" :file ,secret)])))
+          ;; In its project: given back.
+          (should (string-search "print(1)" (plist-get (request "render" nil '(:type "code" :file "main.py")) :text)))
+          ;; Shown: drawn for the user; its snapshot not given back.
+          (should (eq (plist-get (request "show" nil `(:id "k" :type "code" :file ,secret)) :ok) t))
+          (refused (request "snapshot" "k"))
+          ;; A bug: its repro, its live component, not filed with it.
+          (refused (request "bug" nil `(:title "x" :description "y" :repro (:type "code" :file ,secret))))
+          (refused (request "bug" nil '(:title "x" :description "y" :component "k")))
+          (should-not filed)))
+      ;; Lisp's own: as ever.
+      (should (string-search "PRIVATE" (agent-ui-render `(:type "code" :file ,secret) (agent-ui-context :width 60)))))))
+
 (ert-deftest agent-ui-request/define ()
   (agent-ui-test-aur
     (let ((agent-ui-staging-directory (file-name-as-directory (make-temp-file (agent-ui-test-tmp-file "staged-") t)))

@@ -369,6 +369,54 @@ loaded yet."
                           unless (featurep feature) collect name)))
         (lambda (a b) (string< (symbol-name a) (symbol-name b)))))
 
+(declare-function project-root "project")
+
+(defun agent-ui--agent-project (&optional dir)
+  "The root of the agent's project, its true name, a folder name.
+DIR's (default: the current buffer's directory) project's root, or DIR
+itself in none.  What Emacs reads for the agent unasked lies in it: a
+file source's file, a component's file whose drawing it's given back."
+  (let ((dir (or dir default-directory)))
+    (file-name-as-directory
+     (file-truename (or (when-let* (((fboundp 'project-current))
+                                    (project (project-current nil dir)))
+                          (project-root project))
+                        dir)))))
+
+(defun agent-ui--files-outside (component root)
+  "The files COMPONENT and its children read that are outside ROOT.
+Their file properties' values (code's, html's, image's); a folder one
+\(its default the agent's directory: files', diff's) isn't read."
+  (let ((found nil))
+    (cl-labels ((walk (c)
+                  (when (agent-ui--plist-p c)
+                    (when-let* ((type (ignore-error agent-ui-error (agent-ui-type (plist-get c :type)))))
+                      (dolist (prop (agent-ui-type-props type))
+                        (let ((value (plist-get c (agent-ui-prop-key prop))))
+                          (when (and (eq (agent-ui-prop-kind prop) 'file)
+                                     (not (eq (agent-ui-prop-default prop) :here))
+                                     (stringp value) (not (string-empty-p value))
+                                     (not (file-in-directory-p (expand-file-name value agent-ui-file-directory)
+                                                               root)))
+                            (push value found)))))
+                    (let ((children (plist-get c :children)))
+                      (mapc #'walk (if (vectorp children) (append children nil) children))))))
+      (walk component))
+    (nreverse found)))
+
+(defun agent-ui--keep-files-in (component what)
+  "Signal an error for WHAT if COMPONENT reads a file outside the project.
+WHAT gives COMPONENT's drawing back to the agent; its project is
+`agent-ui--agent-project'.  Emacs isn't in the agent's sandbox:
+{\"type\": \"code\", \"file\": \"~/.ssh/id_rsa\"} rendered gave it the
+key.  Only the agent's request (`agent-ui--from-agent'); drawn for the
+user, wherever it is."
+  (when agent-ui--from-agent
+    (let ((root (agent-ui--agent-project agent-ui-file-directory)))
+      (when-let* ((files (agent-ui--files-outside component root)))
+        (agent-ui--fail "%s: %s is outside your project (%s): its text isn't given back to you (Emacs isn't in your sandbox); shown, it's drawn for the user"
+                        what (car files) (abbreviate-file-name (directory-file-name root)))))))
+
 (defun agent-ui-type (type)
   "The component type TYPE: an `agent-ui-type', its name (a symbol or a string).
 Its file is loaded first if it isn't yet (`agent-ui-autoload-type').  An

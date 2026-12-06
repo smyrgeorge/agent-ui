@@ -28,6 +28,9 @@ Sources given from Lisp (a package built on Agent UI) run unasked, and so do a p
 run ([Dashboards](dashboards.md)). Formulas (`math`) are typeset by LaTeX with no shell escape, reading and writing
 only in a folder of their own, and stopped after `agent-ui-math-timeout` seconds (20).
 
+A component that reads a file (`code`, `html`, `image`) is drawn for you wherever its file is, but its drawing isn't
+given back to the agent (`render`, `snapshot`, `bug`) when that file is outside its project.
+
 ## Rules
 
 Rules turn the source's lines into changes to the component. A source has `rules`, a list of `{"match", "set",
