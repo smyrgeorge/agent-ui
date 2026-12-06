@@ -126,9 +126,29 @@ One that fails to load is said, the others go on."
                                (line-number-at-pos) (cadr err))))
       (nreverse forms))))
 
+(defun agent-ui--plain-strings (forms)
+  "An error if FORMS hold a string with text properties.
+Read from #(\"...\" ...): a display property's (when CONDITION ...) is
+evaluated as the string is shown (a type's doc in the review's list and
+preview), the agent's code run before the user keeps anything."
+  (cl-labels ((walk (x)
+                ;; A list's elements in a loop, not a recursion a long one
+                ;; would exhaust.
+                (while (consp x)
+                  (walk (car x))
+                  (setq x (cdr x)))
+                (cond ((stringp x)
+                       (when (or (text-properties-at 0 x) (next-property-change 0 x))
+                         (agent-ui--fail "define: a string with text properties, %S: plain strings only (#(\"...\" ...) runs code as it's shown)"
+                                         (truncate-string-to-width (substring-no-properties x) 40 nil nil "…"))))
+                      ((vectorp x) (mapc #'walk x)))))
+    (walk forms)))
+
 (defun agent-ui--check-forms (forms)
   "The type FORMS define, its name.
-An error for a form a type's code mustn't have (see `agent-ui-stage')."
+An error for a form a type's code mustn't have (see `agent-ui-stage'),
+or a string with text properties (`agent-ui--plain-strings')."
+  (agent-ui--plain-strings forms)
   (let* ((defines (seq-filter (lambda (f) (eq (car-safe f) 'agent-ui-define)) forms))
          (name (cadr (car defines))))
     (unless (= (length defines) 1)

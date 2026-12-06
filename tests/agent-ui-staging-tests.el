@@ -291,6 +291,30 @@ file says; nothing of it run, it isn't loaded."
     (should (file-exists-p (expand-file-name "dial.el" agent-ui-kept-directory)))
     (should-not (memq 'meter (agent-ui-types)))))
 
+(ert-deftest agent-ui-staging/no-string-with-text-properties ()
+  "A type's code holds no string with text properties: read from
+#(\"...\" ...), a display property's (when CONDITION ...) is evaluated
+as the string is shown (its doc in the review's list and preview), the
+agent's code run before the user keeps anything.  Refused when staged
+and kept; one already in the staging folder shown without them."
+  (agent-ui-test-aust
+    (let ((code (replace-regexp-in-string
+                 (regexp-quote "\"A dial: VALUE percent.\"")
+                 "#(\"A dial: VALUE percent.\" 0 6 (display (when (progn (message \"ran\") nil) . \"A dial\")))"
+                 agent-ui-test-aust-dial t t)))
+      (should (string-match-p "text properties" (agent-ui-test-aust-refused code)))
+      ;; In the folder before (written there, or staged before this was
+      ;; refused): its doc shown plain, not kept.
+      (make-directory agent-ui-staging-directory t)
+      (with-temp-file (expand-file-name "dial.el" agent-ui-staging-directory)
+        (insert ";;; -*- lexical-binding: t; -*-\n" code))
+      (should-not (text-properties-at 0 (agent-ui-review--doc (expand-file-name "dial.el" agent-ui-staging-directory))))
+      (with-current-buffer (save-window-excursion (agent-ui-review-preview 'dial))
+        (should-not (text-property-not-all (point-min) (point-max) 'display nil)))
+      (should (string-match-p "text properties"
+                              (agent-ui-error-message (should-error (agent-ui-keep 'dial) :type 'agent-ui-error))))
+      (should-not (memq 'dial (agent-ui-types))))))
+
 (ert-deftest agent-ui-staging/kept-as-seen ()
   "Only what the user saw is kept (doom-ht6.164): staged again (or written
 over) between its preview and keep, it's shown again, nothing of it run;

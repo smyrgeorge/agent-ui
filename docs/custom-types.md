@@ -110,7 +110,8 @@ definitions it uses, like the example above. `agent-ui define FILE` (the MCP too
 1. **Checked.** Its forms are read, never evaluated. It must hold exactly one `agent-ui-define`, of a type that isn't
    already there (built in or kept). Every other form must be a definition (`defun`, `defconst`, `defvar`, `defface`
    and the like) named after the type, `agent-ui-NAME-...`, or a `require` of one of `agent-ui-staging-requires`
-   (`cl-lib`, `subr-x`, `seq`, `map`, `pcase`, `rx`, `svg`). Nothing else: no `setq`.
+   (`cl-lib`, `subr-x`, `seq`, `map`, `pcase`, `rx`, `svg`). Nothing else: no `setq`, and no string with text
+   properties (`#("..." ...)`: a `display` property's condition runs as the string is shown, in the review).
 2. **Staged**: written to `agent-ui-staging-directory`, for your review. Nothing of it runs before you keep it: all of it
    is the agent's code (a `defvar`'s value, an `eval-when-compile` the compiler runs, its drawing). The reply says
    it's waiting; a type staged again under the same name replaces the one waiting.

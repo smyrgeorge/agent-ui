@@ -81,9 +81,23 @@ They wait for you to keep or discard them.
   (add-hook 'tabulated-list-revert-hook #'agent-ui-review--entries nil t))
 
 (defun agent-ui-review--define (code)
-  "The `agent-ui-define' form of a type's CODE, read (never evaluated)."
+  "The `agent-ui-define' form of a type's CODE, read (never evaluated).
+Its strings without their text properties: one staged before they were
+refused (or written into the folder) would run code as it's shown."
   (let ((forms (ignore-error agent-ui-error (agent-ui--read-forms code))))
-    (seq-find (lambda (f) (eq (car-safe f) 'agent-ui-define)) forms)))
+    (agent-ui-review--plain (seq-find (lambda (f) (eq (car-safe f) 'agent-ui-define)) forms))))
+
+(defun agent-ui-review--plain (form)
+  "FORM, its strings without their text properties (a copy where it has some)."
+  (cond ((stringp form) (substring-no-properties form))
+        ((consp form)
+         (let ((out nil))
+           (while (consp form)
+             (push (agent-ui-review--plain (car form)) out)
+             (setq form (cdr form)))
+           (nconc (nreverse out) (agent-ui-review--plain form))))
+        ((vectorp form) (vconcat (mapcar #'agent-ui-review--plain form)))
+        (t form)))
 
 (defun agent-ui-review--doc (file)
   "The first line of the documentation of the type in FILE."
