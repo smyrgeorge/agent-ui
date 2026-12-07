@@ -888,7 +888,7 @@ row whose key another's is too answers with its cells, not its buttons."
                  '("alpha · S" "alpha · M"))))
 
 (ert-deftest agent-ui-components/table-button-cells-wrong ()
-  (should (string-match-p "a cell is text, a number, true, false, null or a button"
+  (should (string-match-p "a cell is text, a number, true, false, null, a button"
                           (agent-ui-test-aue-error '(:type "table" :columns ("A") :rows (((:label "x" :prompt "y")))))))
   (should (equal (agent-ui-test-aue-error '(:type "table" :columns ("A") :rows (((:button "Go")))))
                  "table: row 1's button's prompt must be text"))
@@ -899,5 +899,117 @@ row whose key another's is too answers with its cells, not its buttons."
   (should (string-match-p "row 1's button has \"label\": a button has button (its label), prompt, submit, help"
                           (agent-ui-test-aue-error '(:type "table" :columns ("A")
                                                      :rows (((:button "Go" :prompt "y" :label "z"))))))))
+
+;; doom-jii
+(defconst agent-ui-table-tests--findings
+  '(:type "table" :columns ("ID" "Finding" "Actions") :key "ID"
+    :rows (("F1" "Sent before the commit"
+            ((:button "Show" :prompt "Show {ID}" :submit t :help "Show it")
+             (:button "✎" :prompt "Comment on {ID}: " :help "Comment")
+             (:button "✕" :prompt "Dismiss {ID} ({Actions}): {row}")))
+           ("F2" "No audit entry"
+            ((:button "Show" :prompt "Show {ID}" :submit t)
+             (:button "✎" :prompt "Comment on {ID}: "))))
+    :row-actions ((:label "Fix" :prompt "Fix {ID}: {Actions}")))
+  "A table whose cells hold several buttons: a row's Show, Comment, Dismiss.")
+
+(ert-deftest agent-ui-components/table-button-list-cells ()
+  "A cell can be a list of buttons: side by side in its column, two spaces
+apart, each its own (its face, hover text, prompt filled with its row's
+cells, submit), not the space between them; {Column} their labels, {row}
+without them."
+  (let* ((text (agent-ui-render agent-ui-table-tests--findings (agent-ui-context :width 79)))
+         (sent nil)
+         (agent-ui-action-function (lambda (prompt submit) (push (list prompt submit) sent))))
+    (should (string-match-p "^ F1 │ Sent before the commit │ ⏵ Show  ⏵ ✎  ⏵ ✕ *⏵ Fix$" (substring-no-properties text)))
+    (should (string-match-p "^ F2 │ No audit entry         │ ⏵ Show  ⏵ ✎ *⏵ Fix$" (substring-no-properties text)))
+    (let ((show (string-search "⏵ Show" text))
+          (comment (string-search "⏵ ✎" text))
+          (dismiss (string-search "⏵ ✕" text)))
+      (dolist (at (list show (+ show 5) comment (1+ comment) dismiss))
+        (should (eq (get-text-property at 'face text) 'agent-ui-action)))
+      ;; Between them: no button.
+      (dolist (at (list (+ show 6) (+ show 7)))
+        (should-not (get-text-property at 'face text))
+        (should-not (get-text-property at 'agent-ui-action text)))
+      (should (equal (get-text-property show 'help-echo text) "RET: Show it: send \"Show F1\""))
+      (should (equal (get-text-property comment 'help-echo text)
+                     "RET: Comment: put into the prompt \"Comment on F1: \""))
+      ;; Each its own mouse-face stretch: one highlighted at a time.
+      (should (< (next-single-property-change show 'mouse-face text) comment)))
+    (with-temp-buffer
+      (insert text)
+      (dolist (button '("F1 " "⏵ Show" "⏵ ✎" "⏵ ✕" "F2 " "⏵ ✎" "⏵ Fix"))
+        (if (string-suffix-p " " button)
+            (progn (goto-char (point-min)) (search-forward (concat " " button)))
+          (search-forward button)
+          (backward-char)
+          (agent-ui-button-press))))
+    (should (equal (reverse sent)
+                   '(("Show F1" t)
+                     ("Comment on F1: " nil)
+                     ("Dismiss F1 (Show, ✎, ✕): ID: F1, Finding: Sent before the commit" nil)
+                     ("Comment on F2: " nil)
+                     ("Fix F2: Show, ✎" nil))))
+    ;; No property of the cell's own string carried into the drawing.
+    (should-not (text-property-not-all 0 (length text) 'agent-ui-table-button nil text)))
+  ;; Picking rows: they answer with their cells, not their buttons.
+  (should (equal (agent-ui-table--answers '(:columns ("Name" "Size" "Do")
+                                            :rows (("alpha" "S" ((:button "A" :prompt "x") (:button "B" :prompt "y")))
+                                                   ("alpha" "M" ((:button "A" :prompt "x"))))))
+                 '("alpha · S" "alpha · M"))))
+
+(ert-deftest agent-ui-components/table-button-list-cells-wrapped ()
+  "A column too narrow for a cell's buttons side by side: wrapped onto more
+lines in it, as many on a line as fit, each kept whole and still its own
+there; the column no narrower than its widest button.  Every line within
+the width; in a still picture their labels alone."
+  (let* ((text (agent-ui-render agent-ui-table-tests--findings (agent-ui-context :width 34)))
+         (plain (substring-no-properties text))
+         (sent nil)
+         (agent-ui-action-function (lambda (prompt submit) (push (list prompt submit) sent))))
+    (dolist (line (split-string plain "\n"))
+      (should (<= (string-width line) 34)))
+    ;; Its column 8 wide: Show alone on its first line, the others under it.
+    (should (string-match-p "^ F1 │ [^│]*│ ⏵ Show  *⏵ Fix\n[^\n]*│ ⏵ ✎  ⏵ ✕ *$" plain))
+    (should (string-match-p "^ F2 │ [^│]*│ ⏵ Show  *⏵ Fix\n[^\n]*│ ⏵ ✎ *$" plain))
+    (should-not (string-match-p "│ ⏵ *$" plain))
+    (with-temp-buffer
+      (insert text)
+      (goto-char (point-min))
+      (search-forward "⏵ ✕")
+      (backward-char)
+      (agent-ui-button-press))
+    (should (equal sent '(("Dismiss F1 (Show, ✎, ✕): ID: F1, Finding: Sent before the commit" nil)))))
+  ;; Narrower than its widest button it isn't made: "⏵ Investigate" whole.
+  (let ((text (agent-ui-test-aue-draw
+               '(:type "table" :columns ("Name" "Note" "Do")
+                 :rows (("alpha" "a note far too long for the pane it is in"
+                         ((:button "Investigate" :prompt "x") (:button "✕" :prompt "y")))))
+               :width 34)))
+    (should (string-match-p "│ ⏵ Investigate$" text))
+    (should (string-match-p "│ ⏵ ✕$" text)))
+  (let ((still (substring-no-properties
+                (agent-ui-render agent-ui-table-tests--findings (agent-ui-context :width 79 :still t)))))
+    (should (string-match-p "^ F1 │ Sent before the commit │ Show  ✎  ✕$" still))
+    (should-not (string-search "⏵" still))))
+
+(ert-deftest agent-ui-components/table-button-list-cells-wrong ()
+  (should (equal (agent-ui-test-aue-error '(:type "table" :columns ("A")
+                                            :rows ((((:button "Go" :prompt "y") (:label "z" :prompt "w"))))))
+                 "table: row 1's button 2 must be {\"button\": ..., \"prompt\": ...}"))
+  (should (equal (agent-ui-test-aue-error '(:type "table" :columns ("A")
+                                            :rows (("x") (((:button "Go" :prompt "y") (:button "Stop"))))))
+                 "table: row 2's button 2's prompt must be text"))
+  (should (equal (agent-ui-test-aue-error '(:type "table" :columns ("A")
+                                            :rows ((((:button "Go" :prompt "y" :submit "yes"))))))
+                 "table: row 1's button 1's submit is true or false"))
+  (should (equal (agent-ui-test-aue-error
+                  `(:type "table" :columns ("A")
+                    :rows ((,(make-list 7 '(:button "Go" :prompt "y"))))))
+                 "table: row 1 has a cell of 7 buttons: at most 6"))
+  ;; A list of text isn't a cell.
+  (should (string-match-p "a cell is text, a number, true, false, null, a button .* or a list of buttons"
+                          (agent-ui-test-aue-error '(:type "table" :columns ("A") :rows ((("a" "b"))))))))
 
 ;;; agent-ui-table-tests.el ends here

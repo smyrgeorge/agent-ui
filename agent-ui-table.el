@@ -38,12 +38,13 @@
 ;; name marked ↑ or ↓.  Row actions: buttons at each row's end, their prompts
 ;; filled with its cells ({Test}, {row}).  A cell can be a button too
 ;; ({"button": "Plan it", "prompt": "Plan {Name}"}): a column of them, headed,
-;; in the grid.
+;; in the grid.  Or a list of them, side by side, wrapped onto more lines in
+;; a column too narrow, each kept whole.
 ;;
-;;    Name  │ Size │ Plan
-;;   ───────┼──────┼──────────
-;;    alpha │ S    │ ⏵ Plan it
-;;    beta  │ M    │ ⏵ Plan it
+;;    Name  │ Size │ Plan      │ Do
+;;   ───────┼──────┼───────────┼────────────
+;;    alpha │ S    │ ⏵ Plan it │ ⏵ Show  ⏵ ✎
+;;    beta  │ M    │ ⏵ Plan it │ ⏵ Show  ⏵ ✎
 
 ;;; Code:
 
@@ -75,28 +76,93 @@ if there's no such column."
                       (agent-ui--show-value key)
                       (mapconcat (lambda (c) (format "%S" c)) columns ", ")))))
 
-(defun agent-ui-table--check-button (cell row)
+(defun agent-ui-table--check-button (cell row &optional nth)
   "Fail unless CELL, a cell of ROW (its number, from 1), is a button.
 A button: {\"button\": its label, \"prompt\": ..., \"submit\": ...,
 \"help\": ...}, as an action is (`agent-ui-check-actions'), its label its
-button."
-  (cl-loop for (k _) on cell by #'cddr
-           unless (memq k '(:button :prompt :submit :help))
-           do (agent-ui--fail "table: row %d's button has %s: a button has button (its label), prompt, submit, help"
-                              row (agent-ui--show-value (substring (symbol-name k) 1))))
-  (dolist (key '(:button :prompt :help))
-    (let ((value (plist-get cell key)))
-      (unless (or (and (eq key :help) (null value))
-                  (and (stringp value) (not (string-blank-p value))))
-        (agent-ui--fail "table: row %d's button's %s must be text" row (substring (symbol-name key) 1)))))
-  (unless (memq (plist-get cell :submit) '(nil t :false))
-    (agent-ui--fail "table: row %d's button's submit is true or false" row)))
+button.  NTH: its place in its cell's list of buttons (from 1), named in
+the error (\"row 2's button 3's prompt must be text\")."
+  (let ((what (if nth (format "row %d's button %d" row nth) (format "row %d's button" row))))
+    (cl-loop for (k _) on cell by #'cddr
+             unless (memq k '(:button :prompt :submit :help))
+             do (agent-ui--fail "table: %s has %s: a button has button (its label), prompt, submit, help"
+                                what (agent-ui--show-value (substring (symbol-name k) 1))))
+    (dolist (key '(:button :prompt :help))
+      (let ((value (plist-get cell key)))
+        (unless (or (and (eq key :help) (null value))
+                    (and (stringp value) (not (string-blank-p value))))
+          (agent-ui--fail "table: %s's %s must be text" what (substring (symbol-name key) 1)))))
+    (unless (memq (plist-get cell :submit) '(nil t :false))
+      (agent-ui--fail "table: %s's submit is true or false" what))))
+
+(defun agent-ui-table--check-buttons (cell row)
+  "Fail unless CELL, a cell of ROW (its number, from 1), is a list of buttons.
+Each as `agent-ui-table--check-button' checks it, 6 at most:
+\((:button \"Show\" :prompt \"Show {ID}\") (:button \"✎\" :prompt ...))."
+  (when (> (length cell) 6)
+    (agent-ui--fail "table: row %d has a cell of %d buttons: at most 6" row (length cell)))
+  (cl-loop for button in cell
+           for nth from 1
+           do (unless (and (agent-ui--plist-p button) (plist-member button :button))
+                (agent-ui--fail "table: row %d's button %d must be {\"button\": ..., \"prompt\": ...}" row nth))
+           (agent-ui-table--check-button button row nth)))
+
+(defun agent-ui-table--buttons-p (value)
+  "Non-nil if VALUE, a cell as given, is a list of buttons.
+Checked (`agent-ui-table--check-buttons'):
+\((:button \"Show\" :prompt \"Show {ID}\") (:button \"✎\" :prompt ...))."
+  (and (consp value) (consp (car value))))
 
 (defun agent-ui-table--button (cell)
   "Return the button CELL is, if it's one, else nil.
 CELL is its text (`agent-ui-table--cell'); the button as given:
-\(:button LABEL :prompt PROMPT :submit SUBMIT :help HELP)."
+\(:button LABEL :prompt PROMPT :submit SUBMIT :help HELP).  A cell of
+several buttons: its first."
   (and (> (length cell) 0) (get-text-property 0 'agent-ui-table-button cell)))
+
+(defun agent-ui-table--buttons (text)
+  "Return the buttons on TEXT, a cell's text or a line of it.
+Each (START END BUTTON), where it is in TEXT and the button as given:
+\"⏵ Show  ⏵ ✎\" gives ((0 6 (:button \"Show\" ...)) (8 11 (:button \"✎\"
+...))); text that isn't a button, nil."
+  (let ((pos 0) (len (length text)) (runs nil))
+    (while (< pos len)
+      (let ((next (next-single-property-change pos 'agent-ui-table-button text len)))
+        (when-let* ((button (get-text-property pos 'agent-ui-table-button text)))
+          (push (list pos next button) runs))
+        (setq pos next)))
+    (nreverse runs)))
+
+(defun agent-ui-table--widest-button (cell)
+  "Return the width of CELL's widest button (a cell of buttons' text).
+\"⏵ Show  ⏵ ✎\": 6, a column's narrowest, its buttons wrapped onto
+lines under it, each kept whole."
+  (cl-loop for (start end) in (agent-ui-table--buttons cell)
+           maximize (string-width cell start end)))
+
+(defun agent-ui-table--wrap-buttons (cell width)
+  "Return CELL's buttons, side by side, on lines WIDTH wide.
+Each button kept whole on a line, as many on one as fit, two spaces
+apart: \"⏵ Show  ⏵ ✎  ⏵ ✕\" in 8, (\"⏵ Show\" \"⏵ ✎  ⏵ ✕\").  One wider
+than WIDTH wrapped on lines of its own (`agent-ui-wrap-lines'); at most
+`agent-ui-max-cell-lines' lines, the last ending with … if there's more."
+  (let ((most (max 1 agent-ui-max-cell-lines))
+        (lines nil) (line nil))
+    (cl-loop for (start end) in (agent-ui-table--buttons cell)
+             while (<= (length lines) most)
+             do (let ((button (substring cell start end)))
+                  (cond ((null line) (setq line button))
+                        ((<= (+ (string-width line) 2 (string-width button)) width)
+                         (setq line (concat line "  " button)))
+                        (t (push line lines)
+                           (setq line button)))))
+    (when line (push line lines))
+    (let ((all (mapcan (lambda (l) (if (> (string-width l) width) (agent-ui-wrap-lines l width) (list l)))
+                       (nreverse lines))))
+      (when (> (length all) most)
+        (setq all (seq-take all most))
+        (setcar (last all) (agent-ui-truncate (concat (car (last all)) "…") width)))
+      all)))
 
 (defun agent-ui-table--button-props (prompt submit help buffer)
   "Return the text properties making a table's text a button.
@@ -127,7 +193,9 @@ drawn.  A list of (PROPERTY VALUE)."
                (cond ((not (consp cell)))
                      ((and (agent-ui--plist-p cell) (plist-member cell :button))
                       (agent-ui-table--check-button cell i))
-                     (t (agent-ui--fail "table: row %d has %s: a cell is text, a number, true, false, null or a button: {\"button\": ..., \"prompt\": ...}"
+                     ((and (proper-list-p cell) (agent-ui--plist-p (car cell)))
+                      (agent-ui-table--check-buttons cell i))
+                     (t (agent-ui--fail "table: row %d has %s: a cell is text, a number, true, false, null, a button {\"button\": ..., \"prompt\": ...} or a list of buttons"
                                         i (agent-ui--show-value cell))))))
     (let ((align (plist-get props :align)))
       (when (> (length align) n)
@@ -382,9 +450,10 @@ versions: 1.2.9 before 1.2.10); DESCENDING the other way; empty cells last."
   "Return PROMPT with {COLUMN} as ROW's cell in that column.
 A column by its name (of COLUMNS),
 else its index: {0}; {row} as all of them (not its buttons; a button's
-own, its label)."
-  (cl-flet ((text (cell) (if-let* ((button (agent-ui-table--button cell)))
-                             (plist-get button :button)
+own, its label; a cell of several, their labels: \"Show, ✎\")."
+  (cl-flet ((text (cell) (if (agent-ui-table--button cell)
+                             (mapconcat (lambda (run) (plist-get (nth 2 run) :button))
+                                        (agent-ui-table--buttons cell) ", ")
                            cell)))
     (replace-regexp-in-string
      "{\\([^{}]+\\)}"
@@ -423,14 +492,20 @@ space (they broke the table's lines and its border).  Most have neither: as
 they are (a copy for each, a table's drawing was most of its time in
 collecting garbage).  A button ({\"button\": \"Plan it\", \"prompt\": ...}):
 \"⏵ Plan it\", the button on it (`agent-ui-table--button'); STILL (a still
-picture's, where it does nothing): \"Plan it\"."
-  (if-let* ((label (and (consp value) (plist-get value :button))))
-      (propertize (concat (if still "" "⏵ ") (agent-ui-table--cell label)) 'agent-ui-table-button value)
-    (let ((text (agent-ui-cell value)))
-      (if (not (string-match-p "[\t\n\r]" text))
-          text
-        (replace-regexp-in-string
-         "\t" " " (replace-regexp-in-string "\r?\n" "⏎" text))))))
+picture's, where it does nothing): \"Plan it\".  A list of buttons: theirs,
+two spaces apart, each its own on it (`agent-ui-table--buttons'):
+\"⏵ Show  ⏵ ✎\"."
+  (cond
+   ((agent-ui-table--buttons-p value)
+    (mapconcat (lambda (button) (agent-ui-table--cell button still)) value "  "))
+   ((and (consp value) (plist-get value :button))
+    (propertize (concat (if still "" "⏵ ") (agent-ui-table--cell (plist-get value :button)))
+                'agent-ui-table-button value))
+   (t (let ((text (agent-ui-cell value)))
+        (if (not (string-match-p "[\t\n\r]" text))
+            text
+          (replace-regexp-in-string
+           "\t" " " (replace-regexp-in-string "\r?\n" "⏎" text)))))))
 
 (defun agent-ui-table--wrap (cell width)
   "Return CELL, wider than WIDTH, as its lines in a column WIDTH wide.
@@ -438,8 +513,12 @@ Each is (TEXT
 . ITS-WIDTH): broken at spaces (`agent-ui-wrap'), at most
 `agent-ui-max-cell-lines' of them, the last ending with … if there's more.
 Only its start is wrapped, enough for those lines: a cell of megabytes as
-quickly as a sentence."
-  (mapcar (lambda (line) (cons line (string-width line))) (agent-ui-wrap-lines cell width)))
+quickly as a sentence.  A cell of several buttons: each kept whole
+\(`agent-ui-table--wrap-buttons')."
+  (mapcar (lambda (line) (cons line (string-width line)))
+          (if (and (agent-ui-table--button cell) (cdr (agent-ui-table--buttons cell)))
+              (agent-ui-table--wrap-buttons cell width)
+            (agent-ui-wrap-lines cell width))))
 
 (defvar agent-ui-table--layouts (make-hash-table :test #'eq :weakness 'key)
   "The layouts tables were drawn in, by their rows.
@@ -489,16 +568,16 @@ widths, alignments, buttons beside or under)."
          ;; Each cell measured once.
          (measured (mapcar (lambda (row) (mapcar #'string-width row)) rows))
          (cell-widths (agent-ui-table--cell-widths (mapcar #'string-width header) measured))
-         ;; Each column's widest button, kept whole (nil: there's none).
+         ;; Each column's widest button, kept whole (nil: there's none); a
+         ;; cell of several, its widest (the others wrapped under it).
          (buttons (let ((widest (make-vector n 0)) (any nil))
                     (cl-loop for row in rows
-                             for row-widths in measured
                              do (cl-loop for cell in row
-                                         for w in row-widths
                                          for i from 0
                                          when (agent-ui-table--button cell)
                                          do (setq any t)
-                                         (aset widest i (max w (aref widest i)))))
+                                         (aset widest i (max (agent-ui-table--widest-button cell)
+                                                             (aref widest i)))))
                     (and any (append widest nil))))
          ;; The columns that fit, each at its narrowest (the key column
          ;; whole, the others 8 wide, less when narrow): the others left
@@ -657,15 +736,20 @@ the whole table, its header, \"no rows yet\" and what's left out too."
                                              ;; In a still picture, its label alone: text.
                                              ((and button (plist-get ctx :still)))
                                              (button
-                                              ;; Its text alone, not the space around it.
-                                              (let ((start (+ from 1 left)) (end (+ from 1 left (length text))))
-                                                (push (list start end 'face 'agent-ui-action) marks)
-                                                (dolist (prop (agent-ui-table--button-props
-                                                               (agent-ui-table--fill (plist-get button :prompt) columns cells)
-                                                               (eq (plist-get button :submit) t)
-                                                               (plist-get button :help)
-                                                               origin))
-                                                  (push (list start end (car prop) (cadr prop)) marks))))
+                                              ;; Each button on this line (a cell of
+                                              ;; several, side by side) its own: its
+                                              ;; text alone, not the space around it.
+                                              (cl-loop
+                                               for (run-start run-end each) in (agent-ui-table--buttons text)
+                                               do (let ((start (+ from 1 left run-start))
+                                                        (end (+ from 1 left run-end)))
+                                                    (push (list start end 'face 'agent-ui-action) marks)
+                                                    (dolist (prop (agent-ui-table--button-props
+                                                                   (agent-ui-table--fill (plist-get each :prompt) columns cells)
+                                                                   (eq (plist-get each :submit) t)
+                                                                   (plist-get each :help)
+                                                                   origin))
+                                                      (push (list start end (car prop) (cadr prop)) marks)))))
                                              ((or face state)
                                               (push (list (1+ from) (1- (point)) 'face (or face state)) marks))))))
                             (when (and after (= k 0))
@@ -889,11 +973,12 @@ column (DESCENDING the other way); ROW-ACTIONS are buttons on each row
 putting a prompt with its cells into the session's prompt; ROW-OPEN makes
 the row itself one (a commit's line opening it); a cell can be one too,
 {\"button\": \"Plan it\", \"prompt\": \"Plan {Name}\"}: a column of buttons,
-under its header.  SELECT asks the user to pick rows (which to fix): marks
-before them, Send puts \"Answer to ID (QUESTION): their keys\" into your
-prompt."
+under its header; or a list of them, side by side in their column (a row's
+Show, Comment, Dismiss).  SELECT asks the user to pick rows (which to
+fix): marks before them, Send puts \"Answer to ID (QUESTION): their keys\"
+into your prompt."
   :props ((columns list "The columns' names (all \"\": no header, the rows alone)" :required t)
-          (rows list "The rows, each an array of cells: text, a number, true, false, null, or a button {\"button\": its label, \"prompt\", \"submit\", \"help\"}, the prompt's {Column} its row's cell")
+          (rows list "The rows, each an array of cells: text, a number, true, false, null, a button {\"button\": its label, \"prompt\", \"submit\", \"help\"}, the prompt's {Column} its row's cell, or a list of buttons (6 at most), side by side in their column")
           (key any "The column (index from 0, or name) whose cell identifies a row")
           (align list "Each column's alignment: left, right, center (numbers: right)")
           (sort any "The column (index from 0, or name) its rows are sorted by (s on a column in the canvas)")

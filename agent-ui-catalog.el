@@ -533,13 +533,13 @@
                         (:name "link" :status "running")])
                 "Publish"]))
  (table :name "table" :doc
-        "A table: COLUMNS (their names) and ROWS, fitting the width.\nROWS are arrays of cells: text, numbers, true, false, null; a cell too long\nfor its column is wrapped onto more lines in it; cells reading passed,\nfailed, running, pending... are coloured.  With KEY (a column's index or\nname), appending a row whose key is there replaces that row: append\n{\"rows\": [[\"parser\", \"failed\", \"1.2s\"]]}.  SORT orders its rows by a\ncolumn (DESCENDING the other way); ROW-ACTIONS are buttons on each row\nputting a prompt with its cells into the session's prompt; ROW-OPEN makes\nthe row itself one (a commit's line opening it); a cell can be one too,\n{\"button\": \"Plan it\", \"prompt\": \"Plan {Name}\"}: a column of buttons,\nunder its header.  SELECT asks the user to pick rows (which to fix): marks\nbefore them, Send puts \"Answer to ID (QUESTION): their keys\" into your\nprompt."
+        "A table: COLUMNS (their names) and ROWS, fitting the width.\nROWS are arrays of cells: text, numbers, true, false, null; a cell too long\nfor its column is wrapped onto more lines in it; cells reading passed,\nfailed, running, pending... are coloured.  With KEY (a column's index or\nname), appending a row whose key is there replaces that row: append\n{\"rows\": [[\"parser\", \"failed\", \"1.2s\"]]}.  SORT orders its rows by a\ncolumn (DESCENDING the other way); ROW-ACTIONS are buttons on each row\nputting a prompt with its cells into the session's prompt; ROW-OPEN makes\nthe row itself one (a commit's line opening it); a cell can be one too,\n{\"button\": \"Plan it\", \"prompt\": \"Plan {Name}\"}: a column of buttons,\nunder its header; or a list of them, side by side in their column (a row's\nShow, Comment, Dismiss).  SELECT asks the user to pick rows (which to\nfix): marks before them, Send puts \"Answer to ID (QUESTION): their keys\"\ninto your prompt."
         :props
         [(:name "columns" :kind "list" :doc
                 "The columns' names (all \"\": no header, the rows alone)"
                 :required t)
          (:name "rows" :kind "list" :doc
-                "The rows, each an array of cells: text, a number, true, false, null, or a button {\"button\": its label, \"prompt\", \"submit\", \"help\"}, the prompt's {Column} its row's cell")
+                "The rows, each an array of cells: text, a number, true, false, null, a button {\"button\": its label, \"prompt\", \"submit\", \"help\"}, the prompt's {Column} its row's cell, or a list of buttons (6 at most), side by side in their column")
          (:name "key" :kind "any" :doc
                 "The column (index from 0, or name) whose cell identifies a row")
          (:name "align" :kind "list" :doc
