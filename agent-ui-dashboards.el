@@ -1096,12 +1096,16 @@ called with its output (see `agent-ui-dashboards--output'), if it ends well
 \(exit 0); else its error is said.  COMPONENT: the id of the component it fills,
 its title saying it's loading (and how long) meanwhile (refreshing it: once
 it's taken `agent-ui-dashboard-loading-delay'), its data kept, its error said
-on it.  A query (its COMPONENT, else its COMMAND) still running isn't started
-again: nil then; the others are, each on its own.  TIMEOUT: seconds, it
-killed after them (an error).  Killed when DASHBOARD closes.  Returns its
+on it.  Several queries can fill one component: it's said loading while any
+of them runs.  A query (its COMMAND, and its COMPONENT) still running isn't
+started again: nil then; the others are, each on its own.  TIMEOUT: seconds,
+it killed after them (an error).  Killed when DASHBOARD closes.  Returns its
 process."
-  (let ((key (or component (if (stringp command) command (string-join command " "))))
-        (running (agent-ui-dashboards--running dashboard)))
+  ;; Its command, and its component: by its component alone, a second
+  ;; query filling the same one was never run (doom-pjlc).
+  (let* ((line (if (stringp command) command (string-join command " ")))
+         (key (if component (cons component line) line))
+         (running (agent-ui-dashboards--running dashboard)))
     (unless (gethash key running)
       (let* ((default-directory (agent-ui-dashboards--root dashboard))
              (name (format "agent-ui-dashboard-%s" (agent-ui-dashboards--name dashboard)))

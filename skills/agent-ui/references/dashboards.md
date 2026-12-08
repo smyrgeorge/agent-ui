@@ -52,8 +52,9 @@ title says it's loading and for how long (`⟳ loading, 1m 12s`; a refresh, once
 still shown; its failure (its exit, what it said; a timeout) is said on its title, until it goes well. A title its
 callback sets is kept (only the loading mark goes once it's done). A query still
 running isn't started again by the next fetch; the others are, each at its own pace: a slow one never holds the others.
-Several queries in one dashboard: one `agent-ui-dashboard-run` each, in the same `:fetch`. Without `:component`, its
-failure is said under the dashboard.
+Several queries in one dashboard: one `agent-ui-dashboard-run` each, in the same `:fetch`; several can fill one
+component (a table's rows, each from its own command), each given it as `:component`: it's said loading while any of
+them runs. Without `:component`, its failure is said under the dashboard.
 
 It's fetched only while it's shown (hidden, it waits; shown again, it's fetched at once). After you edit its file,
 the user presses `gR` on it to read it again.

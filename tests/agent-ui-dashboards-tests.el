@@ -794,6 +794,21 @@ loads again, its title as it was once it's done (doom-hgl)."
     (should (equal (plist-get (agent-ui-get "slow" :canvas canvas) :text) "slow done"))
     (should-not (agent-ui-test-aud-status canvas))))
 
+(ert-deftest agent-ui-dashboards/several-queries-fill-one-component ()
+  "Two queries filling one table (each :component it), a slow one started
+first: the quick one runs too, its row filled while the slow one runs, the
+table said loading meanwhile; then the slow one's row. By its component
+alone, the second query was never run, its row pending for ever (doom-pjlc)."
+  (agent-ui-test-aud-open "shared"
+    (let ((rows (lambda () (plist-get (agent-ui-get "sites" :canvas canvas) :rows))))
+      (should (agent-ui-test-wait-for (lambda () (memq 'status agent-ui-test-aud-calls)) 0.8))
+      (should-not (memq 'deploy agent-ui-test-aud-calls))
+      (should (equal (funcall rows) '(("a" "pending") ("b" "up"))))
+      (should (string-match-p "\\`Sites  ⟳ loading, [0-9]" (agent-ui-test-aud-title canvas "sites")))
+      (should (agent-ui-test-wait-for (lambda () (memq 'deploy agent-ui-test-aud-calls)) 3))
+      (should (equal (funcall rows) '(("a" "deployed") ("b" "up"))))
+      (should-not (agent-ui-test-aud-status canvas)))))
+
 (ert-deftest agent-ui-dashboards/a-quick-refresh-says-no-loading ()
   "A query's first run, its component empty: its title says it's loading at
 once. Refreshing it (its data shown): only once it's taken
@@ -809,7 +824,8 @@ never: its title didn't flicker \"⟳ loading, 0s\" at each one (doom-ht6.32)."
     (let ((agent-ui-dashboard-loading-delay 4)
           (titles nil))
       (agent-ui-dashboards--fetch dashboard)
-      (should (gethash "t" (agent-ui-dashboards--running dashboard)))
+      (should (gethash (cons "t" "sh -c if test -f slow; then sleep 2; fi; echo orders")
+                       (agent-ui-dashboards--running dashboard)))
       (should (agent-ui-test-wait-for (lambda ()
                                 (push (agent-ui-test-aud-title canvas "t") titles)
                                 (= (cl-count 'done agent-ui-test-aud-calls) 2))
