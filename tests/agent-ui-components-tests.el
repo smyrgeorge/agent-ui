@@ -19,8 +19,9 @@
     (let* ((type (agent-ui-type name))
            (example (append (list :type (symbol-name name)) (agent-ui-type-example type))))
       (should (agent-ui-type-example type))
-      (should (equal (agent-ui-type-file type)
-                     (expand-file-name (format "agent-ui-%s.el" name) agent-ui-test-root)))
+      ;; Its own file, compiled or not (`make compile' before `make test').
+      (should (equal (file-name-sans-extension (agent-ui-type-file type))
+                     (expand-file-name (format "agent-ui-%s" name) agent-ui-test-root)))
       (dolist (width '(20 60 200))
         (let ((text (agent-ui-render example (agent-ui-context :width width))))
           (should-not (string-match-p "⚠" text))
