@@ -82,8 +82,17 @@ draws."
 That's while it's in no window (the minibuffer open: once it's closed):
 shows it, without selecting it.  By default, in its session's pane
 \(`agent-ui-pane-display'); `agent-ui-display-canvas' shows it as
-`display-buffer' would."
+`display-buffer' would.  A package showing some canvases its own way
+adds to `agent-ui-display-functions' instead."
   :type 'function :group 'agent-ui)
+
+(defvar agent-ui-display-functions nil
+  "Called in turn with a canvas's buffer to show, until one returns non-nil.
+That one has shown it, or keeps it out of windows on purpose (a package's
+own canvases, such as its agents'); none did: `agent-ui-display-function'
+shows it.  A package adds to it with `add-hook' rather than wrapping
+`agent-ui-display-function': two packages each wrapping whatever is there
+wrap each other, once one takes it over again, and no canvas opens.")
 
 (defvar agent-ui-canvas-hook nil
   "Run in a canvas's buffer once it's made.")
@@ -492,8 +501,21 @@ Waiting again while another is still open (one opened from it)."
       (with-demoted-errors "Agent UI: %S"
         (agent-ui-after-minibuffer function)))))
 
+(defun agent-ui-display (canvas)
+  "CANVAS, a canvas's buffer, shown as Agent UI shows one in no window.
+By the first of `agent-ui-display-functions' to return non-nil; none did:
+by `agent-ui-display-function'.  That bound to `ignore' (a change drawn,
+not to be seen yet): nothing, those functions not called either.  For
+example, a canvas of yours brought back as Agent UI would:
+
+  (unless (get-buffer-window canvas t)
+    (agent-ui-display canvas))"
+  (unless (eq agent-ui-display-function #'ignore)
+    (or (run-hook-with-args-until-success 'agent-ui-display-functions canvas)
+        (funcall agent-ui-display-function canvas))))
+
 (defun agent-ui--display (buffer)
-  "BUFFER, a canvas in no window, shown (`agent-ui-display-function').
+  "BUFFER, a canvas in no window, shown (`agent-ui-display').
 While the minibuffer is open, once it's closed, if it's still in none.
 Its pane not opening (tiling's \"No room for another pane\") isn't an error: its
 components are drawn and go on, it's said (`agent-ui--hidden'), and tried
@@ -507,7 +529,10 @@ again at its next change."
          ;; canvas's new component was then drawn there (a session's start
          ;; replaced by it).
          (let ((hidden (condition-case err
-                           (progn (save-current-buffer (funcall display buffer)) nil)
+                           (progn (save-current-buffer
+                                    (let ((agent-ui-display-function display))
+                                      (agent-ui-display buffer)))
+                                  nil)
                          (error (error-message-string err)))))
            (with-current-buffer buffer
              (when (and hidden (not agent-ui--hidden))

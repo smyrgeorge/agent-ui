@@ -108,6 +108,33 @@ trust through `agent-ui-trust-root-function`.
 | `(agent-ui-forget-project ROOT)` | Stops trusting it. `M-x agent-ui-forget-project`: the trusted ones to pick from. |
 | `(agent-ui-trusted-projects)` | The trusted projects, `((ROOT . TIME) ...)`, the latest first. |
 
+## Where a canvas opens
+
+A canvas in no window opens when a new component is shown on it: by the first of `agent-ui-display-functions` that
+takes it, else by `agent-ui-display-function` (in its session's pane). A package that shows some canvases its own way
+(its agents', in a place of its own) adds a function to the hook: called with the canvas's buffer, it returns non-nil
+for one it took, shown or kept out of windows on purpose, and nil for the others. Add to the hook rather than wrapping
+`agent-ui-display-function`: two packages that each wrap whatever is there end up wrapping each other, and no canvas
+opens.
+
+| Function | What it does |
+|---|---|
+| `(agent-ui-display CANVAS)` | Shows CANVAS, a canvas's buffer, as Agent UI does: the hook's functions, then the display function. |
+
+`agent-ui-display-function` bound to `ignore` around a change draws it without showing the canvas, the hook's
+functions not called either.
+
+```elisp
+(defun my-display-canvas (canvas)
+  "My agents' canvases in my own window, not their session's pane."
+  (when-let* ((session (agent-ui-canvas-session canvas))
+              ((my-agent-p session)))
+    (my-show canvas)
+    t))
+
+(add-hook 'agent-ui-display-functions #'my-display-canvas)
+```
+
 ## Helpers
 
 What Agent UI draws with, for code of your own that shows things beside it:
@@ -129,6 +156,7 @@ What Agent UI draws with, for code of your own that shows things beside it:
 | `agent-ui-removed-functions` | In a canvas, with a component's id once it's gone (removed, or its canvas killed). |
 | `agent-ui-changed-hook` | In a canvas, when its components change: shown, updated, appended to, removed, cleared. |
 | `agent-ui-title-changed-hook` | In a canvas, once its title changed: its lone panel's, or the one given it. |
+| `agent-ui-display-functions` | With a canvas's buffer in no window, a new component shown on it: the first to return non-nil has taken it ([Where a canvas opens](#where-a-canvas-opens)). |
 | `agent-ui-question-waiting-functions` | With the session's buffer, the canvas and the question's id, when a turn ends with a question waiting. |
 | `agent-ui-dashboard-open-hook` | In a project dashboard's canvas, once it has opened (not when it's only shown again). |
 | `agent-ui-bug-filed-functions` | With the issue's id, its title, whether it's new and the issues' directory, once a bug is filed. |

@@ -567,7 +567,7 @@ Its canvas's pane shown and selected, the cursor on its component.  A
     (when (and id (nth 1 target))
       (ignore-error agent-ui-error (agent-ui-reveal id canvas)))
     (let ((window (or (get-buffer-window canvas)
-                      (progn (funcall agent-ui-display-function canvas)
+                      (progn (agent-ui-display canvas)
                              (get-buffer-window canvas)))))
       (when window
         (select-window window))

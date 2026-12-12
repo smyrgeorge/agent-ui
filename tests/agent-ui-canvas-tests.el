@@ -240,6 +240,46 @@ it. It alone is nothing shown (`agent-ui-canvas-shows-p')."
       (agent-ui-show '(:id "c" :type "meter"))
       (should (= (length agent-ui-test-auc-displayed) 2)))))
 
+(ert-deftest agent-ui-canvas/shown-by-the-display-function-that-takes-it ()
+  "Packages' display functions (`agent-ui-display-functions'), each added
+again and again (as it loads, as it starts an agent), each tried once, in
+turn: the first that takes a canvas shows it (or keeps it out of windows),
+the others go on to `agent-ui-display-function'.  None wraps another's: two
+packages each wrapping whatever was there wrapped each other, and no
+canvas opened (Lisp nesting exceeds `max-lisp-eval-depth').  The display
+function bound to `ignore' around a change: none of them tried."
+  (agent-ui-test-auc
+    (let* ((tried nil)
+           (taker nil)
+           (agent-ui-display-functions nil)
+           (workflow (lambda (_canvas) (push 'workflow tried) (eq taker 'workflow)))
+           (workspace (lambda (_canvas) (push 'workspace tried) (eq taker 'workspace))))
+      (dolist (function (list workspace workflow workspace workflow))
+        (add-hook 'agent-ui-display-functions function))
+      ;; Neither takes it: Agent UI's display function.
+      (agent-ui-show '(:id "a" :type "meter"))
+      (should (equal (reverse tried) '(workflow workspace)))
+      (should (equal agent-ui-test-auc-displayed (list canvas)))
+      ;; The second takes it: the display function not called.
+      (setq tried nil taker 'workspace)
+      (agent-ui-show '(:id "b" :type "meter"))
+      (should (equal (reverse tried) '(workflow workspace)))
+      (should (equal agent-ui-test-auc-displayed (list canvas)))
+      ;; The first takes it: the second not tried.
+      (setq tried nil taker 'workflow)
+      (agent-ui-show '(:id "c" :type "meter"))
+      (should (equal tried '(workflow)))
+      ;; Shown but not to be seen.
+      (setq tried nil taker nil)
+      (let ((agent-ui-display-function #'ignore))
+        (agent-ui-show '(:id "d" :type "meter")))
+      (should-not tried)
+      (should (equal agent-ui-test-auc-displayed (list canvas)))
+      ;; Called as Agent UI calls them, by the packages too.
+      (agent-ui-display canvas)
+      (should (equal (reverse tried) '(workflow workspace)))
+      (should (equal agent-ui-test-auc-displayed (list canvas canvas))))))
+
 (ert-deftest agent-ui-canvas/shown-without-the-focus ()
   (agent-ui-test-auc
     (let ((agent-ui-display-function #'agent-ui-display-canvas))

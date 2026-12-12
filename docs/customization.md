@@ -33,7 +33,7 @@ to bind one with `let` before that, `(require 'agent-ui-parts)` first ([Getting 
 | `agent-ui-spinner-pulse` | `8` | Animation ticks over which the spinner's colour glows brighter and dimmer. nil: no glow (frames that move need none). |
 | `agent-ui-default-width` | `80` | The width components are drawn at while their canvas isn't in a window. |
 | `agent-ui-default-canvas` | `"default"` | The canvas used when none is named and no session is found. |
-| `agent-ui-display-function` | `agent-ui-pane-display` | Called with a canvas's buffer to show it when a new component is shown on it while it's in no window: a session's canvas in its session's pane. `agent-ui-display-canvas`: as `display-buffer` would. |
+| `agent-ui-display-function` | `agent-ui-pane-display` | Called with a canvas's buffer to show it when a new component is shown on it while it's in no window: a session's canvas in its session's pane. `agent-ui-display-canvas`: as `display-buffer` would. A package's own canvases: `agent-ui-display-functions` ([Where a canvas opens](lisp.md#where-a-canvas-opens)). |
 | `agent-ui-max-components` | `100` | The most components a canvas holds; showing one more is an error. |
 | `agent-ui-max-rows` | `500` | The most rows (a table's, a heatmap's) or values (a chart's) a component draws. |
 | `agent-ui-max-chars` | `20000` | The most characters a component's drawing has; the rest is left out, with a line saying so. A question's buttons (Answer, Send, Approve) are kept, what's above them cut. |
