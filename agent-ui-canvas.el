@@ -294,6 +294,14 @@ Its commands are its parts' (quoted: defined in the files after this one)."
 
 \\{agent-ui-canvas-mode-map}"
   (setq-local truncate-lines t
+              ;; Its lines are cut, not wrapped, and left to right (its
+              ;; layout: a border's left side on the left): said so, Emacs
+              ;; redisplays only what changed.  With either open (word-wrap
+              ;; on, Doom's default; a paragraph's direction looked up),
+              ;; every line in sight was laid out again at each change, an
+              ;; animation's frame, their images looked up again.
+              word-wrap nil
+              bidi-paragraph-direction 'left-to-right
               buffer-undo-list t
               cursor-in-non-selected-windows nil)
   (setq agent-ui--entries (make-hash-table :test #'equal))

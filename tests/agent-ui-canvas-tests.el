@@ -1266,6 +1266,24 @@ other buffer untouched (a session's start was replaced by a component)."
               (should (equal (buffer-string) "Other text.\n"))))
         (kill-buffer other)))))
 
+;; doom-ht6.172
+(ert-deftest agent-ui-canvas/a-canvas-redisplays-only-what-changed ()
+  "A canvas's lines are cut, not wrapped, and left to right, whatever the
+defaults: with words wrapped (Doom's default) or a paragraph's direction
+looked up, Emacs laid out every line in sight again at each change (an
+animation's frame), not only those that changed (try_window_id)."
+  (let ((wrap (default-value 'word-wrap))
+        (direction (default-value 'bidi-paragraph-direction)))
+    (unwind-protect
+        (progn
+          (setq-default word-wrap t bidi-paragraph-direction nil)
+          (with-temp-buffer
+            (agent-ui-canvas-mode)
+            (should truncate-lines)
+            (should-not word-wrap)
+            (should (eq bidi-paragraph-direction 'left-to-right))))
+      (setq-default word-wrap wrap bidi-paragraph-direction direction))))
+
 (ert-deftest agent-ui-canvas/a-canvas-made ()
   (agent-ui-test-auc
     (should (equal (buffer-name canvas) (format "Agent UI: %s" agent-ui-default-canvas)))
