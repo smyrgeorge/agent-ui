@@ -80,6 +80,7 @@ shown there again."
 (declare-function agent-ui-source-check "agent-ui-source" (source))
 ;; Only in an Emacs built with images: called if it's there.
 (declare-function image-flush "ext:image.c")
+(declare-function image-cache-size "ext:image.c")
 
 (defcustom agent-ui-display-function #'agent-ui-pane-display
   "Called with a canvas's buffer when a new component is shown in it.
@@ -894,18 +895,38 @@ not the buffer: they're for comparing it with the next frame's."
 ;; `image-cache-eviction-delay' (300 s): a component drawn again with another
 ;; image (an animation's frame, a source's update) left the one it replaced
 ;; there, an animated one seconds' worth of them (a panel's row of a
-;; spinner and a graph: 4 GB, then Emacs froze 13 s clearing them).  An
-;; image the canvas replaced, shown nowhere in it since, is flushed from the
-;; cache, `agent-ui--image-flush-delay' later, with the others replaced by
-;; then: flushing an image garbages its frame (all of it drawn again,
-;; Bug#6426), not to be done each frame.
+;; spinner and a graph: 4 GB, then Emacs froze 13 s clearing them).  So the
+;; images canvases replace are flushed from the cache, once shown in none.
+;; But flushing one garbages its frame (all of its windows drawn again,
+;; Bug#6426), and one that comes back is rendered anew: a bar without an
+;; end has its block's places again and again, a countdown and a timeline
+;; a new image each second.  Flushed every 2 s, the frame was drawn whole
+;; every 2 s, the bar's block rendered again each time round.  They're
+;; flushed together, once a minute, those replaced over a minute ago (an
+;; animation's frames repeating within it stay in the cache); and all at
+;; once when the cache has grown by `agent-ui--image-flush-bytes' (big
+;; images made fast, as that panel's were).
 
-(defconst agent-ui--image-flush-delay 2
-  "Seconds from an image replaced in a canvas to its flush, with others.")
+(defconst agent-ui--image-flush-check 2
+  "Seconds between checks of the images canvases replaced, while there are.")
 
-(defvar-local agent-ui--replaced-images nil
-  "Images the canvas replaced since its last flush: their specs.")
-(defvar-local agent-ui--image-flush-timer nil)
+(defconst agent-ui--image-flush-interval 60
+  "Seconds between flushes of replaced images, the image cache not growing.
+Those flushed then were replaced this long ago, at least.")
+
+(defconst agent-ui--image-flush-bytes (* 64 1024 1024)
+  "Bytes the image cache grows by that flush the replaced images at once.")
+
+(defvar agent-ui--images-replaced (make-hash-table :test #'equal)
+  "Images canvases replaced, not flushed yet: spec -> when last replaced.")
+
+(defvar agent-ui--images-timer nil
+  "The timer of the next check of the images replaced, while there are.")
+
+(defvar agent-ui--images-flushed nil
+  "When replaced images were last flushed, the image cache's least size since.
+\(TIME . BYTES): the cache grown by `agent-ui--image-flush-bytes' from BYTES
+flushes them at once.")
 
 (defun agent-ui--display-image (display)
   "The image a DISPLAY property shows: its spec, or nil.
@@ -923,34 +944,64 @@ DISPLAY is (image ...), or display specs with one: a slice's
       (setq pos (next-single-property-change pos 'display nil end)))
     images))
 
+(defun agent-ui--images-shown ()
+  "The images shown in the canvases: a table of their specs."
+  (let ((shown (make-hash-table :test #'equal)))
+    (dolist (canvas (agent-ui-canvases))
+      (with-current-buffer canvas
+        (save-restriction
+          (widen)
+          (dolist (image (agent-ui--images-in (point-min) (point-max)))
+            (puthash image t shown)))))
+    shown))
+
 (defun agent-ui--replacing (start end)
   "The current canvas's text from START to END about to go: its images kept.
-Flushed from Emacs's image cache with the others replaced by then,
-`agent-ui--image-flush-delay' later, if shown nowhere in the canvas then
-\(`agent-ui--flush-images')."
+Flushed from Emacs's image cache with the others canvases replaced, when
+it's time and they're shown in none (`agent-ui--images-check').  One
+replaced again (an animation's frame coming back) is kept anew."
   (when-let* (((fboundp 'image-flush))
               (images (agent-ui--images-in start end)))
-    (setq agent-ui--replaced-images (nconc images agent-ui--replaced-images))
-    (unless (timerp agent-ui--image-flush-timer)
-      (setq agent-ui--image-flush-timer
-            (run-with-timer agent-ui--image-flush-delay nil #'agent-ui--flush-images (current-buffer))))))
+    (let ((now (funcall agent-ui-clock)))
+      (dolist (image images)
+        (puthash image now agent-ui--images-replaced)))
+    (unless (timerp agent-ui--images-timer)
+      ;; None kept until now: the cache's growth counted from here.
+      (setq agent-ui--images-flushed (cons (car agent-ui--images-flushed) (image-cache-size))
+            agent-ui--images-timer
+            (run-with-timer agent-ui--image-flush-check nil #'agent-ui--images-check)))))
 
-(defun agent-ui--flush-images (buffer)
-  "Flush from Emacs's image cache the images canvas BUFFER replaced.
-Those shown nowhere in it now (an image `equal' to one shown is the
-same to the cache), each once."
-  (when (buffer-live-p buffer)
-    (with-current-buffer buffer
-      (let ((kept (make-hash-table :test #'equal)))
-        (dolist (image (agent-ui--images-in (point-min) (point-max)))
-          (puthash image t kept))
-        (dolist (image agent-ui--replaced-images)
-          (unless (gethash image kept)
-            (puthash image t kept)
+(defun agent-ui--images-check ()
+  "Flush from Emacs's image cache the images canvases replaced, when it's time.
+Checked every `agent-ui--image-flush-check' seconds while there are some.
+The cache grown by `agent-ui--image-flush-bytes' since the last flush: all
+of them.  Else, `agent-ui--image-flush-interval' after the last flush,
+those replaced that long ago: an animation's frames repeating sooner (a
+bar's block) stay in the cache.  Never one shown in a canvas (an image
+`equal' to one shown is the same to the cache): it's no longer kept."
+  (setq agent-ui--images-timer nil)
+  (let* ((now (funcall agent-ui-clock))
+         (size (image-cache-size))
+         (least (min size (or (cdr agent-ui--images-flushed) size)))
+         (grown (>= (- size least) agent-ui--image-flush-bytes))
+         (old (- now agent-ui--image-flush-interval))
+         (last (car agent-ui--images-flushed))
+         (images (when (or grown (not last) (<= last old))
+                   (cl-loop for image being the hash-keys of agent-ui--images-replaced
+                            using (hash-values replaced)
+                            when (or grown (<= replaced old)) collect image))))
+    (setq agent-ui--images-flushed (cons last least))
+    (when images
+      (let ((shown (agent-ui--images-shown)))
+        (dolist (image images)
+          (remhash image agent-ui--images-replaced)
+          (unless (gethash image shown)
             (with-demoted-errors "Agent UI: flushing a replaced image: %S"
-              (image-flush image t))))
-        (setq agent-ui--replaced-images nil
-              agent-ui--image-flush-timer nil)))))
+              (image-flush image t)))))
+      (setq agent-ui--images-flushed (cons now (image-cache-size))))
+    (unless (zerop (hash-table-count agent-ui--images-replaced))
+      (setq agent-ui--images-timer
+            (run-with-timer agent-ui--image-flush-check nil #'agent-ui--images-check)))))
 
 (defun agent-ui--line-starts (text)
   "Where TEXT's lines start, and one past its end: a vector, from 0."

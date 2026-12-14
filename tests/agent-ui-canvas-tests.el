@@ -1101,67 +1101,193 @@ when nothing was drawn."
           (should (= drawn 2))
           (should (= shown 2)))))))
 
-;; doom-ht6.171
+;; doom-ht6.171, doom-ijuj.13
+(defmacro agent-ui-test-auc-images (&rest body)
+  "BODY with the images canvases replaced as none yet, the time `now' (from
+100), the image cache `cache' bytes big, and `flushed' the images flushed
+\(their :data, each with its frame), the last first.  Also a `picture' type,
+an SVG W wide."
+  (declare (indent 0))
+  `(let ((agent-ui--images-replaced (make-hash-table :test #'equal))
+         (agent-ui--images-timer nil)
+         (agent-ui--images-flushed nil)
+         (now 100.0)
+         (cache 0)
+         (flushed nil))
+     (agent-ui-define picture "An SVG W wide." :props ((w number "Width" :default 10))
+       :text (lambda (props _ctx)
+               (propertize "pic" 'display (list 'image :type 'svg :scale 1
+                                                :data (agent-ui-test-auc-picture-data (plist-get props :w))))))
+     (cl-letf* ((agent-ui-clock (lambda () now))
+                ((symbol-function 'image-cache-size) (lambda () cache))
+                ((symbol-function 'image-flush)
+                 (lambda (spec &optional frame) (push (cons (plist-get (cdr spec) :data) frame) flushed))))
+       (unwind-protect (progn ,@body)
+         (when (timerp agent-ui--images-timer)
+           (cancel-timer agent-ui--images-timer))))))
+
+(defun agent-ui-test-auc-check ()
+  "The replaced images' check, run now rather than by its timer."
+  (should (timerp agent-ui--images-timer))
+  (cancel-timer agent-ui--images-timer)
+  (agent-ui--images-check))
+
+(defun agent-ui-test-auc-picture-data (w)
+  "The :data of an SVG `picture' W wide."
+  (format "<svg width=\"%s\" height=\"16\"/>" w))
+
 (ert-deftest agent-ui-canvas/a-replaced-image-flushed ()
   "An image a component's redraw replaced (an update, an animation's frame):
 flushed from Emacs's image cache, which kept it 300 s (an animated panel's
-row: 4 GB), once shown nowhere in the canvas.  With the others replaced by
-then, `agent-ui--image-flush-delay' later: a flush garbages the frame (all
-of it drawn again), not done each frame.  One still shown, `equal' to it,
-kept."
+row: 4 GB), once shown in no canvas.  Not at the next check, 2 s later: a
+flush garbages the frame (all of it drawn again); a minute after it was
+replaced, with the others replaced by then.  One still shown, `equal' to
+it, kept."
   (agent-ui-test-auc
-    (agent-ui-define picture "An SVG W wide." :props ((w number "Width" :default 10))
-      :text (lambda (props _ctx)
-              (propertize "pic" 'display (list 'image :type 'svg :scale 1
-                                               :data (format "<svg width=\"%s\" height=\"16\"/>" (plist-get props :w))))))
-    (agent-ui-define blinker "A still line, then an SVG as wide as its tick." :animated t
-      :text (lambda (_props ctx)
-              (concat "still\n" (propertize "pic" 'display (list 'image :type 'svg :scale 1
-                                                                 :data (format "<svg width=\"%s\" height=\"16\"/>"
-                                                                               (plist-get ctx :tick)))))))
-    (let ((flushed nil))
-      (cl-letf (((symbol-function 'image-flush)
-                 (lambda (spec &optional frame) (push (cons (plist-get (cdr spec) :data) frame) flushed))))
-        (agent-ui-show '(:id "a" :type "picture" :w 10))
-        (agent-ui-show '(:id "b" :type "picture" :w 20))
-        (with-current-buffer canvas
-          (agent-ui--flush)
-          (should-not agent-ui--replaced-images)
-          ;; a's 10 replaced (shown nowhere since), b's 20 too (but a shows
-          ;; one equal to it): a flush later, for both.
-          (agent-ui-update "a" '(:w 20))
-          (agent-ui-update "b" '(:w 30))
-          (agent-ui--flush)
-          (should (= (length agent-ui--replaced-images) 2))
-          (should (timerp agent-ui--image-flush-timer))
-          (should-not flushed)
-          (cancel-timer agent-ui--image-flush-timer)
-          (agent-ui--flush-images canvas)
-          ;; On every frame (t): the canvas may be shown in any.
-          (should (equal flushed '(("<svg width=\"10\" height=\"16\"/>" . t))))
-          (should-not agent-ui--replaced-images)
-          (should-not agent-ui--image-flush-timer)
-          ;; Removed: its image too.
-          (setq flushed nil)
-          (agent-ui-remove "b")
-          (cancel-timer agent-ui--image-flush-timer)
-          (agent-ui--flush-images canvas)
-          (should (equal flushed '(("<svg width=\"30\" height=\"16\"/>" . t))))
-          ;; An animation's frames: each replaced image kept to flush, its
-          ;; line alone put in (the still one not replaced).
-          (setq flushed nil)
-          (agent-ui-show '(:id "blink" :type "blinker"))
-          (agent-ui--flush)
-          (save-window-excursion
-            (switch-to-buffer canvas)
-            (let ((agent-ui-animation-share 1000))
-              (dotimes (_ 3) (agent-ui--frame canvas))))
-          (should (equal (sort (mapcar (lambda (image) (plist-get (cdr image) :data)) agent-ui--replaced-images) #'string<)
-                         '("<svg width=\"0\" height=\"16\"/>" "<svg width=\"1\" height=\"16\"/>"
-                           "<svg width=\"2\" height=\"16\"/>")))
-          (cancel-timer agent-ui--image-flush-timer)
-          (agent-ui--flush-images canvas)
-          (should (= (length flushed) 3)))))))
+    (agent-ui-test-auc-images
+      (agent-ui-show '(:id "a" :type "picture" :w 10))
+      (agent-ui-show '(:id "b" :type "picture" :w 20))
+      (with-current-buffer canvas
+        (agent-ui--flush)
+        (should (zerop (hash-table-count agent-ui--images-replaced)))
+        ;; a's 10 replaced (shown nowhere since), b's 20 too (but a shows
+        ;; one equal to it).
+        (agent-ui-update "a" '(:w 20))
+        (agent-ui-update "b" '(:w 30))
+        (agent-ui--flush)
+        (should (= (hash-table-count agent-ui--images-replaced) 2))
+        ;; 2 s later: none flushed (it was every 2 s), checked again later.
+        (cl-incf now 2)
+        (agent-ui-test-auc-check)
+        (should-not flushed)
+        (should (timerp agent-ui--images-timer))
+        ;; A minute after they were replaced: on every frame (t), the canvas
+        ;; may be shown in any.
+        (cl-incf now 58)
+        (agent-ui-test-auc-check)
+        (should (equal flushed `((,(agent-ui-test-auc-picture-data 10) . t))))
+        (should (zerop (hash-table-count agent-ui--images-replaced)))
+        (should-not agent-ui--images-timer)
+        ;; Removed: its image too, a minute after that flush.
+        (setq flushed nil)
+        (agent-ui-remove "b")
+        (cl-incf now 30)
+        (agent-ui-test-auc-check)
+        (should-not flushed)
+        (cl-incf now 30)
+        (agent-ui-test-auc-check)
+        (should (equal flushed `((,(agent-ui-test-auc-picture-data 30) . t))))))))
+
+(ert-deftest agent-ui-canvas/a-minutes-replaced-images-flushed-together ()
+  "Images replaced one each second (a countdown's, a timeline's): flushed
+together, once a minute (each flush draws the whole frame again), those
+replaced a minute ago at least."
+  (agent-ui-test-auc
+    (agent-ui-test-auc-images
+      (agent-ui-show '(:id "a" :type "picture" :w 0))
+      (with-current-buffer canvas
+        (agent-ui--flush)
+        (let ((flushes 0))
+          (dotimes (second 180)
+            (setq flushed nil)
+            (agent-ui-update "a" `(:w ,(1+ second)))
+            (agent-ui--flush)
+            (cl-incf now 1)
+            (when (zerop (% second 2))
+              (agent-ui-test-auc-check))
+            (when flushed
+              (cl-incf flushes)
+              ;; Those replaced over a minute ago, all of them.
+              (should (cl-every (lambda (image)
+                                  (<= (string-to-number (substring (car image) 12)) (- second 59)))
+                                flushed))))
+          ;; In 3 minutes: 2 flushes (the first a minute after the first
+          ;; image), not 90.
+          (should (= flushes 2))
+          (should (<= (hash-table-count agent-ui--images-replaced) 120)))))))
+
+(ert-deftest agent-ui-canvas/an-animations-repeating-images-kept ()
+  "An animation's frames that come back (a bar without an end: its block's
+places, again and again) stay in the image cache while it runs, not
+flushed and rendered anew; once it's stopped, flushed a minute after."
+  (agent-ui-test-auc
+    (agent-ui-test-auc-images
+      (agent-ui-define cycler "A still line, then one of 3 SVGs by its tick." :animated t
+        :text (lambda (_props ctx)
+                (concat "still\n" (propertize "pic" 'display
+                                              (list 'image :type 'svg :scale 1
+                                                    :data (agent-ui-test-auc-picture-data (% (plist-get ctx :tick) 3)))))))
+      (agent-ui-show '(:id "c" :type "cycler"))
+      (with-current-buffer canvas
+        (agent-ui--flush)
+        (save-window-excursion
+          (switch-to-buffer canvas)
+          (let ((agent-ui-animation-share 1000))
+            ;; 3 minutes of frames, a check every 2 s.
+            (dotimes (i 900)
+              (agent-ui--frame canvas)
+              (cl-incf now 0.2)
+              (when (zerop (% i 10))
+                (agent-ui-test-auc-check)))))
+        (should-not flushed)
+        (should (<= (hash-table-count agent-ui--images-replaced) 3))
+        ;; Stopped: the 2 not shown flushed a minute after.
+        (agent-ui-show '(:id "c" :type "picture" :w 99))
+        (agent-ui--flush)
+        (cl-incf now 61)
+        (agent-ui-test-auc-check)
+        (should (= (length flushed) 3))
+        (should (zerop (hash-table-count agent-ui--images-replaced)))))))
+
+(ert-deftest agent-ui-canvas/replaced-images-flushed-at-once-when-the-cache-grows ()
+  "The image cache grown by `agent-ui--image-flush-bytes' (big images, made
+fast, as an animated panel's row was: 50 MB a second): the images replaced
+flushed at the next check, whenever they were replaced."
+  (agent-ui-test-auc
+    (agent-ui-test-auc-images
+      (agent-ui-show '(:id "a" :type "picture" :w 10))
+      (with-current-buffer canvas
+        (agent-ui--flush)
+        (setq cache 1000)
+        (agent-ui-update "a" '(:w 20))
+        (agent-ui--flush)
+        ;; Grown, but not by as much: kept.
+        (cl-incf cache (1- agent-ui--image-flush-bytes))
+        (cl-incf now 2)
+        (agent-ui-test-auc-check)
+        (should-not flushed)
+        ;; Emacs evicted some (the cache smaller): grown counted from there.
+        (setq cache 500)
+        (cl-incf now 2)
+        (agent-ui-test-auc-check)
+        (agent-ui-update "a" '(:w 30))
+        (agent-ui--flush)
+        (setq cache (+ 500 agent-ui--image-flush-bytes))
+        (cl-incf now 2)
+        (agent-ui-test-auc-check)
+        (should (equal (sort (mapcar #'car flushed) #'string<)
+                       (list (agent-ui-test-auc-picture-data 10) (agent-ui-test-auc-picture-data 20))))
+        (should (zerop (hash-table-count agent-ui--images-replaced)))))))
+
+(ert-deftest agent-ui-canvas/a-replaced-image-shown-in-another-canvas-kept ()
+  "An image replaced in a canvas, `equal' to one another canvas shows: not
+flushed (the same to the image cache), and no longer kept to flush."
+  (agent-ui-test-auc
+    (agent-ui-test-auc-images
+      (let ((other (agent-ui-canvas "test-other-canvas")))
+        (unwind-protect
+            (progn
+              (agent-ui-show '(:id "o" :type "picture" :w 10) :canvas other)
+              (agent-ui-show '(:id "a" :type "picture" :w 10))
+              (with-current-buffer canvas
+                (agent-ui--flush)
+                (agent-ui-update "a" '(:w 20))
+                (agent-ui--flush)
+                (cl-incf now 60)
+                (agent-ui-test-auc-check)
+                (should-not flushed)
+                (should (zerop (hash-table-count agent-ui--images-replaced)))))
+          (kill-buffer other))))))
 
 (ert-deftest agent-ui-canvas/timers-stopped-when-killed ()
   (agent-ui-test-auc
