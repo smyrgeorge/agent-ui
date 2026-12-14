@@ -425,6 +425,42 @@ started, every later component failing the same way)."
       (should (equal (agent-ui-test-auc-text)
                      (format "0/10 w%d\n\n" (1- (window-max-chars-per-line))))))))
 
+(ert-deftest agent-ui-canvas/out-of-its-window-drawn-for-it ()
+  "A canvas no window shows (another tab in its pane) still changes, a
+run's boxes every second: drawn for the window it was last in, not at the
+default width, then drawn again at its window's as it showed it, its
+panels widening each time it was shown.  Shown there again: nothing drawn
+again.  Never in a window, at the default width: drawn for its window as
+it's first shown, not `agent-ui-redraw-delay' later (its narrow drawing
+shown first)."
+  (agent-ui-test-auc
+    (let ((agent-ui-default-width 33)
+          (other (get-buffer-create "*test-other*")))
+      (unwind-protect
+          (save-window-excursion
+            (delete-other-windows)
+            (agent-ui-show '(:id "a" :type "meter" :wide t))
+            (should (equal (agent-ui-test-auc-text) "0/10 w33\n\n"))
+            (let ((width (agent-ui-window-columns (selected-window))))
+              (should-not (= width 33))
+              ;; First shown: drawn for its window at once.
+              (set-window-buffer (selected-window) canvas)
+              (agent-ui-test-auc-shown (selected-window))
+              (should (equal (agent-ui-test-auc-text) (format "0/10 w%d\n\n" width)))
+              ;; Another tab shown in its window, then it changes.
+              (set-window-buffer (selected-window) other)
+              (agent-ui-update "a" '(:value 1))
+              (agent-ui-test-auc-flush)
+              (should (equal (agent-ui-test-auc-text) (format "1/10 w%d\n\n" width)))
+              ;; Its tab shown again: as it was, nothing drawn again.
+              (let ((draws agent-ui-test-auc-draws))
+                (set-window-buffer (selected-window) canvas)
+                (agent-ui-test-auc-shown (selected-window))
+                (agent-ui--size-changed (selected-window))
+                (agent-ui-test-auc-flush)
+                (should (= agent-ui-test-auc-draws draws)))))
+        (kill-buffer other)))))
+
 ;; ====== UPDATES ======
 
 (ert-deftest agent-ui-canvas/to-its-windows-last-column-in-the-gui ()

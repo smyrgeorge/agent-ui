@@ -63,7 +63,9 @@ draws."
   :type 'number :group 'agent-ui)
 
 (defcustom agent-ui-default-width 80
-  "The width components are drawn at while their canvas isn't in a window."
+  "The width components are drawn at while their canvas was never in a window.
+Out of one it was in, they're drawn for that window, as it's most likely
+shown there again."
   :type 'natnum :group 'agent-ui)
 
 (defcustom agent-ui-max-components 100
@@ -213,6 +215,9 @@ until it's drawn otherwise."
   "This canvas's animated components' ids, as of its last change.")
 (defvar-local agent-ui--tick 0 "Counts animation frames.")
 (defvar-local agent-ui--width nil "The width its components were drawn at.")
+(defvar-local agent-ui--last-window nil
+  "The context of the window it was last drawn for, its tick aside, or nil.
+Out of a window, it's drawn for that one (see OUT OF ITS WINDOW).")
 (defvar-local agent-ui--cell nil
   "The size of a character cell its components were drawn for, in pixels:
 \(WIDTH HEIGHT) (their images, their glyphs evened out are sized from it).")
@@ -568,25 +573,44 @@ THE GUI AT ONCE)."
       (get-buffer-window (current-buffer))
       (get-buffer-window (current-buffer) t)))
 
+;; OUT OF ITS WINDOW
+;; A canvas no window shows (another tab in its pane, another workspace)
+;; still changes: a workflow run's boxes every second.  Drawn then at
+;; `agent-ui-default-width', it showed that drawing as it was shown again,
+;; then all of it drawn again for its window: its panels widening, each
+;; time.  It's drawn for the window it was last in instead, where it's
+;; most likely shown again: shown there, nothing to draw again.  One never
+;; in a window is drawn at the default width, and for its window as it's
+;; first shown (`agent-ui--shown').
 (defun agent-ui--context ()
-  "The context the current canvas's components are drawn in (`agent-ui-context')."
-  (let* ((window (agent-ui--window))
-         (frame (if window (window-frame window) (selected-frame)))
-         (font (agent-ui--font-metrics window)))
-    (agent-ui-context
-     :width (if window
-                (max 10 (agent-ui-window-columns window))
-              agent-ui-default-width)
-     :graphic (display-graphic-p frame)
-     ;; How many colours: a terminal's 8 shows no spinner's glow.
-     :colors (display-color-cells frame)
-     :tick agent-ui--tick
-     ;; Its cells as its window shows them: scaled with its text (C-x C-+).
-     :char-width (if window (window-font-width window) (frame-char-width frame))
-     :line-height (if window (window-font-height window) (frame-char-height frame))
-     ;; Its text's font, as the window shows it: its size and ascent.
-     :font-size (car font)
-     :font-ascent (cdr font))))
+  "The context the current canvas's components are drawn in (`agent-ui-context').
+For the window showing it; in none, for the one it was last in (see OUT
+OF ITS WINDOW)."
+  (let ((window (agent-ui--window)))
+    (apply #'agent-ui-context :tick agent-ui--tick
+           (if window
+               (setq agent-ui--last-window (agent-ui--window-context window))
+             (or agent-ui--last-window (agent-ui--window-context nil))))))
+
+(defun agent-ui--window-context (window)
+  "The current canvas's context in WINDOW, its tick aside: a plist.
+Its width, its frame's graphics and colours, its cells and font, as
+`agent-ui-context' takes them: (:width 120 :graphic t :char-width 8 ...).
+WINDOW nil: the selected frame's, at `agent-ui-default-width'."
+  (let ((frame (if window (window-frame window) (selected-frame)))
+        (font (agent-ui--font-metrics window)))
+    (list :width (if window
+                     (max 10 (agent-ui-window-columns window))
+                   agent-ui-default-width)
+          :graphic (display-graphic-p frame)
+          ;; How many colours: a terminal's 8 shows no spinner's glow.
+          :colors (display-color-cells frame)
+          ;; Its cells as its window shows them: scaled with its text (C-x C-+).
+          :char-width (if window (window-font-width window) (frame-char-width frame))
+          :line-height (if window (window-font-height window) (frame-char-height frame))
+          ;; Its text's font, as the window shows it: its size and ascent.
+          :font-size (car font)
+          :font-ascent (cdr font))))
 
 (defun agent-ui--font-metrics (window)
   "The current canvas's text's font as WINDOW shows it.
@@ -1274,10 +1298,17 @@ The canvas is current: WINDOW showed it until now, or shows it now.
 Its animation, stopped while it was in no window, started again.  The
 canvas emptied and still empty, in WINDOW: WINDOW closes, as its panes
 did then.  It wasn't live when the canvas emptied (another workspace's,
-in a window configuration saved), its layout restored now."
-  (if (and agent-ui--emptied (agent-ui--empty-p) (eq (window-buffer window) (current-buffer)))
-      (agent-ui--close-empty-window window (current-buffer))
-    (agent-ui--animate)))
+in a window configuration saved), its layout restored now.  Drawn for
+another width or other cells than WINDOW's (never in a window yet: at
+the default width), drawn for WINDOW's now, as it's shown, not
+`agent-ui-redraw-delay' later: its old drawing showed first, its panels
+then widening."
+  (cond ((not (eq (window-buffer window) (current-buffer)))
+         (agent-ui--animate))
+        ((and agent-ui--emptied (agent-ui--empty-p))
+         (agent-ui--close-empty-window window (current-buffer)))
+        (t (agent-ui--size-changed window)
+           (agent-ui--flush))))
 
 (defun agent-ui--entry-memo-table (entry)
   "ENTRY's memo for its animation's frames (`agent-ui--memo'), made if none."
