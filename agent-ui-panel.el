@@ -36,7 +36,10 @@
 ;; image taller than a line among its children (a chart, stats' tiles) is
 ;; drawn as one SVG, each child's drawing in its column (their buttons not
 ;; clickable there); other rows, as text, images a line high (a tags
-;; component's chips, a pie) in it.
+;; component's chips, a pie) in it.  A row with an animated child too (a
+;; spinner), as text: its taller images cut in slices a line high, the
+;; same images from frame to frame (in one SVG with the spinner, the
+;; whole row was rendered again each frame).
 ;;
 ;;   ╭──────────────────────────────────────╮
 ;;   │ Build              │ Tests           │
@@ -287,6 +290,54 @@ alone if it has none, or more than one, or another kind."
                                       (make-string (string-width after) ?\s)))))))
       (_ (list line)))))
 
+(defun agent-ui-panel--line-high-p (line width ctx)
+  "Whether LINE, in CTX, is a line high and no wider than WIDTH columns.
+Its images' sizes known, each a line high at most (a slice of a taller
+one too)."
+  (or (not (agent-ui-panel--image-p line))
+      (let ((pixels (agent-ui-panel--pixels line (plist-get ctx :char-width))))
+        (and pixels (<= pixels (* width (plist-get ctx :char-width)))
+             (<= (or (agent-ui-panel--line-height line) 0) (plist-get ctx :line-height))))))
+
+(defun agent-ui-panel--stripes (text width ctx)
+  "Return TEXT, a row's child drawn at WIDTH, as lines a line high each.
+For a row beside an animated child, drawn as text, not one SVG (see
+`agent-ui-panel--draw'): each line padded to WIDTH columns
+\(`agent-ui-panel--lines'), one with an SVG taller than a line cut in
+slices (`agent-ui-panel--sliced').  If a line still isn't a line high (two
+such images on it, a scaled one, wider than WIDTH): TEXT drawn as one SVG,
+as the row would draw it (`agent-ui-snapshot-svg', its padding cut off),
+in slices.  CTX is the drawing's context."
+  (let* ((cw (plist-get ctx :char-width))
+         (lh (plist-get ctx :line-height))
+         (lines (agent-ui-panel--lines
+                 (mapconcat #'identity (mapcan (lambda (line) (agent-ui-panel--sliced line ctx))
+                                               (split-string text "\n"))
+                            "\n")
+                 width ctx)))
+    (if (cl-every (lambda (line) (agent-ui-panel--line-high-p line width ctx)) lines)
+        lines
+      (let* ((svg (agent-ui-snapshot-svg (string-join (agent-ui-panel--lines text width ctx) "\n")
+                                         (plist-put (plist-put (copy-sequence ctx) :width width) :transparent t)))
+             (rows (max 1 (ceiling (- (cdr (agent-ui-snapshot--svg-size svg)) (* 2 cw)) lh)))
+             (image (agent-ui-image
+                     (create-image (format "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%d\" height=\"%d\"><g transform=\"translate(%d %d)\">%s</g></svg>"
+                                           (* width cw) (* rows lh) (- cw) (- cw) svg)
+                                   'svg t :scale 1 :ascent 'center))))
+        (cl-loop for k below rows
+                 collect (propertize (make-string width ?\s)
+                                     'display (list (list 'slice 0 (* k lh) (* width cw) lh) image)))))))
+
+(defun agent-ui-panel--child-stripes (child text width ctx)
+  "Return CHILD's TEXT, drawn at WIDTH in CTX, as `agent-ui-panel--stripes'.
+A child not animated: in an animation's frames, as last made
+\(`agent-ui-memo'), its images the very same: not made, nor rendered by
+Emacs, again each frame."
+  (if (agent-ui-animated-p child)
+      (agent-ui-panel--stripes text width ctx)
+    (agent-ui-memo (list :stripes child) (plist-put (copy-sequence ctx) :width width)
+                   (lambda () (agent-ui-panel--stripes text width ctx)))))
+
 (defun agent-ui-panel--side (text height ctx)
   "Return TEXT, a side of the border (\"│ \" or \" │\"), HEIGHT pixels tall.
 A character is a line's height: beside a taller image, the border had
@@ -485,11 +536,17 @@ what else FN's result depends on.  FN itself otherwise."
          (images (seq-some #'agent-ui-panel--image-p texts))
          (inline (and images (cl-every #'identity (cl-mapcar (lambda (text w) (agent-ui-panel--inline-p text w ctx))
                                                              texts widths))))
+         ;; An animated child (a spinner) beside a chart: not one SVG with
+         ;; it, which each frame made anew, the chart's too (librsvg's
+         ;; render of the whole row every 0.15 s, the image cache growing
+         ;; by 50 MB a second): text, the chart's image cut in lines, the
+         ;; same image each frame.
+         (stripes (and images (not inline) (agent-ui--gui-p ctx) (seq-some #'agent-ui-animated-p children)))
          (body
           (cond
            ;; As wide as the inside: its right border in line with the frame.
            ((null children) (list (propertize (agent-ui-pad "no components" inner) 'face 'agent-ui-muted)))
-           ((and images (not inline)
+           ((and images (not inline) (not stripes)
                  ;; Side by side with an image taller than a line among them
                  ;; (a chart): one SVG (its children's buttons, then, not
                  ;; clickable).
@@ -498,12 +555,18 @@ what else FN's result depends on.  FN itself otherwise."
            (row
             ;; Side by side, as text: line by line, each child its width; in
             ;; the GUI with inline images (chips), as drawn for it, each line
-            ;; padded to its column's pixels.
+            ;; padded to its column's pixels; beside an animated child, its
+            ;; taller images cut in lines.
             (let* ((text-ctx (plist-put (copy-sequence ctx) :graphic nil))
-                   (columns (if inline
-                                (cl-mapcar (lambda (text w) (agent-ui-panel--lines text w ctx)) texts widths)
+                   (columns (cond
+                             (stripes
+                              (cl-mapcar (lambda (child text w) (agent-ui-panel--child-stripes child text w ctx))
+                                         children texts widths))
+                             (inline
+                              (cl-mapcar (lambda (text w) (agent-ui-panel--lines text w ctx)) texts widths))
+                             (t
                               (cl-mapcar (lambda (child w) (agent-ui-panel--child-lines child text-ctx w))
-                                         children widths)))
+                                         children widths))))
                    (height (apply #'max (mapcar #'length columns))))
               (cl-loop for i below height
                        collect (mapconcat #'identity

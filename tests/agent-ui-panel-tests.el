@@ -572,4 +572,74 @@ whole (doom-ht6.113)."
       (should (agent-ui-test-aue--same-drawing-p (agent-ui-test-aue--region "p")
                                                  (agent-ui-test-aue--drawn-whole "p"))))))
 
+;; doom-ht6.171
+(ert-deftest agent-ui-components/panel-a-spinner-beside-a-chart-not-one-image ()
+  "A GUI row with an animated child (a running step's spinner) beside a
+chart: not one SVG with it, made anew each frame, the chart's part too
+\(librsvg rendered the whole row every 0.15 s, Emacs's image cache grew by
+50 MB a second): text, the chart's image cut in lines a line high, the
+very same image each frame (an `equal' one drawn anew); the steps text."
+  (let* ((ctx (agent-ui-context :width 80 :graphic t :char-width 8 :line-height 16))
+         (row (lambda (status)
+                `(:type "panel" :layout "row" :min-width 8
+                  :children ((:id "jobs" :type "steps" :steps ((:name "build" :status "done")
+                                                               (:name "test" :status ,status)))
+                             (:id "latency" :type "chart" :title "p95" :values (1 3 2 5 4))))))
+         (images (lambda (text)
+                   (let ((pos 0) (found nil))
+                     (while (< pos (length text))
+                       (pcase (get-text-property pos 'display text)
+                         (`(image . ,_) (push (get-text-property pos 'display text) found))
+                         (`((slice . ,_) ,image) (push image found)))
+                       (setq pos (or (next-single-property-change pos 'display text) (length text))))
+                     (seq-uniq found #'eq))))
+         (agent-ui--memo (make-hash-table :test #'equal))
+         (one (agent-ui-render (funcall row "running") (plist-put (copy-sequence ctx) :tick 1)))
+         (two (agent-ui-render (funcall row "running") (plist-put (copy-sequence ctx) :tick 2))))
+    ;; The steps as text, the chart's title too.
+    (should (string-match-p "✓ build" (substring-no-properties one)))
+    (should (string-match-p "● test" (substring-no-properties one)))
+    (should (string-search "p95" (substring-no-properties one)))
+    ;; The chart's image alone: in lines a line high, each as wide as the
+    ;; panel to the pixel (its border in line).
+    (should (= (length (funcall images one)) 1))
+    (should (string-match-p "<polyline" (plist-get (cdr (car (funcall images one))) :data)))
+    (dolist (line (split-string one "\n"))
+      (should (agent-ui-panel--line-high-p line 80 ctx))
+      (should (= (agent-ui-panel--pixels line 8) (* 80 8))))
+    (should (> (seq-count (lambda (line) (agent-ui-panel--image-p line)) (split-string one "\n")) 1))
+    ;; The next frame: the very same image.
+    (should (eq (car (funcall images one)) (car (funcall images two))))
+    ;; Drawn outside a frame: one equal to it, the same to Emacs's cache.
+    (let ((agent-ui--memo nil))
+      (should (equal (funcall images (agent-ui-render (funcall row "running") ctx)) (funcall images one))))
+    ;; Nothing animated: one SVG, as before.
+    (let ((agent-ui--memo nil))
+      (should (= (length (split-string (agent-ui-render (funcall row "done") ctx) "\n")) 3))))
+  ;; A child whose image can't be cut (scaled) beside a spinner: drawn as one
+  ;; SVG, its padding cut off, in lines a line high.
+  (let ((agent-ui--types (copy-hash-table agent-ui--types)))
+    (agent-ui-define picture "An SVG, scaled." :props ((w number "Width"))
+      :text (lambda (props _ctx)
+              (propertize "pic" 'display (list 'image :type 'svg :scale 0.5 :ascent 'center
+                                               :data (format "<svg width=\"%s\" height=\"78\"/>" (plist-get props :w))))))
+    (let* ((ctx (agent-ui-context :width 40 :graphic t :char-width 8 :line-height 16))
+           (lines (split-string (agent-ui-render '(:type "panel" :layout "row" :border :false :min-width 8
+                                                   :children ((:type "steps" :steps ((:name "a" :status "running")))
+                                                              (:type "picture" :w 80)))
+                                                 ctx)
+                                "\n")))
+      (dolist (line lines)
+        (should (agent-ui-panel--line-high-p line 40 ctx)))
+      (let* ((first (car lines))
+             (at (text-property-not-all 0 (length first) 'display nil first))
+             (display (get-text-property at 'display first)))
+        ;; Its column, the row's last: 19 of 40 (a │ between), from its top;
+        ;; 78 high, 5 lines.
+        (should (equal (car display) '(slice 0 0 152 16)))
+        (should (= (length lines) 5))
+        (should (string-match-p "\\`<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"152\" height=\"80\"><g transform=\"translate(-8 -8)\">"
+                                (plist-get (cdr (cadr display)) :data)))
+        (should (string-search "<svg x=\"8\" y=\"8\" width=\"80\" height=\"78\"/>" (plist-get (cdr (cadr display)) :data)))))))
+
 ;;; agent-ui-panel-tests.el ends here
