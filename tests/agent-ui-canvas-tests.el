@@ -1036,6 +1036,68 @@ second after each."
             (agent-ui--frame canvas)
             (should (= drawn 2))))))))
 
+;; doom-ht6.171
+(ert-deftest agent-ui-canvas/a-replaced-image-flushed ()
+  "An image a component's redraw replaced (an update, an animation's frame):
+flushed from Emacs's image cache, which kept it 300 s (an animated panel's
+row: 4 GB), once shown nowhere in the canvas.  With the others replaced by
+then, `agent-ui--image-flush-delay' later: a flush garbages the frame (all
+of it drawn again), not done each frame.  One still shown, `equal' to it,
+kept."
+  (agent-ui-test-auc
+    (agent-ui-define picture "An SVG W wide." :props ((w number "Width" :default 10))
+      :text (lambda (props _ctx)
+              (propertize "pic" 'display (list 'image :type 'svg :scale 1
+                                               :data (format "<svg width=\"%s\" height=\"16\"/>" (plist-get props :w))))))
+    (agent-ui-define blinker "A still line, then an SVG as wide as its tick." :animated t
+      :text (lambda (_props ctx)
+              (concat "still\n" (propertize "pic" 'display (list 'image :type 'svg :scale 1
+                                                                 :data (format "<svg width=\"%s\" height=\"16\"/>"
+                                                                               (plist-get ctx :tick)))))))
+    (let ((flushed nil))
+      (cl-letf (((symbol-function 'image-flush)
+                 (lambda (spec &optional frame) (push (cons (plist-get (cdr spec) :data) frame) flushed))))
+        (agent-ui-show '(:id "a" :type "picture" :w 10))
+        (agent-ui-show '(:id "b" :type "picture" :w 20))
+        (with-current-buffer canvas
+          (agent-ui--flush)
+          (should-not agent-ui--replaced-images)
+          ;; a's 10 replaced (shown nowhere since), b's 20 too (but a shows
+          ;; one equal to it): a flush later, for both.
+          (agent-ui-update "a" '(:w 20))
+          (agent-ui-update "b" '(:w 30))
+          (agent-ui--flush)
+          (should (= (length agent-ui--replaced-images) 2))
+          (should (timerp agent-ui--image-flush-timer))
+          (should-not flushed)
+          (cancel-timer agent-ui--image-flush-timer)
+          (agent-ui--flush-images canvas)
+          ;; On every frame (t): the canvas may be shown in any.
+          (should (equal flushed '(("<svg width=\"10\" height=\"16\"/>" . t))))
+          (should-not agent-ui--replaced-images)
+          (should-not agent-ui--image-flush-timer)
+          ;; Removed: its image too.
+          (setq flushed nil)
+          (agent-ui-remove "b")
+          (cancel-timer agent-ui--image-flush-timer)
+          (agent-ui--flush-images canvas)
+          (should (equal flushed '(("<svg width=\"30\" height=\"16\"/>" . t))))
+          ;; An animation's frames: each replaced image kept to flush, its
+          ;; line alone put in (the still one not replaced).
+          (setq flushed nil)
+          (agent-ui-show '(:id "blink" :type "blinker"))
+          (agent-ui--flush)
+          (save-window-excursion
+            (switch-to-buffer canvas)
+            (let ((agent-ui-animation-share 1000))
+              (dotimes (_ 3) (agent-ui--frame canvas))))
+          (should (equal (sort (mapcar (lambda (image) (plist-get (cdr image) :data)) agent-ui--replaced-images) #'string<)
+                         '("<svg width=\"0\" height=\"16\"/>" "<svg width=\"1\" height=\"16\"/>"
+                           "<svg width=\"2\" height=\"16\"/>")))
+          (cancel-timer agent-ui--image-flush-timer)
+          (agent-ui--flush-images canvas)
+          (should (= (length flushed) 3)))))))
+
 (ert-deftest agent-ui-canvas/timers-stopped-when-killed ()
   (agent-ui-test-auc
     (agent-ui-show '(:id "s" :type "spinner"))

@@ -76,6 +76,8 @@ draws."
 
 (declare-function agent-ui-pane-display "agent-ui-pane" (canvas))
 (declare-function agent-ui-source-check "agent-ui-source" (source))
+;; Only in an Emacs built with images: called if it's there.
+(declare-function image-flush "ext:image.c")
 
 (defcustom agent-ui-display-function #'agent-ui-pane-display
   "Called with a canvas's buffer when a new component is shown in it.
@@ -833,6 +835,7 @@ and 7 MB each change; code fontified, tables measured)."
     (unless (and agent-ui--memo (agent-ui--splice entry text))
       (let ((places (agent-ui--places-in start end)))
         (save-excursion
+          (agent-ui--replacing start end)
           (delete-region start end)
           (goto-char start)
           (insert (agent-ui--even text))
@@ -853,6 +856,69 @@ Its id on it; its lines' marks (`agent-ui-same') left in the drawing,
 not the buffer: they're for comparing it with the next frame's."
   (put-text-property start end 'agent-ui-id id)
   (remove-list-of-text-properties start end '(agent-ui-same)))
+
+;; IMAGES REPLACED
+;; Emacs keeps each image it renders in its cache, until it's gone unseen for
+;; `image-cache-eviction-delay' (300 s): a component drawn again with another
+;; image (an animation's frame, a source's update) left the one it replaced
+;; there, an animated one seconds' worth of them (a panel's row of a
+;; spinner and a graph: 4 GB, then Emacs froze 13 s clearing them).  An
+;; image the canvas replaced, shown nowhere in it since, is flushed from the
+;; cache, `agent-ui--image-flush-delay' later, with the others replaced by
+;; then: flushing an image garbages its frame (all of it drawn again,
+;; Bug#6426), not to be done each frame.
+
+(defconst agent-ui--image-flush-delay 2
+  "Seconds from an image replaced in a canvas to its flush, with others.")
+
+(defvar-local agent-ui--replaced-images nil
+  "Images the canvas replaced since its last flush: their specs.")
+(defvar-local agent-ui--image-flush-timer nil)
+
+(defun agent-ui--display-image (display)
+  "The image a DISPLAY property shows: its spec, or nil.
+DISPLAY is (image ...), or display specs with one: a slice's
+\((slice ...) (image ...))."
+  (cond ((eq (car-safe display) 'image) display)
+        ((proper-list-p display) (seq-find (lambda (spec) (eq (car-safe spec) 'image)) display))))
+
+(defun agent-ui--images-in (start end)
+  "The images shown from START to END of the current buffer: their specs."
+  (let ((pos start) (images nil))
+    (while (< pos end)
+      (when-let* ((image (agent-ui--display-image (get-text-property pos 'display))))
+        (push image images))
+      (setq pos (next-single-property-change pos 'display nil end)))
+    images))
+
+(defun agent-ui--replacing (start end)
+  "The current canvas's text from START to END about to go: its images kept.
+Flushed from Emacs's image cache with the others replaced by then,
+`agent-ui--image-flush-delay' later, if shown nowhere in the canvas then
+\(`agent-ui--flush-images')."
+  (when-let* (((fboundp 'image-flush))
+              (images (agent-ui--images-in start end)))
+    (setq agent-ui--replaced-images (nconc images agent-ui--replaced-images))
+    (unless (timerp agent-ui--image-flush-timer)
+      (setq agent-ui--image-flush-timer
+            (run-with-timer agent-ui--image-flush-delay nil #'agent-ui--flush-images (current-buffer))))))
+
+(defun agent-ui--flush-images (buffer)
+  "Flush from Emacs's image cache the images canvas BUFFER replaced.
+Those shown nowhere in it now (an image `equal' to one shown is the
+same to the cache), each once."
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (let ((kept (make-hash-table :test #'equal)))
+        (dolist (image (agent-ui--images-in (point-min) (point-max)))
+          (puthash image t kept))
+        (dolist (image agent-ui--replaced-images)
+          (unless (gethash image kept)
+            (puthash image t kept)
+            (with-demoted-errors "Agent UI: flushing a replaced image: %S"
+              (image-flush image t))))
+        (setq agent-ui--replaced-images nil
+              agent-ui--image-flush-timer nil)))))
 
 (defun agent-ui--line-starts (text)
   "Where TEXT's lines start, and one past its end: a vector, from 0."
@@ -958,6 +1024,7 @@ more or fewer, its text changed since): then it's drawn whole."
                     (line (agent-ui--even (substring text from to))))
                 (save-excursion
                   (goto-char pos)
+                  (agent-ui--replacing pos (+ pos size))
                   (delete-region pos (+ pos size))
                   (insert line)
                   (agent-ui--inserted pos (point) id))
@@ -992,11 +1059,13 @@ title's), its end above TAIL lines (its actions')."
             (`(replace ,line ,text)
              (goto-char (point-min))
              (forward-line (+ head line))
+             (agent-ui--replacing (point) (line-end-position))
              (delete-region (point) (line-end-position))
              (insert (propertize (agent-ui--even text) 'agent-ui-id id)))
             (`(delete ,line ,count)
              (goto-char (point-min))
              (forward-line (+ head line))
+             (agent-ui--replacing (point) (save-excursion (forward-line count) (point)))
              (delete-region (point) (progn (forward-line count) (point))))
             (`(insert ,before-end ,text)
              (goto-char (point-max))
@@ -1758,6 +1827,7 @@ The canvas kept.  Returns ID."
             (section (agent-ui-key-section key))
             (inhibit-read-only t))
        ;; Its text and the blank line after it.
+       (agent-ui--replacing (agent-ui--entry-start entry) (agent-ui--entry-end entry))
        (delete-region (agent-ui--entry-start entry)
                       (min (point-max) (+ (agent-ui--entry-end entry) 2)))
        (set-marker (agent-ui--entry-start entry) nil)
