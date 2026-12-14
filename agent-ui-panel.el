@@ -181,7 +181,7 @@ for the rest; nil if an image's width can't be known."
                  (let ((size (agent-ui-panel--image-size display)))
                    (and size (+ pixels (car size)))))
                 (`(space :width (,width)) (+ pixels width))
-                (_ (+ pixels (* cw (string-width (substring line pos next)))))))
+                (_ (+ pixels (* cw (string-width line pos next))))))
         (setq pos next)))
     pixels))
 

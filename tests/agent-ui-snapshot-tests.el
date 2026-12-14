@@ -51,6 +51,20 @@
     ;; It reads as an image.
     (should (create-image svg 'svg t))))
 
+;; doom-ht6.172
+(ert-deftest agent-ui-snapshot/an-svgs-size ()
+  "An SVG's size: its first tag's width and height attributes, whatever
+comes after them (an svg-print's version and xmlns), not another
+attribute ending in width (stroke-width, taken for its width when it
+came after it)."
+  (should (equal (agent-ui-snapshot--svg-size "<svg width=\"16\" height=\"17\" version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\"><text>x</text></svg>")
+                 '(16 . 17)))
+  (should (equal (agent-ui-snapshot--svg-size "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"102.87\" height=\"16\"/>")
+                 '(102.87 . 16)))
+  (should (equal (agent-ui-snapshot--svg-size "<svg width=\"16\" stroke-width=\"2\" height=\"17\"><rect width=\"3\" height=\"4\"/></svg>")
+                 '(16 . 17)))
+  (should-not (agent-ui-snapshot--svg-size "<svg viewBox=\"0 0 10 10\"><rect width=\"3\" height=\"4\"/></svg>")))
+
 (ert-deftest agent-ui-snapshot/text-at-the-svgs-weight ()
   "A snapshot's text (and a panel row's, drawn so) at
 `agent-ui-svg-font-weight', on its root; bold runs stay bold."

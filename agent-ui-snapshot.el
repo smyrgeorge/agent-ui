@@ -243,7 +243,10 @@ line's HEIGHT), the rest text."
 
 (defun agent-ui-snapshot--svg-size (data)
   "The width and height an SVG's DATA says: (W . H)."
-  (when (string-match "<svg[^>]*\\bwidth=\"\\([0-9.]+\\)\"[^>]*\\bheight=\"\\([0-9.]+\\)\"" data)
+  ;; Its first width and height in its first tag: [^>]* to its end, then
+  ;; back, took 14 microseconds an svg-print's tag (its xmlns after them), a
+  ;; panel's sides measured on each line of each frame.
+  (when (string-match "<svg[^>]*?[[:space:]]width=\"\\([0-9.]+\\)\"[^>]*?[[:space:]]height=\"\\([0-9.]+\\)\"" data)
     (cons (string-to-number (match-string 1 data)) (string-to-number (match-string 2 data)))))
 
 (defun agent-ui-snapshot--image-file (display)
