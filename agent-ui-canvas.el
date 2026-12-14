@@ -56,10 +56,10 @@ Updates within it are drawn together."
   "The share of the time an animated component's frames may take.
 One whose frame takes longer than this share of the time until its next
 \(a panel of a spinner beside a big table, a chart redrawn each frame) is
-drawn less often: its next frame waits until its last one's time (a
-garbage collection in it not counted) is this share of the time since, a
-second at most.  Emacs then isn't kept busy by an animation, whatever it
-draws."
+drawn less often: its next frame waits until its last one's time (its
+drawing and Emacs's redisplay of it, a garbage collection in them not
+counted) is this share of the time since, a second at most.  Emacs then
+isn't kept busy by an animation, whatever it draws."
   :type 'number :group 'agent-ui)
 
 (defcustom agent-ui-default-width 80
@@ -1320,8 +1320,9 @@ then widening."
 Those animated at its last change looked at alone (not every component
 each frame), those still animated drawn again: their parts drawn the
 same as time passes as last drawn (`agent-ui-memo'), one drawn as the
-last frame drew it left as it is.  In no window, its timer stopped,
-started again once it's shown (`agent-ui--shown')."
+last frame drew it left as it is; then shown, a slow one drawn less often
+\(`agent-ui--frame-shown').  In no window, its timer stopped, started
+again once it's shown (`agent-ui--shown')."
   (when (buffer-live-p buffer)
     (with-current-buffer buffer
       (if (not (agent-ui--window))
@@ -1337,7 +1338,8 @@ started again once it's shown (`agent-ui--shown')."
           (if (not (or ids sections))
               (agent-ui--animate)
             (cl-incf agent-ui--tick)
-            (let ((ctx (agent-ui--context)))
+            (let ((ctx (agent-ui--context))
+                  (drawn nil))
               (dolist (id ids)
                 (let* ((entry (gethash id agent-ui--entries))
                        (agent-ui--memo (agent-ui--entry-memo-table entry))
@@ -1350,14 +1352,30 @@ started again once it's shown (`agent-ui--shown')."
                     ;; Its own time: a garbage collection that came in it
                     ;; (120 ms, every few seconds) left out, its animation
                     ;; held a second after each.
-                    (let ((wait (min 1.0 (/ (- (float-time) now (- gc-elapsed collecting))
-                                            (max agent-ui-animation-share 0.01)))))
-                      (when (> wait agent-ui-animation-interval)
-                        (puthash :not-before (+ now wait) agent-ui--memo))))))
+                    (push (list agent-ui--memo now (- (float-time) now (- gc-elapsed collecting))) drawn))))
               (dolist (section sections)
                 (agent-ui--draw-section section ctx))
               (when sections
-                (agent-ui--fold-refresh)))))))))
+                (agent-ui--fold-refresh))
+              (when drawn
+                (agent-ui--frame-shown drawn)))))))))
+
+(defun agent-ui--frame-shown (drawn)
+  "Show a frame's DRAWN components, each drawn less often if it costs.
+DRAWN: (MEMO START TIME) each, its memo, when its drawing started, how
+long it took.  Emacs's redisplay of them done now, as it would be once
+the frame's done, and timed: it's their frame's cost too (Emacs drawing
+a canvas's window again, a chart's slices beside a spinner: 15 ms where
+the spinner's drawing took 1).  Each one's next frame then waits until
+its drawing and that redisplay are `agent-ui-animation-share' of the time
+since it started, a second at most."
+  (let* ((start (float-time))
+         (collecting gc-elapsed)
+         (shown (progn (redisplay) (- (float-time) start (- gc-elapsed collecting)))))
+    (pcase-dolist (`(,memo ,now ,took) drawn)
+      (let ((wait (min 1.0 (/ (+ took shown) (max agent-ui-animation-share 0.01)))))
+        (when (> wait agent-ui-animation-interval)
+          (puthash :not-before (+ now wait) memo))))))
 
 (defun agent-ui--stop-timers ()
   "Stop the current canvas's timers, and its components with them.

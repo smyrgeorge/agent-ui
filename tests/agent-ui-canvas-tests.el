@@ -1072,6 +1072,35 @@ second after each."
             (agent-ui--frame canvas)
             (should (= drawn 2))))))))
 
+;; doom-ht6.172
+(ert-deftest agent-ui-canvas/a-frames-redisplay-is-its-time-too ()
+  "A frame's time counts Emacs's redisplay of it, not only its drawing:
+a spinner beside a chart's slices took 1 ms to draw, 15 to show, and was
+never drawn less often.  Its redisplay done in the frame, and timed; none
+when nothing was drawn."
+  (agent-ui-test-auc
+    (let ((now 100.0) (agent-ui-animation-share 0.1) (drawn 0) (shown 0))
+      (agent-ui-define quick "Drawn at once, shown in 50 ms." :animated t
+        :text (lambda (_props ctx) (cl-incf drawn) (format "quick %d" (plist-get ctx :tick))))
+      (agent-ui-show '(:id "q" :type "quick"))
+      (save-window-excursion
+        (switch-to-buffer canvas)
+        (cl-letf (((symbol-function 'float-time) (lambda (&optional _) now))
+                  ((symbol-function 'redisplay) (lambda (&optional _) (cl-incf shown) (cl-incf now 0.05) t)))
+          (setq drawn 0)
+          (agent-ui--frame canvas)
+          (should (= drawn 1))
+          (should (= shown 1))
+          ;; 50 ms to show: the next no sooner than 0.5 s after it began.
+          (cl-incf now 0.15)
+          (agent-ui--frame canvas)
+          (should (= drawn 1))
+          (should (= shown 1))
+          (cl-incf now 0.35)
+          (agent-ui--frame canvas)
+          (should (= drawn 2))
+          (should (= shown 2)))))))
+
 ;; doom-ht6.171
 (ert-deftest agent-ui-canvas/a-replaced-image-flushed ()
   "An image a component's redraw replaced (an update, an animation's frame):
