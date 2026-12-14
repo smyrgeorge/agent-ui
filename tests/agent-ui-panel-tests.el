@@ -642,4 +642,69 @@ very same image each frame (an `equal' one drawn anew); the steps text."
                                 (plist-get (cdr (cadr display)) :data)))
         (should (string-search "<svg x=\"8\" y=\"8\" width=\"80\" height=\"78\"/>" (plist-get (cdr (cadr display)) :data)))))))
 
+;; doom-ht6.172
+(ert-deftest agent-ui-components/panel-its-lines-beside-images-in-their-line ()
+  "A panel showing images, in the GUI: its border's sides and corners, and
+the │ between a row's children, SVGs of the font's glyphs a line high.
+The font's reach past their line (│ 2 pixels above and below it): Emacs
+drew every line of the panel again at each change in its window, a
+chart's slices too (15 ms a spinner's frame).  Their text the same
+underneath, the same image on every line; without an image, or the font
+not known, the font's glyphs."
+  (let* ((ctx (agent-ui-context :width 40 :graphic t :char-width 8 :line-height 16
+                                :font-size 13 :font-ascent 12))
+         (svg (lambda (line pos)
+                (let ((display (get-text-property pos 'display line)))
+                  (and (eq (car-safe display) 'image) (plist-get (cdr display) :data)))))
+         ;; The glyph at POS of LINE drawn as an SVG a line high: its data.
+         (art (lambda (line pos glyph)
+                (let ((data (funcall svg line pos)))
+                  (and data
+                       (string-match-p "\\`<svg width=\"[0-9]+\" height=\"16\"" data)
+                       (string-search (format "&#%d;" glyph) data)
+                       data))))
+         (lines (split-string (agent-ui-render '(:type "panel" :children ((:type "chart" :values (1 3 2)))) ctx)
+                              "\n"))
+         (top (car lines))
+         (bottom (car (last lines)))
+         (body (cdr (butlast lines))))
+    ;; Its corners.
+    (should (funcall art top 0 ?╭))
+    (should (funcall art top (1- (length top)) ?╮))
+    (should-not (get-text-property 1 'display top))
+    (should (funcall art bottom 0 ?╰))
+    (should (funcall art bottom (1- (length bottom)) ?╯))
+    ;; Its sides, on every line: the same image, the font's │ under it, the
+    ;; panel as wide as ever.
+    (should (> (length body) 1))
+    (dolist (line body)
+      (should (equal (funcall art line 0 ?│) (funcall art (car body) 0 ?│)))
+      (should (funcall art line (1- (length line)) ?│))
+      (should (string-prefix-p "│ " (substring-no-properties line)))
+      (should (string-suffix-p " │" (substring-no-properties line)))
+      (should (= (agent-ui-panel--pixels line 8) (* 40 8))))
+    (dolist (line lines)
+      (should (agent-ui-panel--line-high-p line 40 ctx)))
+    ;; A spinner beside a chart: the │ between them too.
+    (let* ((agent-ui--memo (make-hash-table :test #'equal))
+           (row (split-string (agent-ui-render '(:type "panel" :layout "row" :border :false :min-width 8
+                                                 :children ((:type "steps" :steps ((:name "a" :status "running")))
+                                                            (:type "chart" :values (1 3 2))))
+                                               ctx)
+                              "\n")))
+      (dolist (line row)
+        (let ((at (string-search " │ " (substring-no-properties line))))
+          (should at)
+          (should (funcall art line at ?│)))))
+    ;; Text alone: the font's glyphs.
+    (let ((text (split-string (agent-ui-render '(:type "panel" :children ((:type "text" :text "plain"))) ctx) "\n")))
+      (dolist (line text)
+        (should-not (text-property-not-all 0 (length line) 'display nil line))))
+    ;; The font not known: the font's glyphs too.
+    (let ((lines (split-string (agent-ui-render '(:type "panel" :children ((:type "chart" :values (1 3 2))))
+                                                (agent-ui-context :width 40 :graphic t :char-width 8 :line-height 16))
+                               "\n")))
+      (should-not (get-text-property 0 'display (car lines)))
+      (should-not (get-text-property 0 'display (cadr lines))))))
+
 ;;; agent-ui-panel-tests.el ends here

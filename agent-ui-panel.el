@@ -39,7 +39,12 @@
 ;; component's chips, a pie) in it.  A row with an animated child too (a
 ;; spinner), as text: its taller images cut in slices a line high, the
 ;; same images from frame to frame (in one SVG with the spinner, the
-;; whole row was rendered again each frame).
+;; whole row was rendered again each frame).  A panel showing images in the
+;; GUI draws its border's sides and corners, and the │ between a row's
+;; children, as SVGs of the font's glyphs cut to their line: the font's
+;; reach past it, and made Emacs draw every line of the panel again, its
+;; images too, at each change in the window (see A PANEL'S LINES BESIDE
+;; IMAGES below).
 ;;
 ;;   ╭──────────────────────────────────────╮
 ;;   │ Build              │ Tests           │
@@ -255,8 +260,8 @@ Its tallest's; nil if none can be known."
 Cut into slices, one a line, the image padded (transparent) to whole
 lines, itself in their middle (CTX is the drawing's context); on the
 first, what's beside it, on the others its blanks.
-A bordered panel's sides then are the font's │ on every line (beside a
-taller line, they had gaps; drawn beside it, they didn't align).  LINE
+A bordered panel's sides then are a line high on every line (beside a
+taller line, they had gaps), drawn alike (`agent-ui-panel--art').  LINE
 alone if it has none, or more than one, or another kind."
   (let* ((lh (plist-get ctx :line-height))
          (tall (let ((pos 0) (found nil))
@@ -338,26 +343,74 @@ Emacs, again each frame."
     (agent-ui-memo (list :stripes child) (plist-put (copy-sequence ctx) :width width)
                    (lambda () (agent-ui-panel--stripes text width ctx)))))
 
+(defvar agent-ui-panel--sides (agent-ui--cache 32)
+  "Parts of borders drawn as SVG (`agent-ui-panel--side'), by what they are.
+The same few on every line of every frame: made once.")
+
 (defun agent-ui-panel--side (text height ctx)
-  "Return TEXT, a side of the border (\"│ \" or \" │\"), HEIGHT pixels tall.
-A character is a line's height: beside a taller image, the border had
-gaps.  The font's own │, as the text draws it, stretched to HEIGHT (as
-thick as the others); a line where the font isn't known.  CTX is the
-drawing's context."
-  (let* ((cw (plist-get ctx :char-width))
-         (lh (plist-get ctx :line-height))
-         (w (* cw (string-width text)))
-         (column (string-search "│" text))
-         (color (agent-ui-color 'agent-ui-muted))
-         (svg (svg-create w (round height))))
-    (if-let* ((size (plist-get ctx :font-size))
-              (ascent (plist-get ctx :font-ascent)))
-        (svg-text svg "│" :x (* cw column) :y ascent :font-size size :font-family (agent-ui-svg-font)
-                  :font-weight agent-ui-svg-font-weight
-                  :fill color :transform (format "scale(1 %.4f)" (/ (round height) (float lh))))
-      (svg-line svg (+ (* cw column) (/ cw 2.0)) 0 (+ (* cw column) (/ cw 2.0)) (round height)
-                :stroke color :stroke-width 1))
-    (propertize text 'face 'agent-ui-muted 'display (agent-ui-svg-image svg))))
+  "Return TEXT, a part of the border, HEIGHT pixels tall, as an SVG.
+TEXT is a side (\"│ \", \" │\"), the line between a row's children
+\(\" │ \") or a corner (\"╭\", \"╮\", \"╰\", \"╯\").  The font's own glyph, as
+the text draws it, in its line: stretched to HEIGHT beside a taller image
+\(a character is a line's height: the border had gaps), as thick as the
+others; a line where the font isn't known.  A line high: cut to it (its
+ink past its line made Emacs draw the lines around it again, images
+included, at every change in the window; see `agent-ui-panel--art').  CTX
+is the drawing's context."
+  (let ((cw (plist-get ctx :char-width))
+        (lh (plist-get ctx :line-height))
+        (size (plist-get ctx :font-size))
+        (ascent (plist-get ctx :font-ascent))
+        (color (agent-ui-color 'agent-ui-muted))
+        (family (agent-ui-svg-font))
+        (height (round height)))
+    (agent-ui--cached
+     agent-ui-panel--sides
+     (list text height cw lh size ascent color family agent-ui-svg-font-weight)
+     (lambda ()
+       (let* ((at (string-match "[│╭╮╰╯]" text))
+              (glyph (substring text at (1+ at)))
+              (svg (svg-create (* cw (string-width text)) height)))
+         (if (and size ascent)
+             (svg-text svg glyph :x (* cw at) :y ascent :font-size size :font-family family
+                       :font-weight agent-ui-svg-font-weight
+                       :fill color :transform (format "scale(1 %.4f)" (/ height (float lh))))
+           (svg-line svg (+ (* cw at) (/ cw 2.0)) 0 (+ (* cw at) (/ cw 2.0)) height
+                     :stroke color :stroke-width 1))
+         (propertize text 'face 'agent-ui-muted 'display (agent-ui-svg-image svg)))))))
+
+(defun agent-ui-panel--shows-image-p (text)
+  "Whether TEXT shows an image, or a slice of one.
+Not a space's width, a glyph's height (`agent-ui-even-glyphs'), as
+`agent-ui-panel--image-p' counts them."
+  (let ((pos 0) (found nil))
+    (while (and (not found)
+                (setq pos (text-property-not-all pos (length text) 'display nil text)))
+      (let ((display (get-text-property pos 'display text)))
+        (setq found (or (eq (car-safe display) 'image)
+                        (and (consp (car-safe display))
+                             (seq-some (lambda (spec) (eq (car-safe spec) 'image)) display)))
+              pos (or (next-single-property-change pos 'display text) (length text)))))
+    found))
+
+;; A PANEL'S LINES BESIDE IMAGES.  A font's box-drawing glyphs reach past their
+;; line (JetBrains Mono's │: 2 pixels above and below it, ╭ below, ╰ above), to
+;; join the next.  Emacs then draws again, at each change in the window (a
+;; spinner's frame), every line such a glyph reaches into, all of it (dispnew.c,
+;; redraw_overlapped_rows): in a panel, every line, a chart's slices too, each
+;; about a millisecond (the whole chart drawn, clipped to the slice): a jobs
+;; panel's frame took 15 ms.  In a panel showing images in the GUI, its border's
+;; sides and corners and the │ between a row's children are SVGs of those
+;; glyphs, cut to their line (`agent-ui-panel--side'): all of them, as they're
+;; drawn alike (the font's beside SVGs weren't quite in line).
+
+(defun agent-ui-panel--art (text ctx)
+  "Return TEXT, a part of a panel's border, as drawn beside images in CTX.
+An SVG a line high (`agent-ui-panel--side'), where the font is known;
+else TEXT, muted."
+  (if (and (agent-ui--gui-p ctx) (plist-get ctx :font-size) (plist-get ctx :font-ascent))
+      (agent-ui-panel--side text (plist-get ctx :line-height) ctx)
+    (propertize text 'face 'agent-ui-muted)))
 
 (defun agent-ui-panel--image-p (text)
   "Whether TEXT shows an image somewhere (a chart's, stats' tiles...)."
@@ -567,12 +620,17 @@ what else FN's result depends on.  FN itself otherwise."
                              (t
                               (cl-mapcar (lambda (child w) (agent-ui-panel--child-lines child text-ctx w))
                                          children widths))))
-                   (height (apply #'max (mapcar #'length columns))))
+                   (height (apply #'max (mapcar #'length columns)))
+                   ;; Beside images, cut to its line (`agent-ui-panel--art').
+                   (between (cond (boxes "   ")
+                                  ((and (or stripes inline) (seq-some #'agent-ui-panel--shows-image-p texts))
+                                   (agent-ui-panel--art " │ " ctx))
+                                  (t (propertize " │ " 'face 'agent-ui-muted)))))
               (cl-loop for i below height
                        collect (mapconcat #'identity
                                           (cl-mapcar (lambda (lines w) (or (nth i lines) (make-string w ?\s)))
                                                      columns widths)
-                                          (if boxes "   " (propertize " │ " 'face 'agent-ui-muted))))))
+                                          between))))
            (t
             ;; One under another, a blank line between; with dividers, a
             ;; muted line across.
@@ -593,13 +651,20 @@ what else FN's result depends on.  FN itself otherwise."
                          body)))
     (if (not border)
         (mapconcat (agent-ui-panel--kept #'agent-ui-panel--trim-right ctx inner) body "\n")
-      (let ((edge (lambda (s) (propertize s 'face 'agent-ui-muted))))
+      (let* ((art (and (agent-ui--gui-p ctx) (seq-some #'agent-ui-panel--shows-image-p body)))
+             ;; Beside images, cut to their line (`agent-ui-panel--art').
+             (edge (if art
+                       (lambda (s) (agent-ui-panel--art s ctx))
+                     (lambda (s) (propertize s 'face 'agent-ui-muted))))
+             (top (agent-ui-panel--top width title))
+             (left (funcall edge "│ "))
+             (right (funcall edge " │")))
         ;; One join, its top and bottom borders in it (joined again, its
         ;; whole text was copied twice).
         (mapconcat
          #'identity
          (append
-          (list (agent-ui-panel--top width title))
+          (list (if art (concat (funcall edge "╭") (substring top 1 -1) (funcall edge "╮")) top))
           (mapcar (agent-ui-panel--kept
                    (lambda (line)
                      (cond
@@ -609,7 +674,7 @@ what else FN's result depends on.  FN itself otherwise."
                       ((and (agent-ui-panel--image-p line)
                             (let ((pixels (agent-ui-panel--pixels line (or (plist-get ctx :char-width) 8))))
                               (or (null pixels) (> pixels (* inner (or (plist-get ctx :char-width) 8))))))
-                       (concat (funcall edge "│ ") line))
+                       (concat left line))
                       ;; Taller than a line (an image): its sides as tall.
                       ((let ((height (and (plist-get ctx :graphic) (plist-get ctx :char-width)
                                           (agent-ui-panel--image-p line)
@@ -618,10 +683,11 @@ what else FN's result depends on.  FN itself otherwise."
                               (concat (agent-ui-panel--side "│ " height ctx) line
                                       (agent-ui-panel--side " │" height ctx)))))
                       (t
-                       (concat (funcall edge "│ ") line (funcall edge " │")))))
-                   ctx (list inner row-image))
+                       (concat left line right))))
+                   ctx (list inner row-image art))
                   body)
-          (list (funcall edge (concat "╰" (make-string (- width 2) ?─) "╯"))))
+          (list (concat (funcall edge "╰") (propertize (make-string (- width 2) ?─) 'face 'agent-ui-muted)
+                        (funcall edge "╯"))))
          "\n")))))
 
 (agent-ui-define panel
