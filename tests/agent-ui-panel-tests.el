@@ -814,4 +814,43 @@ slices framed and compared anew; the panel drawn as it would be whole."
           (should (eq (and (seq-find (lambda (data) (string-search "<g transform=\"translate(0 " data)) made) t)
                       (= tick 1))))))))
 
+;; doom-ijuj.11
+(ert-deftest agent-ui-components/panel-a-frame-keeps-a-nested-panel-s-still-lines ()
+  "A panel with a row in it beside an animated child (a jobs panel: its
+steps beside a table, a line under them): in its frames, the row's lines
+drawn as last frame are the panel's as last frame too, marked the same,
+which the canvas doesn't compare.  Padded anew, every line of the row was
+framed and compared anew by the panel around it; the panel drawn as it
+would be whole.  In a canvas, its frames compare only the lines that
+can change."
+  (let* ((rows (cl-loop for i below 30 collect (list (format "test-%d" i) "passed")))
+         (panel `(:type "panel"
+                  :children ((:id "row" :type "panel" :layout "row" :min-width 8
+                              :children ((:id "jobs" :type "steps" :steps ((:name "build" :status "running")))
+                                         (:id "t" :type "table" :columns ("Test" "Result") :rows ,rows)))
+                             (:id "under" :type "text" :text "under")))))
+    (dolist (ctx (list (agent-ui-context :width 80 :graphic t :char-width 8 :line-height 16
+                                         :font-size 13 :font-ascent 12)
+                       (agent-ui-context :width 80)))
+      (let ((lines (agent-ui-test-panel--kept (agent-ui-test-panel--frames panel ctx))))
+        (dolist (i '(3 17 29))
+          (should (cdr (seq-find (lambda (line) (string-search (format "test-%d" i) (car line))) lines))))
+        (should-not (cdr (seq-find (lambda (line) (string-search "build" (car line))) lines)))))
+    (agent-ui-test-aue-canvas
+      (agent-ui-show (append '(:id "p") panel))
+      (with-current-buffer canvas (agent-ui--flush))
+      (save-window-excursion
+        (switch-to-buffer canvas)
+        (agent-ui--frame canvas)
+        (let ((compared 0))
+          (cl-letf* ((same (symbol-function 'agent-ui--same-chars-p))
+                     ((symbol-function 'agent-ui--same-chars-p)
+                      (lambda (&rest args) (cl-incf compared) (apply same args))))
+            (dotimes (_ 3) (agent-ui--frame canvas)))
+          ;; Its borders, the spinner's line, the blank between: not its
+          ;; table's 30 rows.
+          (should (< 0 compared (* 3 10))))
+        (should (agent-ui-test-aue--same-drawing-p (agent-ui-test-aue--region "p")
+                                                   (agent-ui-test-aue--drawn-whole "p")))))))
+
 ;;; agent-ui-panel-tests.el ends here

@@ -185,27 +185,46 @@ for the rest; nil if an image's width can't be known."
         (setq pos next)))
     pixels))
 
-(defun agent-ui-panel--lines (text width ctx)
-  "Return TEXT's lines padded (or cut) to WIDTH columns.
+(defun agent-ui-panel--line (line width ctx)
+  "Return LINE padded (or cut) to WIDTH columns.
 CTX is the drawing's context.  A line with an image: padded after it,
 a space as wide as the image leaves of its last column (shown so; a
 snapshot counts it in the image's columns), then spaces; kept as it is
 if wider, or its width unknown."
-  (let ((cw (or (plist-get ctx :char-width) 8)))
+  (if (not (agent-ui-panel--image-p line))
+      (agent-ui-pad line width)
+    (let* ((cw (or (plist-get ctx :char-width) 8))
+           (pixels (agent-ui-panel--pixels line cw)))
+      (if (or (null pixels) (> pixels (* width cw)))
+          line
+        (let* ((columns (ceiling pixels cw))
+               ;; Down: rounded up, a fraction of a pixel past its room, it
+               ;; was taken for wider (its right side left out).
+               (filler (floor (- (* columns cw) pixels))))
+          (concat line
+                  (if (> filler 0) (propertize " " 'display `(space :width (,filler))) "")
+                  (make-string (- width columns) ?\s)))))))
+
+(defun agent-ui-panel--lines (text width ctx)
+  "Return TEXT's lines padded (or cut) to WIDTH columns, in CTX.
+Each as `agent-ui-panel--line' pads it.  In an animation's frames
+\(`agent-ui--memo'), a line marked as drawn the same (`agent-ui-same':
+a nested panel's line it drew as last frame, beside its animated child)
+is padded as last frame, the very same line: the panel around it frames
+it as then (`agent-ui-panel--kept'), and the canvas doesn't compare it
+again.  Padded anew, every line of a nested panel was framed and compared
+anew each frame by the panel around it."
+  (let ((kept (agent-ui-panel--kept-table ctx (list :padded width))))
     (mapcar (lambda (line)
-              (if (not (agent-ui-panel--image-p line))
-                  (agent-ui-pad line width)
-                (let ((pixels (agent-ui-panel--pixels line cw)))
-                  (if (or (null pixels) (> pixels (* width cw)))
-                      line
-                    (let* ((columns (ceiling pixels cw))
-                           ;; Down: rounded up, a fraction of a pixel past
-                           ;; its room, it was taken for wider (its right side
-                           ;; left out).
-                           (filler (floor (- (* columns cw) pixels))))
-                      (concat line
-                              (if (> filler 0) (propertize " " 'display `(space :width (,filler))) "")
-                              (make-string (- width columns) ?\s)))))))
+              (if-let* (((and kept (> (length line) 0)))
+                        (mark (get-text-property 0 'agent-ui-same line))
+                        ((eq mark (get-text-property (1- (length line)) 'agent-ui-same line))))
+                  ;; As long as then: the same line (`agent-ui--same-mark-p').
+                  (let ((last (gethash mark kept)))
+                    (cdr (if (and last (= (car last) (length line)))
+                             last
+                           (puthash mark (cons (length line) (agent-ui-panel--line line width ctx)) kept))))
+                (agent-ui-panel--line line width ctx)))
             (split-string text "\n"))))
 
 (defun agent-ui-panel--child (child ctx width)
