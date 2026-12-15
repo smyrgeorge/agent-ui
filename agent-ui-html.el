@@ -114,6 +114,45 @@ Scripts, styles and tags are left out, its entities read, its spaces one."
                                        (mapcar #'spaces (split-string (agent-ui-html--entities html) "\n")))
                            "\n"))))))
 
+(defvar agent-ui-html--pages (agent-ui--cache 16)
+  "HTML files' titles and text (`agent-ui-html--text-of').
+By file, its time and size, and how much of it is read
+\(`agent-ui--cached').")
+
+(defun agent-ui-html--read (file)
+  "FILE's title and text, (TITLE . TEXT), as `agent-ui-html--text-of' has them.
+Its first `agent-ui-html-max-bytes' read, once while it stays as it is
+\(`agent-ui-html--pages'): a page of 400 KB was read and its tags taken
+out each time it was drawn."
+  (agent-ui-with-file-as-on-disk
+    (let ((attributes (file-attributes file)))
+      (agent-ui--cached agent-ui-html--pages
+                        (list file (file-attribute-modification-time attributes)
+                              (file-attribute-size attributes) agent-ui-html-max-bytes)
+                        (lambda ()
+                          (agent-ui-html--text-of
+                           (with-temp-buffer
+                             (let ((coding-system-for-read 'utf-8))
+                               (insert-file-contents file nil 0 agent-ui-html-max-bytes))
+                             (buffer-string))))))))
+
+(defun agent-ui-html--start (text width lines)
+  "TEXT's first LINES lines, wrapped WIDTH wide.
+Only what they can hold is wrapped: TEXT's first LINES lines, the start
+of each (a page's text of 400 KB was wrapped whole for a card's 4
+lines).  For example, \"One two three\\nFour\" 8 wide, 2 lines: \"One
+two\\nthree\"."
+  (let ((room (* 2 (1+ lines) (max 1 width)))
+        (start 0)
+        (taken nil))
+    (while (and start (< (length taken) lines))
+      (let ((end (string-search "\n" text start)))
+        (push (substring text start (min (or end (length text)) (+ start room))) taken)
+        (setq start (and end (1+ end)))))
+    (string-join (seq-take (split-string (agent-ui-wrap (string-join (nreverse taken) "\n") width) "\n")
+                           lines)
+                 "\n")))
+
 (defun agent-ui-html--text (props ctx)
   "PROPS' page as text, for CTX."
   (let* ((file (plist-get props :file))
@@ -123,13 +162,7 @@ Scripts, styles and tags are left out, its entities read, its spaces one."
          (why (and file (agent-ui-with-file-as-on-disk
                           (cond ((not (file-readable-p file)) "not found")
                                 ((not (file-regular-p file)) "not a file")))))
-         (read (and file (not why)
-                    (agent-ui-html--text-of
-                     (with-temp-buffer
-                       (let ((coding-system-for-read 'utf-8))
-                         (agent-ui-with-file-as-on-disk
-                           (insert-file-contents file nil 0 agent-ui-html-max-bytes)))
-                       (buffer-string)))))
+         (read (and file (not why) (agent-ui-html--read file)))
          (title (or (car read) (if file (file-name-nondirectory file) page)))
          (open (lambda () (funcall agent-ui-open-page-function page))))
     (concat
@@ -141,9 +174,7 @@ Scripts, styles and tags are left out, its entities read, its spaces one."
      (cond
       (why (propertize (format "  (%s)" why) 'face 'agent-ui-muted))
       ((and read (not (string-empty-p (cdr read))))
-       (concat "\n" (string-join (seq-take (split-string (agent-ui-wrap (cdr read) width) "\n")
-                                           (plist-get props :lines))
-                                 "\n")))
+       (concat "\n" (agent-ui-html--start (cdr read) width (plist-get props :lines))))
       (t "")))))
 
 (agent-ui-define html

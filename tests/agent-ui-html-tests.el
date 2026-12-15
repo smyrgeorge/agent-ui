@@ -86,4 +86,55 @@ name (the regexp matcher's stack overflowed on them)."
                      (concat "◫ " (file-name-nondirectory file) "\n" (abbreviate-file-name file) "\n"
                              "Passed: 12"))))))
 
+;; doom-ijuj.20
+(ert-deftest agent-ui-components/html-read-once ()
+  "An HTML card's page is read once while its file stays as it is: a page
+of 400 KB was read and its tags taken out each time it was drawn.  Its
+file changed: read again."
+  (let ((agent-ui-html--pages (agent-ui--cache 16))
+        (file (agent-ui-test-aue-html "<html><head><title>One</title></head><body><p>First</p></body></html>"))
+        (read 0))
+    (cl-letf* ((text-of (symbol-function 'agent-ui-html--text-of))
+               ((symbol-function 'agent-ui-html--text-of)
+                (lambda (html) (cl-incf read) (funcall text-of html))))
+      (dotimes (_ 2)
+        (should (equal (agent-ui-test-aue-draw (list :type "html" :file file) :width 300)
+                       (concat "◫ One\n" (abbreviate-file-name file) "\nFirst"))))
+      (should (= read 1))
+      (with-temp-file file
+        (insert "<html><head><title>Two</title></head><body><p>Second</p></body></html>"))
+      (set-file-times file (time-add (current-time) 10))
+      (should (equal (agent-ui-test-aue-draw (list :type "html" :file file) :width 300)
+                     (concat "◫ Two\n" (abbreviate-file-name file) "\nSecond")))
+      (should (= read 2)))))
+
+;; doom-ijuj.20
+(ert-deftest agent-ui-components/html-wraps-what-it-shows ()
+  "An HTML card wraps only the start of its page's text, what its lines
+can hold (a page's text of 400 KB was wrapped whole for 4 lines), and
+shows what wrapping it whole would: many paragraphs, one of thousands
+of words, one of wide characters with no space."
+  (let ((texts (list (mapconcat (lambda (i) (format "Paragraph %d has a few words in it." i))
+                                (number-sequence 1 2000) "\n")
+                     (mapconcat (lambda (i) (format "word%d" i)) (number-sequence 1 8000) " ")
+                     (concat "短い" (make-string 3000 ?字) "\nnext")
+                     "One two three\nFour")))
+    (dolist (text texts)
+      (dolist (lines '(0 1 4 12))
+        (dolist (width '(8 40))
+          (should (equal (agent-ui-html--start text width lines)
+                         (string-join (seq-take (split-string (agent-ui-wrap text width) "\n") lines) "\n"))))))
+    (should (equal (agent-ui-html--start "One two three\nFour" 8 2) "One two\nthree"))
+    ;; Drawn as a card: its start alone wrapped.
+    (let ((file (agent-ui-test-aue-html (concat "<html><body><p>" (string-join texts "</p><p>") "</p></body></html>")))
+          (wrapped 0))
+      (cl-letf* ((wrap (symbol-function 'agent-ui-wrap))
+                 ((symbol-function 'agent-ui-wrap)
+                  (lambda (string width)
+                    (setq wrapped (max wrapped (length string)))
+                    (funcall wrap string width))))
+        (should (string-suffix-p "\nParagraph 1 has a few words in it.\nParagraph 2 has a few words in it."
+                                 (agent-ui-test-aue-draw (list :type "html" :file file :lines 2)))))
+      (should (< 0 wrapped 1000)))))
+
 ;;; agent-ui-html-tests.el ends here
