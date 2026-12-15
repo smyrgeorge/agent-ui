@@ -244,6 +244,26 @@ table of 500 rows beside a spinner)."
         (funcall lines)
       (agent-ui-memo (list :lines child) (plist-put (copy-sequence ctx) :width width) lines))))
 
+(defun agent-ui-panel--row-child (child ctx width)
+  "Return CHILD of a GUI row drawn at WIDTH in CTX, and what it shows.
+A plist: :text its drawing (`agent-ui-panel--child'), :image whether
+it has images (`agent-ui-panel--image-p'), :inline whether they're
+all inline (`agent-ui-panel--inline-p'), :shows whether it shows one
+\(`agent-ui-panel--shows-image-p').  For example, a pie's:
+\(:text \"◑ 7/12\" :image t :inline t :shows t).  A child not animated:
+in an animation's frames, as last made (`agent-ui-memo'), its text not
+copied, cut in lines and scanned again each frame (a table beside a
+progress bar)."
+  (let ((made (lambda ()
+                (let* ((text (agent-ui-panel--child child ctx width))
+                       (image (and (agent-ui-panel--image-p text) t)))
+                  (list :text text :image image
+                        :inline (or (not image) (agent-ui-panel--inline-p text width ctx))
+                        :shows (and image (agent-ui-panel--shows-image-p text)))))))
+    (if (agent-ui-animated-p child)
+        (funcall made)
+      (agent-ui-memo (list :row child) (plist-put (copy-sequence ctx) :width width) made))))
+
 (defun agent-ui-panel--line-height (line)
   "Return the height LINE is shown at, in pixels, if an image in it says.
 Its tallest's; nil if none can be known."
@@ -541,6 +561,17 @@ the row has a blank between them, not a │."
                    (>= width 6)))
             children widths))
 
+(defun agent-ui-panel--kept-table (ctx key)
+  "Return what a panel drawn in CTX made of its lines, kept in a frame.
+In an animation's frames (`agent-ui--memo'), a table by the line itself
+\(`eq', weak: a line gone, its entry too), the same from frame to frame
+for KEY and CTX (its :tick aside); nil otherwise."
+  (when-let* ((memo agent-ui--memo))
+    (let ((key (list :panel-lines key (cl-loop for (k v) on ctx by #'cddr
+                                               unless (eq k :tick) append (list k v)))))
+      (or (gethash key memo)
+          (puthash key (make-hash-table :test #'eq :weakness 'key) memo)))))
+
 (defun agent-ui-panel--kept (fn ctx key)
   "FN, of a line of a panel drawn in CTX, its results kept in a frame.
 In an animation's frames (`agent-ui--memo'), a line given again (the
@@ -548,15 +579,42 @@ same string: a child not animated is drawn as last time, its lines too,
 see `agent-ui-panel--child-lines') gets what FN returned for it then,
 not framed again each frame (a table's 500 rows beside a spinner).  KEY:
 what else FN's result depends on.  FN itself otherwise."
-  (if-let* ((memo agent-ui--memo))
-      (let* ((key (list :panel-lines key (cl-loop for (k v) on ctx by #'cddr
-                                                  unless (eq k :tick) append (list k v))))
-             (kept (or (gethash key memo)
-                       (puthash key (make-hash-table :test #'eq :weakness 'key) memo))))
-        (lambda (line)
-          (or (gethash line kept)
-              (puthash line (agent-ui-same (funcall fn line)) kept))))
+  (if-let* ((kept (agent-ui-panel--kept-table ctx key)))
+      (lambda (line)
+        (or (gethash line kept)
+            (puthash line (agent-ui-same (funcall fn line)) kept)))
     fn))
+
+(defun agent-ui-panel--row-lines (columns widths between ctx key)
+  "Return a row's lines: its COLUMNS side by side, BETWEEN between them.
+COLUMNS are its children's lines, each padded to its width in WIDTHS, a
+blank where one has no more.  In an animation's frames
+\(`agent-ui--memo'), a line of the very same children's lines as last
+frame's (children not animated, their lines as last made: see
+`agent-ui-panel--child-lines') is last frame's line, the very same, so
+it's framed as then (`agent-ui-panel--kept') and the canvas doesn't
+compare it again.  Joined anew, every line of a row beside a progress
+bar was framed and compared anew each frame.  KEY: what else a line
+depends on, with CTX.  For example, COLUMNS ((\"a\" \"b\") (\"c\")) at
+WIDTHS (1 1), \" │ \" between: (\"a │ c\" \"b │  \")."
+  (let ((kept (agent-ui-panel--kept-table ctx (cons :row key)))
+        (lines nil))
+    (while (seq-some #'identity columns)
+      (let* ((parts (mapcar #'car columns))
+             ;; Which line it is: its first child's line there.
+             (at (seq-find #'identity parts))
+             (last (and kept (gethash at kept))))
+        (push (if (and last (cl-every #'eq (car last) parts))
+                  (cdr last)
+                (let ((line (mapconcat #'identity
+                                       (cl-mapcar (lambda (part w) (or part (make-string w ?\s))) parts widths)
+                                       between)))
+                  (when kept
+                    (puthash at (cons parts line) kept))
+                  line))
+              lines)
+        (setq columns (mapcar #'cdr columns))))
+    (nreverse lines)))
 
 (defun agent-ui-panel--draw (props ctx)
   "Draw a panel of PROPS in context CTX: its children, framed if bordered."
@@ -582,13 +640,13 @@ what else FN's result depends on.  FN itself otherwise."
                    (cl-every (lambda (w) (>= w (max 1 (plist-get props :min-width)))) widths)))
          ;; Boxes side by side: a blank between them, not a │.
          (boxes (and row (agent-ui-panel--boxes-p children widths)))
-         ;; In the GUI, a row's children drawn for it: with images among them,
-         ;; inline ones only (chips, pies) or not.
-         (texts (and row children (plist-get ctx :graphic)
-                     (cl-mapcar (lambda (child w) (agent-ui-panel--child child ctx w)) children widths)))
-         (images (seq-some #'agent-ui-panel--image-p texts))
-         (inline (and images (cl-every #'identity (cl-mapcar (lambda (text w) (agent-ui-panel--inline-p text w ctx))
-                                                             texts widths))))
+         ;; In the GUI, a row's children drawn for it, and what they show:
+         ;; images among them, inline ones only (chips, pies) or not.
+         (drawn (and row children (plist-get ctx :graphic)
+                     (cl-mapcar (lambda (child w) (agent-ui-panel--row-child child ctx w)) children widths)))
+         (texts (mapcar (lambda (child) (plist-get child :text)) drawn))
+         (images (seq-some (lambda (child) (plist-get child :image)) drawn))
+         (inline (and images (cl-every (lambda (child) (plist-get child :inline)) drawn)))
          ;; An animated child (a spinner) beside a chart: not one SVG with
          ;; it, which each frame made anew, the chart's too (librsvg's
          ;; render of the whole row every 0.15 s, the image cache growing
@@ -616,21 +674,22 @@ what else FN's result depends on.  FN itself otherwise."
                               (cl-mapcar (lambda (child text w) (agent-ui-panel--child-stripes child text w ctx))
                                          children texts widths))
                              (inline
-                              (cl-mapcar (lambda (text w) (agent-ui-panel--lines text w ctx)) texts widths))
+                              ;; A child not animated: its lines as last made.
+                              (cl-mapcar (lambda (child text w)
+                                           (if (agent-ui-animated-p child)
+                                               (agent-ui-panel--lines text w ctx)
+                                             (agent-ui-panel--child-lines child ctx w)))
+                                         children texts widths))
                              (t
                               (cl-mapcar (lambda (child w) (agent-ui-panel--child-lines child text-ctx w))
                                          children widths))))
-                   (height (apply #'max (mapcar #'length columns)))
                    ;; Beside images, cut to its line (`agent-ui-panel--art').
+                   (art (and (not boxes) (or stripes inline)
+                             (seq-some (lambda (child) (plist-get child :shows)) drawn)))
                    (between (cond (boxes "   ")
-                                  ((and (or stripes inline) (seq-some #'agent-ui-panel--shows-image-p texts))
-                                   (agent-ui-panel--art " │ " ctx))
+                                  (art (agent-ui-panel--art " │ " ctx))
                                   (t (propertize " │ " 'face 'agent-ui-muted)))))
-              (cl-loop for i below height
-                       collect (mapconcat #'identity
-                                          (cl-mapcar (lambda (lines w) (or (nth i lines) (make-string w ?\s)))
-                                                     columns widths)
-                                          between))))
+              (agent-ui-panel--row-lines columns widths between ctx (list widths boxes art))))
            (t
             ;; One under another, a blank line between; with dividers, a
             ;; muted line across.

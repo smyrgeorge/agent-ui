@@ -707,4 +707,68 @@ not known, the font's glyphs."
       (should-not (get-text-property 0 'display (car lines)))
       (should-not (get-text-property 0 'display (cadr lines))))))
 
+(defun agent-ui-test-panel--frames (component ctx)
+  "COMPONENT drawn in CTX as an animation's first three frames.
+Each in the same memo (`agent-ui--memo'), checked against its drawing
+whole (its marks aside).  A list of the three, marks and all."
+  (let ((agent-ui--memo (make-hash-table :test #'equal)))
+    (mapcar (lambda (tick)
+              (let* ((ctx (plist-put (copy-sequence ctx) :tick tick))
+                     (frame (agent-ui-render component ctx))
+                     (unmarked (copy-sequence frame)))
+                (remove-list-of-text-properties 0 (length unmarked) '(agent-ui-same) unmarked)
+                (should (equal-including-properties
+                         unmarked (let ((agent-ui--memo nil)) (agent-ui-render component ctx))))
+                frame))
+            '(1 2 3))))
+
+(defun agent-ui-test-panel--kept (frames)
+  "Whether each line of FRAMES' last is drawn as in the one before.
+Marked the same (`agent-ui-same', the same mark at both ends, as
+`agent-ui--same-mark-p' reads it): the canvas leaves it as it is, not
+compared.  A list of (LINE . KEPT)."
+  (let ((last (car (last frames)))
+        (before (car (last frames 2))))
+    (cl-loop for line in (split-string last "\n")
+             for other in (split-string before "\n")
+             for mark = (and (> (length line) 0) (get-text-property 0 'agent-ui-same line))
+             collect (cons line (and mark
+                                     (eq mark (get-text-property (1- (length line)) 'agent-ui-same line))
+                                     (> (length other) 0)
+                                     (eq mark (get-text-property 0 'agent-ui-same other))
+                                     t)))))
+
+;; doom-ijuj.11
+(ert-deftest agent-ui-components/panel-a-row-frame-keeps-its-still-lines ()
+  "A row beside an animated child (a progress bar moving, a spinner): in
+its frames, a line of its children not animated (a table's) is last
+frame's, marked the same, which the canvas doesn't compare.  Its
+children's lines were joined anew each frame, every line of the row
+framed and compared anew (the GUI's padded again too, a progress bar's
+image inline); the row drawn as it would be whole."
+  (let ((rows (cl-loop for i below 6 collect (list (format "test-%d" i) "passed"))))
+    (dolist (case `(;; The GUI, the progress bar's image inline: its sides
+                    ;; and the line between SVGs.
+                    (,(agent-ui-context :width 80 :graphic t :char-width 8 :line-height 16
+                                        :font-size 13 :font-ascent 12)
+                     (:id "bar" :type "progress" :title "Build"))
+                    ;; Text, its border's sides in the font.
+                    (,(agent-ui-context :width 80)
+                     (:id "jobs" :type "steps" :steps ((:name "build" :status "running"))))))
+      (pcase-let* ((`(,ctx ,moving) case)
+                   (row `(:type "panel" :layout "row" :min-width 8
+                          :children (,moving (:id "t" :type "table" :columns ("Test" "Result") :rows ,rows))))
+                   (lines (agent-ui-test-panel--kept (agent-ui-test-panel--frames row ctx)))
+                   (kept-p (lambda (text)
+                             (cdr (seq-find (lambda (line) (string-search text (car line))) lines)))))
+        (should (agent-ui-animated-p moving))
+        ;; In the GUI, the progress bar's image a line high: the row as text.
+        (when (plist-get ctx :graphic)
+          (should (seq-some (lambda (line) (agent-ui-panel--image-p (car line))) lines)))
+        ;; The table's rows beside nothing that moves: kept.
+        (dolist (i '(3 4 5))
+          (should (funcall kept-p (format "test-%d" i))))
+        ;; The animated child's line: drawn anew.
+        (should-not (funcall kept-p (if (plist-get ctx :graphic) "Build" "build")))))))
+
 ;;; agent-ui-panel-tests.el ends here
