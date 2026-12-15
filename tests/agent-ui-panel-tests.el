@@ -738,6 +738,15 @@ compared.  A list of (LINE . KEPT)."
                                      (eq mark (get-text-property 0 'agent-ui-same other))
                                      t)))))
 
+(defun agent-ui-test-panel--slice (line)
+  "The image LINE shows a slice of, if it does."
+  (let ((pos 0) (found nil))
+    (while (and (not found) (< pos (length line)))
+      (pcase (get-text-property pos 'display line)
+        (`((slice . ,_) ,image) (setq found image)))
+      (setq pos (or (next-single-property-change pos 'display line) (length line))))
+    found))
+
 ;; doom-ijuj.11
 (ert-deftest agent-ui-components/panel-a-row-frame-keeps-its-still-lines ()
   "A row beside an animated child (a progress bar moving, a spinner): in
@@ -770,5 +779,39 @@ image inline); the row drawn as it would be whole."
           (should (funcall kept-p (format "test-%d" i))))
         ;; The animated child's line: drawn anew.
         (should-not (funcall kept-p (if (plist-get ctx :graphic) "Build" "build")))))))
+
+;; doom-ijuj.11
+(ert-deftest agent-ui-components/panel-a-frame-cuts-a-tall-image-once ()
+  "A bordered panel with an image taller than a line (a chart) and an
+animated child (a spinner): in its frames, the image's slices are last
+frame's, marked the same, the very same image in them, none made.  Cut
+again each frame, the chart's whole SVG was copied into a new one, its
+slices framed and compared anew; the panel drawn as it would be whole."
+  (let* ((ctx (agent-ui-context :width 60 :graphic t :char-width 8 :line-height 16
+                                :font-size 13 :font-ascent 12))
+         (panel '(:type "panel"
+                  :children ((:id "jobs" :type "steps" :steps ((:name "build" :status "running")))
+                             (:id "latency" :type "chart" :values (1 3 2 5 4)))))
+         (frames (agent-ui-test-panel--frames panel ctx))
+         (image (seq-some #'agent-ui-test-panel--slice (split-string (car frames) "\n")))
+         (sliced (seq-filter (lambda (line) (agent-ui-test-panel--slice (car line)))
+                             (agent-ui-test-panel--kept frames))))
+    (should image)
+    (should (> (length sliced) 1))
+    ;; Every slice's line kept, the very same image in it as at first.
+    (dolist (line sliced)
+      (should (cdr line))
+      (should (eq (agent-ui-test-panel--slice (car line)) image)))
+    ;; The slices' image made in the first frame alone.
+    (let ((agent-ui--memo (make-hash-table :test #'equal))
+          (made nil))
+      (cl-letf* ((create (symbol-function 'create-image))
+                 ((symbol-function 'create-image)
+                  (lambda (&rest args) (push (car args) made) (apply create args))))
+        (dolist (tick '(1 2 3))
+          (setq made nil)
+          (agent-ui-render panel (plist-put (copy-sequence ctx) :tick tick))
+          (should (eq (and (seq-find (lambda (data) (string-search "<g transform=\"translate(0 " data)) made) t)
+                      (= tick 1))))))))
 
 ;;; agent-ui-panel-tests.el ends here

@@ -572,17 +572,19 @@ for KEY and CTX (its :tick aside); nil otherwise."
       (or (gethash key memo)
           (puthash key (make-hash-table :test #'eq :weakness 'key) memo)))))
 
-(defun agent-ui-panel--kept (fn ctx key)
+(defun agent-ui-panel--kept (fn ctx key &optional same)
   "FN, of a line of a panel drawn in CTX, its results kept in a frame.
 In an animation's frames (`agent-ui--memo'), a line given again (the
 same string: a child not animated is drawn as last time, its lines too,
 see `agent-ui-panel--child-lines') gets what FN returned for it then,
-not framed again each frame (a table's 500 rows beside a spinner).  KEY:
-what else FN's result depends on.  FN itself otherwise."
+not made again each frame (a table's 500 rows beside a spinner framed,
+a chart cut in slices).  KEY: what else FN's result depends on.  SAME:
+FN's results are lines of the panel's drawing, marked as drawn the same
+\(`agent-ui-same').  FN itself otherwise."
   (if-let* ((kept (agent-ui-panel--kept-table ctx key)))
       (lambda (line)
         (or (gethash line kept)
-            (puthash line (agent-ui-same (funcall fn line)) kept)))
+            (puthash line (if same (agent-ui-same (funcall fn line)) (funcall fn line)) kept)))
     fn))
 
 (defun agent-ui-panel--row-lines (columns widths between ctx key)
@@ -701,15 +703,19 @@ WIDTHS (1 1), \" │ \" between: (\"a │ c\" \"b │  \")."
                                                         (agent-ui-panel--child-lines child ctx inner)))
                                   children))))))))
     (setq body (agent-ui-panel--cap body inner))
-    ;; In the GUI, a bordered line taller than a text line: cut in lines.
+    ;; In the GUI, a bordered line taller than a text line: cut in lines,
+    ;; in a frame the same slices for the same line (a chart's whole SVG
+    ;; was copied into a new one, its slices framed and compared anew).
     (when (and border (plist-get ctx :graphic) (plist-get ctx :char-width) (plist-get ctx :line-height))
-      (setq body (mapcan (lambda (line)
-                           (if (and (stringp line) (not (eq line row-image)) (agent-ui-panel--image-p line))
-                               (agent-ui-panel--sliced line ctx)
-                             (list line)))
-                         body)))
+      (let ((sliced (agent-ui-panel--kept (lambda (line) (agent-ui-panel--sliced line ctx)) ctx :sliced)))
+        (setq body (mapcan (lambda (line)
+                             (if (and (stringp line) (not (eq line row-image)) (agent-ui-panel--image-p line))
+                                 ;; A copy: `mapcan' joins the lists in place.
+                                 (copy-sequence (funcall sliced line))
+                               (list line)))
+                           body))))
     (if (not border)
-        (mapconcat (agent-ui-panel--kept #'agent-ui-panel--trim-right ctx inner) body "\n")
+        (mapconcat (agent-ui-panel--kept #'agent-ui-panel--trim-right ctx inner t) body "\n")
       (let* ((art (and (agent-ui--gui-p ctx) (seq-some #'agent-ui-panel--shows-image-p body)))
              ;; Beside images, cut to their line (`agent-ui-panel--art').
              (edge (if art
@@ -743,7 +749,7 @@ WIDTHS (1 1), \" │ \" between: (\"a │ c\" \"b │  \")."
                                       (agent-ui-panel--side " │" height ctx)))))
                       (t
                        (concat left line right))))
-                   ctx (list inner row-image art))
+                   ctx (list inner row-image art) t)
                   body)
           (list (concat (funcall edge "╰") (propertize (make-string (- width 2) ?─) 'face 'agent-ui-muted)
                         (funcall edge "╯"))))
