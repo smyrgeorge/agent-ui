@@ -154,7 +154,7 @@ What Agent UI draws with, for code of your own that shows things beside it:
 |---|---|
 | `agent-ui-shown-functions` | In a canvas, with a component's id and the component, once it's shown (new or again). |
 | `agent-ui-removed-functions` | In a canvas, with a component's id once it's gone (removed, or its canvas killed). |
-| `agent-ui-changed-hook` | In a canvas, when its components change: shown, updated, appended to, removed, cleared. |
+| `agent-ui-changed-hook` | In a canvas, when its components change: shown, updated, appended to, removed, cleared. Not for an update or append that leaves a component as it was. |
 | `agent-ui-title-changed-hook` | In a canvas, once its title changed: its lone panel's, or the one given it. |
 | `agent-ui-display-functions` | With a canvas's buffer in no window, a new component shown on it: the first to return non-nil has taken it ([Where a canvas opens](#where-a-canvas-opens)). |
 | `agent-ui-question-waiting-functions` | With the session's buffer, the canvas and the question's id, when a turn ends with a question waiting. |

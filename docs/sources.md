@@ -46,7 +46,8 @@ Rules turn the source's lines into changes to the component. A source has `rules
   the whole match, and `$N` inside other text is replaced.
 - `\r` ends a line too, as progress meters use it. A line longer than `agent-ui-source-line-max` characters (64 KB)
   is cut into lines of that length.
-- A chunk of output is one update, however many lines it has.
+- A chunk of output is one update, however many lines it has. One that leaves the component as it was (a poll's output
+  the same as last time) changes nothing: it isn't drawn or saved again.
 
 Instead of rules:
 

@@ -128,7 +128,7 @@ its source started (agent-ui-source.el), its saving
 (defvar agent-ui-changed-hook nil
   "Run in a canvas when its components change.
 They're shown, updated, appended to, removed, cleared; not when the
-canvas closes.")
+canvas closes, nor for an update or append leaving one as it was.")
 
 (defconst agent-ui--changed-handlers
   '(agent-ui--finished-check agent-ui--persist-later agent-ui--pane-changed-h
@@ -1954,8 +1954,8 @@ the id.  Signals `agent-ui-error' if COMPONENT is wrong."
 
 (cl-defun agent-ui-update (id patch &key canvas section)
   "Change component ID of CANVAS (in its SECTION) by PATCH.
-PATCH as in `agent-ui-merge'; redrawn `agent-ui-redraw-delay' from now.
-Returns ID.
+PATCH as in `agent-ui-merge'; redrawn `agent-ui-redraw-delay' from now,
+unless PATCH leaves it as it was.  Returns ID.
 Signals `agent-ui-error' if there's no such component or the change makes it
 wrong (then it's unchanged)."
   (agent-ui--within (canvas section)
@@ -1964,22 +1964,27 @@ wrong (then it's unchanged)."
 (defun agent-ui--change (id change)
   "Component ID of the current canvas (or a panel's child) changed by CHANGE.
 CHANGE is a function of it returning it changed: checked, its panel's children
-started or stopped as they came or went, redrawn soon.  Returns ID."
+started or stopped as they came or went, redrawn soon.  Returns ID.
+Left as it was (a poll's output the same as last time, a value set again):
+not redrawn, nor `agent-ui-changed-hook' run.  Each change was a redraw, a
+save of the whole canvas and its pane's views measured again, for nothing."
   (pcase-let* ((`(,entry . ,child) (agent-ui--resolve id))
                (key (agent-ui--entry-id entry))
                (section (agent-ui-key-section key))
                (old (or child (agent-ui--entry-component entry)))
                (new (agent-ui--checked (agent-ui--children-named (funcall change old) (plist-get old :id)))))
-    (if child
-        (let ((replaced (agent-ui--replace-child (agent-ui--entry-component entry) (plist-get child :id) new)))
-          (agent-ui--ids-free replaced section key)
-          (setf (agent-ui--entry-component entry) (agent-ui--checked replaced)))
-      (agent-ui--ids-free new section key)
-      (setf (agent-ui--entry-component entry) new))
-    (agent-ui--children-changed old new section)
-    (agent-ui--show-if-hidden)
-    (agent-ui--dirty (list key))
-    (agent-ui--run-hook agent-ui--changed-handlers 'agent-ui-changed-hook)
+    (if (equal new old)
+        (agent-ui--show-if-hidden)
+      (if child
+          (let ((replaced (agent-ui--replace-child (agent-ui--entry-component entry) (plist-get child :id) new)))
+            (agent-ui--ids-free replaced section key)
+            (setf (agent-ui--entry-component entry) (agent-ui--checked replaced)))
+        (agent-ui--ids-free new section key)
+        (setf (agent-ui--entry-component entry) new))
+      (agent-ui--children-changed old new section)
+      (agent-ui--show-if-hidden)
+      (agent-ui--dirty (list key))
+      (agent-ui--run-hook agent-ui--changed-handlers 'agent-ui-changed-hook))
     id))
 
 (cl-defun agent-ui-append (id patch &key canvas section)

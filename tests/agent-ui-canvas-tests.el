@@ -492,6 +492,36 @@ one fewer in a terminal (a line as wide as it ends in its cut's $)."
     (agent-ui-test-auc-flush)
     (should (equal (agent-ui-test-auc-text) "3/10\n\n"))))
 
+(ert-deftest agent-ui-canvas/a-change-leaving-it-as-it-was ()
+  "An update or an append leaving a component as it was (a poll's output
+the same as last time), a panel's child's too: not redrawn, nor
+`agent-ui-changed-hook' run.  Each was a redraw, a save of the whole canvas
+and its pane's views measured again, every second a poll ran."
+  (let ((panel (agent-ui-type 'panel)))
+    (agent-ui-test-auc
+      (puthash 'panel panel agent-ui--types)
+      (agent-ui-show '(:id "a" :type "meter" :value 1 :marks ("x")))
+      (agent-ui-show '(:id "p" :type "panel" :children ((:id "c" :type "meter" :value 2))))
+      (agent-ui-test-auc-flush)
+      (setq agent-ui-test-auc-draws 0)
+      (let* ((changed 0)
+             (agent-ui-changed-hook (list (lambda () (cl-incf changed)))))
+        (should (equal (agent-ui-update "a" '(:value 1)) "a"))
+        (agent-ui-update "a" '(:id "a" :type "meter" :marks ("x")))
+        (agent-ui-append "a" '(:marks ()))
+        (agent-ui-update "c" '(:value 2))
+        (should (= changed 0))
+        (should-not (buffer-local-value 'agent-ui--dirty canvas))
+        (agent-ui-test-auc-flush)
+        (should (= agent-ui-test-auc-draws 0))
+        ;; Changed: redrawn, said.
+        (agent-ui-append "a" '(:marks ("y")))
+        (agent-ui-update "c" '(:value 3))
+        (should (= changed 2))
+        (agent-ui-test-auc-flush)
+        (should (string-prefix-p "1/10 x,y\n\n" (agent-ui-test-auc-text)))
+        (should (string-search "3/10" (agent-ui-test-auc-text)))))))
+
 (ert-deftest agent-ui-canvas/glyphs-in-their-cells ()
   "In the GUI, a component's text goes into the canvas evened out
 \(`agent-ui-even-glyphs'): the space after a glyph wider than its column
