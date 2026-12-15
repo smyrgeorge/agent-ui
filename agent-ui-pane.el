@@ -390,9 +390,14 @@ session's canvas), else its canvas's."
 (defun agent-ui--pane-view-lines (view window)
   "The lines VIEW needs as WINDOW shows text (its frame's font).
 Its text, charts and images as high as they're drawn (an image is one line
-of text, many on the screen), its dirty components drawn first; and its bar."
+of text, many on the screen), its dirty components drawn first; and its bar.
+Being resized, it's drawn for its width first, not left to its size
+settling (`agent-ui--size-changed'): else planned for its old drawing, a
+paragraph wrapped at its old width."
   (with-current-buffer view
-    (agent-ui--flush))
+    (if agent-ui--resize-timer
+        (agent-ui--size-settled view)
+      (agent-ui--flush)))
   (1+ (/ (float (cdr (buffer-text-pixel-size view window)))
          (frame-char-height (window-frame window)))))
 

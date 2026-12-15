@@ -458,7 +458,7 @@ shown first)."
               (let ((draws agent-ui-test-auc-draws))
                 (set-window-buffer (selected-window) canvas)
                 (agent-ui-test-auc-shown (selected-window))
-                (agent-ui--size-changed (selected-window))
+                (agent-ui--size-check (selected-window))
                 (agent-ui-test-auc-flush)
                 (should (= agent-ui-test-auc-draws draws)))))
         (kill-buffer other)))))
@@ -559,12 +559,12 @@ size change with the same width in columns but other cells too."
       (agent-ui-test-auc-flush)
       (let ((draws agent-ui-test-auc-draws))
         ;; Same width, same cells: as it is.
-        (agent-ui--size-changed (selected-window))
+        (agent-ui--size-check (selected-window))
         (agent-ui-test-auc-flush)
         (should (= agent-ui-test-auc-draws draws))
         ;; Same width, other cells: drawn again.
         (with-current-buffer canvas (setq agent-ui--cell '(11 25)))
-        (agent-ui--size-changed (selected-window))
+        (agent-ui--size-check (selected-window))
         (agent-ui-test-auc-flush)
         (should (= agent-ui-test-auc-draws (1+ draws)))
         (with-current-buffer canvas
@@ -630,6 +630,56 @@ cells as scaled (no window size changed: drawn for the old ones until g r)."
         (with-current-buffer canvas (text-scale-set 0))
         (agent-ui-test-auc-flush)
         (should (equal (agent-ui-test-auc-text) (format "0/10 w%d\n\n" (1- columns))))))))
+
+(ert-deftest agent-ui-canvas/drawn-once-its-window-is-resized ()
+  "Its window resized (a border dragged): drawn for its width once that
+settles, `agent-ui--resize-delay' after its last change, not at each
+width it goes through (all of it was drawn at each, every chart's SVG
+made again).  Its updates meanwhile, and one waiting as it started, drawn
+then, with the rest; its pane fitted to it then (it measured the old
+drawing).  Its height alone changed: nothing waits."
+  (agent-ui-test-auc
+    (let ((columns 61)
+          (agent-ui-redraw-delay 0.01)
+          (agent-ui--resize-delay 5)
+          (fitted nil))
+      (cl-letf (((symbol-function 'window-max-chars-per-line) (lambda (&rest _) columns))
+                ((symbol-function 'agent-ui--pane-changed-h) (lambda () (push (current-buffer) fitted))))
+        (save-window-excursion
+          (delete-other-windows)
+          (switch-to-buffer canvas)
+          (agent-ui-show '(:id "a" :type "meter" :wide t))
+          (agent-ui-show '(:id "b" :type "meter"))
+          (agent-ui-canvas-redraw)
+          (should (equal (agent-ui-test-auc-text) "0/10 w60\n\n0/10\n\n"))
+          (setq agent-ui-test-auc-draws 0)
+          (agent-ui-update "a" '(:value 2))
+          ;; Dragged through 5 widths, updated on the way: nothing drawn.
+          (dotimes (i 5)
+            (setq columns (+ 62 i))
+            (agent-ui--size-changed (selected-window))
+            (when (= i 2)
+              (agent-ui-update "b" '(:value 1)))
+            (agent-ui-test-timers-run 0.05))
+          (should (= agent-ui-test-auc-draws 0))
+          (should (equal (agent-ui-test-auc-text) "0/10 w60\n\n0/10\n\n"))
+          ;; Let go: drawn once, at its last width, the updates with it,
+          ;; then its pane fitted.
+          (setq fitted nil)
+          (let ((agent-ui--resize-delay 0.01))
+            (agent-ui--size-changed (selected-window))
+            (should (agent-ui-test-wait-for (lambda () (= agent-ui-test-auc-draws 2)) 2)))
+          (agent-ui-test-timers-run 0.05)
+          (should (= agent-ui-test-auc-draws 2))
+          (should (equal (agent-ui-test-auc-text) "2/10 w65\n\n1/10\n\n"))
+          (should (equal fitted (list canvas)))
+          (should-not (buffer-local-value 'agent-ui--resize-timer canvas))
+          ;; Its height alone: its updates drawn as ever.
+          (agent-ui--size-changed (selected-window))
+          (should-not (buffer-local-value 'agent-ui--resize-timer canvas))
+          (agent-ui-update "b" '(:value 3))
+          (should (agent-ui-test-wait-for (lambda () (equal (agent-ui-test-auc-text) "2/10 w65\n\n3/10\n\n")) 2))
+          (should (= agent-ui-test-auc-draws 3)))))))
 
 (ert-deftest agent-ui-canvas/redrawn-by-its-timer ()
   (agent-ui-test-auc

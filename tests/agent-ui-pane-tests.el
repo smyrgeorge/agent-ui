@@ -930,6 +930,27 @@ selected again after, in its new window."
       (should (eq (window-buffer (selected-window)) (agent-ui-test-aupn-canvas name "tests")))
       (should (agent-ui-pane-window-p (selected-window))))))
 
+(ert-deftest agent-ui-pane/planned-for-its-views-as-drawn-for-their-widths ()
+  "Planned again while a view's window is being resized (its canvas drawn
+for its new width only once the size settles): that view drawn for its
+width first, its pane fitted to it after, not planned for its old drawing
+\(a paragraph wrapped at its old width)."
+  (agent-ui-test-aupn
+    (let ((agent-ui--resize-delay 5))
+      (agent-ui-test-aupn-show name)
+      (agent-ui--pane-fit-now)
+      (let ((canvas (agent-ui-test-aupn-canvas name)))
+        (with-current-buffer canvas
+          (setq agent-ui--width 20)
+          (agent-ui--size-changed (get-buffer-window canvas))
+          (should agent-ui--resize-timer))
+        (setq agent-ui--pane-to-fit nil)
+        (agent-ui--pane-view-lines canvas (selected-window))
+        (with-current-buffer canvas
+          (should-not agent-ui--resize-timer)
+          (should (equal agent-ui--width (plist-get (agent-ui--context) :width))))
+        (should (equal agent-ui--pane-to-fit (list session)))))))
+
 (ert-deftest agent-ui-pane/settled-from-a-view-keeps-it-selected ()
   "Planned again once settled (the fit after a new view's redraw) while a
 view is selected: that view selected again after, in its new window (it

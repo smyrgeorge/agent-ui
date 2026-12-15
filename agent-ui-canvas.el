@@ -29,7 +29,9 @@
 ;; Each component is the text between two markers, a blank line after it.  A new
 ;; component is drawn at once; an update marks it dirty, and a timer redraws the
 ;; dirty ones `agent-ui-redraw-delay' later, so a stream of updates costs a
-;; few redraws.  Animated components (a spinner) are redrawn by a timer of the
+;; few redraws.  Its window resized, all of it is drawn again once the size
+;; settles, not at each width a dragged border goes through.  Animated
+;; components (a spinner) are redrawn by a timer of the
 ;; canvas while there are any.  Components are checked when given: a wrong one is
 ;; an error to the caller, not a drawing.  A canvas may be divided in sections,
 ;; each under its divider, and a session's canvas shown in another's section
@@ -212,6 +214,9 @@ otherwise."
   "Non-nil once this canvas was emptied (`agent-ui--close-if-empty').")
 (defvar-local agent-ui--dirty nil "Ids of the components to redraw.")
 (defvar-local agent-ui--redraw-timer nil)
+(defvar-local agent-ui--resize-timer nil
+  "Draws the canvas for its window's size once that settles, or nil.
+See `agent-ui--size-changed'.")
 (defvar-local agent-ui--animation-due nil
   "When this canvas's next animation frame is due, nil if it's not animated.
 A `float-time': 0 at the animation clock's next tick (`agent-ui--clock');
@@ -1262,10 +1267,12 @@ That's before a button's action is looked up
 
 (defun agent-ui--dirty (ids)
   "Redraw IDS of the current canvas `agent-ui-redraw-delay' from now.
-With any others by then."
+With any others by then.  While its window is being resized, once its
+size settles (`agent-ui--size-changed'): drawn before, all of it was
+drawn at a width it only went through."
   (dolist (id ids)
     (cl-pushnew id agent-ui--dirty :test #'equal))
-  (unless agent-ui--redraw-timer
+  (unless (or agent-ui--redraw-timer agent-ui--resize-timer)
     (let ((buffer (current-buffer)))
       (setq agent-ui--redraw-timer
             (run-with-timer agent-ui-redraw-delay nil
@@ -1294,22 +1301,74 @@ With any others by then."
   "CTX's character cell: (WIDTH HEIGHT) in pixels."
   (list (plist-get ctx :char-width) (plist-get ctx :line-height)))
 
-(defun agent-ui--size-changed (window)
-  "Its window's width changed, or its font's size (WINDOW).
-Draw the components at the new width, for the new cells."
+(defvar agent-ui--resize-delay 0.25
+  "Seconds a canvas's window keeps its size before it's drawn for it.
+See `agent-ui--size-changed'.  Longer than `agent-ui-pane-resize-delay': a
+session's views are drawn for their widths as its pane is planned again
+\(`agent-ui--pane-view-lines'), not once before that too.")
+
+(defun agent-ui--resized-p ()
+  "Non-nil if the current canvas isn't drawn for its window as it is now.
+Drawn at another width, or for other cells; never for an empty one."
+  (let ((ctx (agent-ui--context)))
+    (and (or agent-ui--order agent-ui--sections)
+         (not (and (equal agent-ui--width (plist-get ctx :width))
+                   (equal agent-ui--cell (agent-ui--cell-size ctx)))))))
+
+(defun agent-ui--size-check (window)
+  "WINDOW's canvas drawn again soon if not drawn for its window as it is.
+Its components at the new width, for the new cells."
   (with-current-buffer (window-buffer window)
-    (let ((ctx (agent-ui--context)))
-      (when (and (or agent-ui--order agent-ui--sections)
-                 (not (and (equal agent-ui--width (plist-get ctx :width))
-                           (equal agent-ui--cell (agent-ui--cell-size ctx)))))
-        (agent-ui--dirty-all)))))
+    (when (agent-ui--resized-p)
+      (agent-ui--dirty-all))))
+
+(defun agent-ui--size-changed (window)
+  "WINDOW's size changed, or its font's: its canvas drawn for it once settled.
+That's `agent-ui--resize-delay' after its last change, if it isn't drawn
+for its window as it is then: a border dragged, once it's let go.  At
+each width it went through, all of it was drawn (every chart's SVG made
+again, an html card's file read again), the delay between redraws alone
+keeping them apart.  Its updates meanwhile drawn then too, with the rest."
+  (with-current-buffer (window-buffer window)
+    (when (or agent-ui--resize-timer (agent-ui--resized-p))
+      (when (timerp agent-ui--resize-timer)
+        (cancel-timer agent-ui--resize-timer))
+      (when (timerp agent-ui--redraw-timer)
+        (cancel-timer agent-ui--redraw-timer))
+      (setq agent-ui--redraw-timer nil
+            agent-ui--resize-timer (run-with-timer agent-ui--resize-delay nil
+                                                   #'agent-ui--size-settled (current-buffer))))))
+
+(defconst agent-ui--resized-handlers '(agent-ui--pane-changed-h)
+  "Agent UI's own, called in a canvas drawn again for its window's new size:
+its pane fitted to it (agent-ui-pane.el), its views as high as they're
+drawn now.  Its pane measured them while their old drawing showed.")
+
+(defun agent-ui--size-settled (canvas)
+  "CANVAS's window kept its size: CANVAS drawn for it now, its updates too.
+Called by its timer (`agent-ui--size-changed'), or at once by its pane
+planning its views (`agent-ui--pane-view-lines')."
+  (when (buffer-live-p canvas)
+    (with-current-buffer canvas
+      (when (timerp agent-ui--resize-timer)
+        (cancel-timer agent-ui--resize-timer))
+      (setq agent-ui--resize-timer nil)
+      (let ((resized (agent-ui--resized-p)))
+        (when resized
+          (agent-ui--dirty-all))
+        (when (or agent-ui--dirty agent-ui--dirty-sections)
+          (agent-ui--flush))
+        (when resized
+          (dolist (handler agent-ui--resized-handlers)
+            (when (fboundp handler)
+              (agent-ui--call-alone handler nil))))))))
 
 (defun agent-ui--text-scaled ()
   "The canvas's text scaled (C-x C-+, C-x C--).
 Its components drawn again for its new width and cells (no window's size
 changed: they stayed drawn for the old ones until g r)."
   (dolist (window (get-buffer-window-list (current-buffer) nil t))
-    (agent-ui--size-changed window)))
+    (agent-ui--size-check window)))
 
 (defun agent-ui--font-changed ()
   "A frame's font changed.
@@ -1435,7 +1494,7 @@ then widening."
          (agent-ui--animate))
         ((and agent-ui--emptied (agent-ui--empty-p))
          (agent-ui--close-empty-window window (current-buffer)))
-        (t (agent-ui--size-changed window)
+        (t (agent-ui--size-check window)
            (agent-ui--flush))))
 
 (defun agent-ui--entry-memo-table (entry)
@@ -1580,7 +1639,10 @@ sections hosted, on their own again."
   (setq agent-ui--hosts (seq-remove (lambda (host) (eq (cadr host) (current-buffer))) agent-ui--hosts))
   (when (timerp agent-ui--redraw-timer)
     (cancel-timer agent-ui--redraw-timer))
-  (setq agent-ui--redraw-timer nil)
+  (when (timerp agent-ui--resize-timer)
+    (cancel-timer agent-ui--resize-timer))
+  (setq agent-ui--redraw-timer nil
+        agent-ui--resize-timer nil)
   (agent-ui--stop-animation))
 
 ;; ====== COMPONENTS ======

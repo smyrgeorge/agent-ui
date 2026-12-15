@@ -78,6 +78,9 @@ Components that ask have a few keys of their own, listed in [Components](compone
   canvas holds at most `agent-ui-max-components` components.
 - **Updates are batched.** An update redraws its component `agent-ui-redraw-delay` seconds later, and the updates within
   that time are drawn together, so a stream of updates costs a few redraws.
+- **Resizes are drawn once settled.** A canvas's window resized (a border dragged, the frame resized) is drawn for its
+  new width once its size has stayed the same for a quarter of a second, not at each width on the way. Updates that
+  came meanwhile are drawn then, with the rest.
 - **A drawing that fails** shows its error in the component's place, in the error face. The canvas and its other
   components go on.
 
