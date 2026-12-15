@@ -217,38 +217,53 @@ set (a sequence's actors, in their style).  Bold stays bold."
        (concat (substring svg 0 at) " font-weight=\"" weight "\"" (substring svg at))
        t t))))
 
+(defvar agent-ui-mermaid--svgs (agent-ui--cache 8)
+  "Diagrams' SVGs as they're shown: read, weighted and sized.
+By their file and its time, the width and cells they're sized for, their
+text's weight (`agent-ui--cached').")
+
 (defun agent-ui-mermaid--image (file ctx)
   "FILE's SVG as an image sized for CTX.
 See `agent-ui-mermaid--sized'; its text's weight Agent UI's
-\(`agent-ui-mermaid--weighted')."
+\(`agent-ui-mermaid--weighted').  Read, weighted and sized once, kept
+\(`agent-ui-mermaid--svgs'): the file was read and its SVG rewritten
+each time it was drawn."
   (propertize "diagram" 'display
-              (agent-ui-image (create-image (agent-ui-mermaid--sized
-                                             (agent-ui-mermaid--weighted
-                                              (with-temp-buffer (insert-file-contents file) (buffer-string)))
-                                             ctx)
-                                            'svg t :ascent 'center))))
+              (agent-ui-image
+               (create-image (agent-ui--cached
+                              agent-ui-mermaid--svgs
+                              (list file (file-attribute-modification-time (file-attributes file))
+                                    (plist-get ctx :width) (plist-get ctx :char-width) agent-ui-svg-font-weight)
+                              (lambda ()
+                                (agent-ui-mermaid--sized
+                                 (agent-ui-mermaid--weighted
+                                  (with-temp-buffer (insert-file-contents file) (buffer-string)))
+                                 ctx)))
+                             'svg t :ascent 'center))))
 
 (defun agent-ui-mermaid-draw (diagram ctx)
-  "DIAGRAM (Mermaid) drawn for CTX: its image, or its source (see above)."
-  (let* ((diagram (string-trim diagram))
-         (width (plist-get ctx :width))
-         ;; Its source wrapped, each line's rest under its indent (whole, a
-         ;; line ran 190 columns past the width).
-         (text (if width
-                   (agent-ui-wrap-hanging (agent-ui-mermaid--highlight diagram) width)
-                 (agent-ui-mermaid--highlight diagram))))
-    (if (not (and (plist-get ctx :graphic) (plist-get ctx :char-width) (agent-ui-mermaid--p)))
-        text
-      (let* ((key (concat (funcall agent-ui-mermaid-key-function) "\n" diagram))
-             (failed (gethash key agent-ui-mermaid--errors))
-             (file (and (not failed)
-                        (funcall agent-ui-mermaid-render-function diagram
-                                 (lambda (_file message)
-                                   (when message (puthash key message agent-ui-mermaid--errors))
-                                   (agent-ui-mermaid--redraw diagram))))))
-        (cond (file (agent-ui-mermaid--image file ctx))
-              (failed (concat text "\n" (propertize (agent-ui-wrap failed width) 'face 'agent-ui-error)))
-              (t (concat text "\n" (propertize "drawing…" 'face 'agent-ui-muted))))))))
+  "DIAGRAM (Mermaid) drawn for CTX: its image, or its source (see above).
+Its source coloured and wrapped only when it's shown: not with its image."
+  (let ((diagram (string-trim diagram))
+        (width (plist-get ctx :width)))
+    ;; Its source wrapped, each line's rest under its indent (whole, a line
+    ;; ran 190 columns past the width).
+    (cl-flet ((source ()
+                (if width
+                    (agent-ui-wrap-hanging (agent-ui-mermaid--highlight diagram) width)
+                  (agent-ui-mermaid--highlight diagram))))
+      (if (not (and (plist-get ctx :graphic) (plist-get ctx :char-width) (agent-ui-mermaid--p)))
+          (source)
+        (let* ((key (concat (funcall agent-ui-mermaid-key-function) "\n" diagram))
+               (failed (gethash key agent-ui-mermaid--errors))
+               (file (and (not failed)
+                          (funcall agent-ui-mermaid-render-function diagram
+                                   (lambda (_file message)
+                                     (when message (puthash key message agent-ui-mermaid--errors))
+                                     (agent-ui-mermaid--redraw diagram))))))
+          (cond (file (agent-ui-mermaid--image file ctx))
+                (failed (concat (source) "\n" (propertize (agent-ui-wrap failed width) 'face 'agent-ui-error)))
+                (t (concat (source) "\n" (propertize "drawing…" 'face 'agent-ui-muted)))))))))
 
 (defun agent-ui-mermaid--shows-p (component &optional diagram)
   "Non-nil if COMPONENT shows DIAGRAM (any, if nil).

@@ -153,6 +153,37 @@ each line's rest under its indent (a line ran 190 columns at every width)."
       (should (string-search "xml:space=\"preserve\"" (image-property image :data))))
     (should (= (length (agent-ui-test-mermaid--runs mmdc)) 1))))
 
+;; doom-ijuj.20
+(ert-deftest agent-ui-mermaid/its-image-drawn-without-its-source ()
+  "Drawn as its image, its source isn't coloured nor wrapped: it was at each
+draw, not shown.  Its SVG read, weighted and sized once, kept: it was read
+and rewritten at each draw.  At another width sized again; its file
+changed, read again."
+  (agent-ui-test-aum
+    (let ((agent-ui-mermaid--svgs (agent-ui--cache 8))
+          (highlighted 0)
+          (weighted 0))
+      (agent-ui-test-aum--draw agent-ui-test-aum--flow)
+      (should (agent-ui-test-mermaid--wait (lambda () redrawn)))
+      (cl-letf* ((highlight (symbol-function 'agent-ui-mermaid--highlight))
+                 ((symbol-function 'agent-ui-mermaid--highlight)
+                  (lambda (diagram) (cl-incf highlighted) (funcall highlight diagram)))
+                 (weigh (symbol-function 'agent-ui-mermaid--weighted))
+                 ((symbol-function 'agent-ui-mermaid--weighted)
+                  (lambda (svg) (cl-incf weighted) (funcall weigh svg))))
+        (let ((image (agent-ui-test-aum--image (agent-ui-test-aum--draw agent-ui-test-aum--flow))))
+          (should (string-search "build --> test" (image-property image :data)))
+          (should (equal (agent-ui-test-aum--image (agent-ui-test-aum--draw agent-ui-test-aum--flow)) image)))
+        (should (= highlighted 0))
+        (should (= weighted 1))
+        (agent-ui-test-aum--draw agent-ui-test-aum--flow (agent-ui-test-aum--gui 30))
+        (should (= weighted 2))
+        (set-file-times (car (directory-files agent-ui-mermaid-cache-directory t "\\.svg\\'"))
+                        (time-add (current-time) 10))
+        (agent-ui-test-aum--draw agent-ui-test-aum--flow)
+        (should (= weighted 3))
+        (should (= highlighted 0))))))
+
 (ert-deftest agent-ui-mermaid/sized-to-the-canvas ()
   (let ((svg "<svg xml:space=\"preserve\" id=\"my-svg\" width=\"100%\" style=\"max-width: 1200px; background-color: transparent;\" viewBox=\"0 0 1200 300\"><g/></svg>"))
     ;; Wider than the canvas (59 columns of 8 px): as wide as it.
