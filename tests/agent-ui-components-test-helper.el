@@ -29,6 +29,8 @@
   "BODY with a canvas of its own (`canvas'), no window shown; killed after."
   (declare (indent 0))
   `(let* ((agent-ui-default-canvas (make-temp-name "choice-"))
+          (agent-ui--animating nil)
+          (agent-ui--clock nil)
           (agent-ui-display-function #'ignore)
           (canvas (progn (agent-ui-show '(:id "first" :type "text" :text "x")) (agent-ui-canvas))))
      (unwind-protect (progn ,@body) (kill-buffer canvas))))

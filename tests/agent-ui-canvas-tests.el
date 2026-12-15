@@ -24,6 +24,8 @@
 tests' types: meter (VALUE/MAX), spinner (animated), broken (fails)."
   (declare (indent 0))
   `(let ((agent-ui--types (make-hash-table :test #'eq))
+         (agent-ui--animating nil)
+         (agent-ui--clock nil)
          (agent-ui-default-canvas (make-temp-name "test-"))
          (agent-ui-display-function (lambda (b) (push b agent-ui-test-auc-displayed)))
          (agent-ui-test-auc-draws 0)
@@ -871,9 +873,11 @@ emptied (fresh), it stays."
 (ert-deftest agent-ui-canvas/animated-while-there-are ()
   (agent-ui-test-auc
     (agent-ui-show '(:id "a" :type "meter"))
-    (should-not (buffer-local-value 'agent-ui--animation-timer canvas))
+    (should-not (buffer-local-value 'agent-ui--animation-due canvas))
+    (should-not agent-ui--clock)
     (agent-ui-show '(:id "s" :type "spinner"))
-    (should (timerp (buffer-local-value 'agent-ui--animation-timer canvas)))
+    (should (eql (buffer-local-value 'agent-ui--animation-due canvas) 0))
+    (should (memq agent-ui--clock timer-list))
     ;; A frame: drawn only while the canvas is in a window.
     (agent-ui--frame canvas)
     (should (equal (agent-ui-test-auc-text) "0/10\n\nspin 0\n\n"))
@@ -882,9 +886,10 @@ emptied (fresh), it stays."
       (agent-ui--frame canvas)
       (agent-ui--frame canvas))
     (should (equal (agent-ui-test-auc-text) "0/10\n\nspin 2\n\n"))
-    ;; None left: its timer stopped.
+    ;; None left: not animated, the clock stopped.
     (agent-ui-remove "s")
-    (should-not (buffer-local-value 'agent-ui--animation-timer canvas))))
+    (should-not (buffer-local-value 'agent-ui--animation-due canvas))
+    (should-not agent-ui--clock)))
 
 (ert-deftest agent-ui-canvas/animation-stopped-while-hidden ()
   "A frame checks only the components animated, not every one; in no window,
@@ -898,7 +903,7 @@ the canvas's animation stops, and starts again once it's shown
       (agent-ui-show (list :id (format "m%d" i) :type "meter")))
     (agent-ui-show '(:id "b" :type "blinker"))
     (agent-ui-show '(:id "s" :type "spinner"))
-    (should (timerp (buffer-local-value 'agent-ui--animation-timer canvas)))
+    (should (buffer-local-value 'agent-ui--animation-due canvas))
     (save-window-excursion
       (switch-to-buffer canvas)
       (let ((checked nil))
@@ -911,16 +916,16 @@ the canvas's animation stops, and starts again once it's shown
           (agent-ui--frame canvas))
         (should-not (member "blinker" checked))
         (should (equal (agent-ui-test-auc-text) "0/10\n\n0/10\n\n0/10\n\nblink\n\nspin 2\n\n"))))
-    ;; In no window: its timer stopped, nothing drawn.
+    ;; In no window: its animation stopped, nothing drawn.
     (agent-ui--frame canvas)
-    (should-not (buffer-local-value 'agent-ui--animation-timer canvas))
+    (should-not (buffer-local-value 'agent-ui--animation-due canvas))
     (should (string-suffix-p "spin 2\n\n" (agent-ui-test-auc-text)))
     ;; Shown again: started again.
     (save-window-excursion
       (switch-to-buffer canvas)
       (with-current-buffer canvas
         (run-hook-with-args 'window-buffer-change-functions (selected-window)))
-      (should (timerp (buffer-local-value 'agent-ui--animation-timer canvas)))
+      (should (buffer-local-value 'agent-ui--animation-due canvas))
       (agent-ui--frame canvas)
       (should (string-suffix-p "spin 3\n\n" (agent-ui-test-auc-text))))))
 
@@ -1128,8 +1133,8 @@ second, for nothing.  One that changed it is redisplayed."
 (ert-deftest agent-ui-canvas/a-frame-waits-for-what-changes ()
   "A component whose type says when its drawing changes next (its :animated
 a number of seconds) isn't drawn again before then, and its canvas's
-timer waits till then: a countdown an hour past its end was drawn 400
-times a minute, the same.  A change brings a frame back at once."
+frame and the clock wait till then: a countdown an hour past its end was
+drawn 400 times a minute, the same.  A change brings a frame back at once."
   (agent-ui-test-auc
     (let* ((now 100.0)
            (agent-ui-clock (lambda () now))
@@ -1144,10 +1149,11 @@ times a minute, the same.  A change brings a frame back at once."
         (setq drawn 0)
         (agent-ui--frame canvas)
         (should (= drawn 1))
-        ;; Its timer waits for the next change, 5 s away, not 0.15.
+        ;; Its frame and the clock wait for the next change, 5 s away, not
+        ;; 0.15.
         (with-current-buffer canvas
-          (should agent-ui--animation-later)
-          (should (> (- (timer-until agent-ui--animation-timer nil)) 4.5)))
+          (should (> agent-ui--animation-due (+ (float-time) 4.5)))
+          (should (> (- (timer-until agent-ui--clock nil)) 4.5)))
         (dotimes (_ 30)
           (setq now (+ now 0.15))
           (agent-ui--frame canvas))
@@ -1160,15 +1166,96 @@ times a minute, the same.  A change brings a frame back at once."
         (agent-ui-show '(:id "s" :type "spinner"))
         (agent-ui-test-auc-flush)
         (with-current-buffer canvas
-          (should-not agent-ui--animation-later)
-          (should (<= (- (timer-until agent-ui--animation-timer nil)) agent-ui-animation-interval)))
+          (should (eql agent-ui--animation-due 0))
+          (should (<= (- (timer-until agent-ui--clock nil)) agent-ui-animation-interval)))
         (let ((before (agent-ui-test-auc-text)))
           (agent-ui--frame canvas)
           (should-not (equal (agent-ui-test-auc-text) before))
           (should (string-prefix-p "fives 21\n" (agent-ui-test-auc-text))))
-        ;; A spinner each frame: the timer at its interval.
+        ;; A spinner each frame: at each tick.
         (with-current-buffer canvas
-          (should-not agent-ui--animation-later))))))
+          (should (eql agent-ui--animation-due 0)))))))
+
+;; doom-ijuj.15
+(ert-deftest agent-ui-canvas/one-clock-for-every-canvas ()
+  "Every animated canvas's frame is drawn at the tick of one timer, then
+shown in one redisplay: each canvas had a timer of its own, each at its
+own time, each forcing a redisplay (three canvases animated, three a
+tick).  A canvas waiting for a later frame isn't drawn at the ticks
+before it; the clock waits for it when none is due sooner, and stops
+with the last canvas animated."
+  (agent-ui-test-auc
+    (let* ((before (copy-sequence timer-list))
+           (name (make-temp-name "test-other-"))
+           (other (agent-ui-canvas name))
+           (shown 0))
+      (unwind-protect
+          (cl-labels ((animation-timers ()
+                        (seq-filter (lambda (timer) (and (not (memq timer before))
+                                                         (eql (timer--repeat-delay timer) agent-ui-animation-interval)))
+                                    timer-list))
+                      (tick ()
+                        ;; Each animation timer run, as Emacs runs them.
+                        (dolist (timer (animation-timers))
+                          (apply (timer--function timer) (timer--args timer)))))
+            (agent-ui-show '(:id "s" :type "spinner"))
+            (agent-ui-show '(:id "t" :type "spinner") :canvas name)
+            (should (= (length (animation-timers)) 1))
+            (save-window-excursion
+              (delete-other-windows)
+              (switch-to-buffer canvas)
+              (set-window-buffer (split-window) other)
+              (cl-letf (((symbol-function 'redisplay) (lambda (&optional _) (cl-incf shown) t)))
+                (tick)
+                (should (equal (agent-ui-test-auc-text) "spin 1\n\n"))
+                (should (equal (agent-ui-test-auc-text other) "spin 1\n\n"))
+                (should (= shown 1))
+                ;; The other canvas's frame a minute away: not drawn till then.
+                (with-current-buffer other
+                  (agent-ui--animate-at (+ (float-time) 60)))
+                (tick)
+                (should (equal (agent-ui-test-auc-text) "spin 2\n\n"))
+                (should (equal (agent-ui-test-auc-text other) "spin 1\n\n"))
+                (should (<= (- (timer-until agent-ui--clock nil)) agent-ui-animation-interval))
+                ;; None due sooner: the clock waits for it.
+                (agent-ui-remove "s")
+                (should (> (- (timer-until agent-ui--clock nil)) 50))
+                (should (= (length (animation-timers)) 1))
+                ;; The last one gone: the clock stopped.
+                (kill-buffer other)
+                (should-not agent-ui--clock)
+                (should-not (animation-timers)))))
+        (when (buffer-live-p other)
+          (kill-buffer other))))))
+
+(ert-deftest agent-ui-canvas/a-canvas-whose-frame-fails-alone ()
+  "A canvas whose frame fails is left out of the clock's tick, the others
+drawn and shown: each had a timer of its own, one failing stopped no
+other."
+  (agent-ui-test-auc
+    (let* ((name (make-temp-name "test-other-"))
+           (other (agent-ui-canvas name))
+           (inhibit-message t))
+      (unwind-protect
+          (progn
+            (agent-ui-show '(:id "s" :type "spinner"))
+            (agent-ui-show '(:id "t" :type "spinner") :canvas name)
+            (save-window-excursion
+              (delete-other-windows)
+              (switch-to-buffer canvas)
+              (set-window-buffer (split-window) other)
+              (cl-letf* ((draw (symbol-function 'agent-ui--draw))
+                         ((symbol-function 'agent-ui--draw)
+                          (lambda (entry ctx)
+                            (when (eq (current-buffer) canvas)
+                              (error "Boom"))
+                            (funcall draw entry ctx))))
+                (agent-ui--frame canvas other))
+              (should (equal (agent-ui-test-auc-text) "spin 0\n\n"))
+              (should (equal (agent-ui-test-auc-text other) "spin 1\n\n"))
+              ;; Still animated: its next frame at the next tick.
+              (should (eql (buffer-local-value 'agent-ui--animation-due canvas) 0))))
+        (kill-buffer other)))))
 
 ;; doom-ht6.171, doom-ijuj.13
 (defmacro agent-ui-test-auc-images (&rest body)
@@ -1363,7 +1450,7 @@ flushed (the same to the image cache), and no longer kept to flush."
     (agent-ui-show '(:id "s" :type "spinner"))
     (agent-ui-update "s" '(:title "x"))
     (let ((timers (with-current-buffer canvas
-                    (list agent-ui--redraw-timer agent-ui--animation-timer))))
+                    (list agent-ui--redraw-timer agent-ui--clock))))
       (should (cl-every #'timerp timers))
       (kill-buffer canvas)
       (dolist (timer timers)

@@ -179,15 +179,15 @@ folded one's, folded dividers one under another as without it."
                    (concat "▾ A " (make-string 36 ?─) "\n\nin a\n\n▾ C " (make-string 36 ?─))))))
 
 (ert-deftest agent-ui-sections/one-with-no-divider-running ()
-  "A running section with no divider: no mark to glow, no animation timer
-for it; given its divider, one."
+  "A running section with no divider: no mark to glow, the canvas not
+animated for it; given its divider, animated."
   (agent-ui-test-aus
     (agent-ui-section canvas "box" :divider nil :state 'running)
     (should-not (with-current-buffer canvas (agent-ui--running-sections)))
-    (should-not (buffer-local-value 'agent-ui--animation-timer canvas))
+    (should-not (buffer-local-value 'agent-ui--animation-due canvas))
     (agent-ui-section canvas "box" :divider t)
     (should (with-current-buffer canvas (agent-ui--running-sections)))
-    (should (timerp (buffer-local-value 'agent-ui--animation-timer canvas)))))
+    (should (buffer-local-value 'agent-ui--animation-due canvas))))
 
 (ert-deftest agent-ui-sections/one-after-another ()
   "A section after another (its components), else at the end; the canvas's
@@ -263,11 +263,11 @@ mark glows (the canvas's animation runs), until it's done."
     (should (string-prefix-p "▾ Tests ○ ─" (car (agent-ui-test-aus-lines canvas))))
     (agent-ui-section canvas "s" :state 'running :note "12s")
     (should (string-prefix-p "▾ Tests ● 12s ─" (car (agent-ui-test-aus-lines canvas))))
-    (should (buffer-local-value 'agent-ui--animation-timer canvas))
+    (should (buffer-local-value 'agent-ui--animation-due canvas))
     (agent-ui-section canvas "s" :state 'needs-you :note nil)
     (should (string-prefix-p "▾ Tests ◆ ─" (car (agent-ui-test-aus-lines canvas))))
     (with-current-buffer canvas (agent-ui--animate))
-    (should-not (buffer-local-value 'agent-ui--animation-timer canvas))
+    (should-not (buffer-local-value 'agent-ui--animation-due canvas))
     (agent-ui-section canvas "s" :title "Unit tests" :state 'failed)
     (should (string-prefix-p "▾ Unit tests ✗ ─" (car (agent-ui-test-aus-lines canvas))))
     (agent-ui-section canvas "s" :state nil)

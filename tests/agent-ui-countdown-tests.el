@@ -150,8 +150,8 @@ frames wait till then (it was animated every 0.15 s, forever)."
         (switch-to-buffer canvas)
         (agent-ui--frame canvas)
         (with-current-buffer canvas
-          (should agent-ui--animation-later)
-          (should (> (- (timer-until agent-ui--animation-timer nil)) 30)))))))
+          (should (> agent-ui--animation-due (+ (float-time) 30)))
+          (should (> (- (timer-until agent-ui--clock nil)) 30)))))))
 
 (ert-deftest agent-ui-components/countdown-wrong ()
   (should (string-match-p "give since .* or until" (agent-ui-test-aue-error '(:type "countdown"))))
