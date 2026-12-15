@@ -1435,6 +1435,33 @@ clock's next tick draws it instead: a frame each."
       (with-current-buffer canvas
         (should (eql agent-ui--animation-due 0))))))
 
+(ert-deftest agent-ui-canvas/a-frame-at-a-new-width-draws-its-component-once ()
+  "A frame drawing an animated component at its window's width, the canvas
+drawn at another (out of a window, at the default width): the others
+drawn again soon at it, not that one, drawn at it now.  The redraw asked
+for the others drew it again (CI's Emacs 29.1: a panel's progress bar 6
+times in 5 frames, the first slow enough for that redraw's timer to run
+in its redisplay)."
+  (agent-ui-test-auc
+    (let ((spins 0))
+      (agent-ui-define spinner "Spins, counted." :animated t
+        :text (lambda (_props ctx) (cl-incf spins) (format "spin %d" (plist-get ctx :tick))))
+      (agent-ui-show '(:id "s" :type "spinner"))
+      (agent-ui-show '(:id "m" :type "meter" :value 3 :wide t))
+      (agent-ui-test-auc-flush)
+      (save-window-excursion
+        (switch-to-buffer canvas)
+        (let ((width (plist-get (agent-ui--context) :width)))
+          (should-not (equal width agent-ui--width))
+          (setq spins 0
+                agent-ui-test-auc-draws 0)
+          (agent-ui--frame canvas)
+          ;; The redraw's timer, due.
+          (agent-ui-test-auc-flush)
+          (should (= spins 1))
+          (should (= agent-ui-test-auc-draws 1))
+          (should (equal (agent-ui-test-auc-text) (format "spin 1\n\n3/10 w%d\n\n" width))))))))
+
 (ert-deftest agent-ui-canvas/a-canvas-whose-frame-fails-alone ()
   "A canvas whose frame fails is left out of the clock's tick, the others
 drawn and shown: each had a timer of its own, one failing stopped no

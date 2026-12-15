@@ -721,17 +721,20 @@ AT ONCE): `agent-ui-even-glyphs'."
           ((eq frame (selected-frame)) (agent-ui-even-glyphs text))
           (t (with-selected-frame frame (agent-ui-even-glyphs text))))))
 
-(defun agent-ui--drawn-at (ctx)
+(defun agent-ui--drawn-at (ctx &optional drawing)
   "The current canvas drawn at CTX's width, for its cells, from now.
 What was drawn at another (a new component, a section's divider, drawn at
 once while the canvas was in no window, at the default width), or for
 other cells (the GUI's, now in a terminal: see IN A TERMINAL AND THE GUI
-AT ONCE), all drawn again soon."
+AT ONCE), all drawn again soon.  Not DRAWING, the entry or section drawn
+at it now: an animation's frame at its window's new width drew its
+component again with the others (a panel's progress bar, its frame slow
+enough for that redraw's timer to run in its redisplay)."
   (let ((width (plist-get ctx :width))
         (cell (agent-ui--cell-size ctx)))
     (when (or (and agent-ui--width (not (equal width agent-ui--width)))
               (and agent-ui--cell (not (equal cell agent-ui--cell))))
-      (agent-ui--dirty-all))
+      (agent-ui--dirty-all drawing))
     (setq agent-ui--width width
           agent-ui--cell cell)))
 
@@ -891,7 +894,7 @@ and 7 MB each change; code fontified, tables measured)."
 
 (defun agent-ui--draw-here-1 (entry ctx)
   "Draw ENTRY again for CTX, in its memo (`agent-ui--draw-here')."
-  (agent-ui--drawn-at ctx)
+  (agent-ui--drawn-at ctx entry)
   (let* ((inhibit-read-only t)
          (ctx (agent-ui--entry-context entry ctx))
          (start (agent-ui--entry-start entry))
@@ -1321,10 +1324,13 @@ drawn at a width it only went through."
     (agent-ui--dirty-all)
     (agent-ui--flush)))
 
-(defun agent-ui--dirty-all ()
-  "Every component and divider of the current canvas redrawn soon."
-  (setq agent-ui--dirty-sections (mapcar #'agent-ui--section-name agent-ui--sections))
-  (agent-ui--dirty agent-ui--order))
+(defun agent-ui--dirty-all (&optional but)
+  "Every component and divider of the current canvas redrawn soon.
+But BUT, an entry or a section drawn now, unless it's to be already."
+  (setq agent-ui--dirty-sections
+        (seq-union agent-ui--dirty-sections
+                   (mapcar #'agent-ui--section-name (remq but agent-ui--sections))))
+  (agent-ui--dirty (seq-remove (lambda (id) (eq (gethash id agent-ui--entries) but)) agent-ui--order)))
 
 (defun agent-ui--redraw-showing (shows-p)
   "Redraw soon the components SHOWS-P holds for, in every canvas.
@@ -2459,7 +2465,7 @@ many components it holds, a rule to the width."
 As `agent-ui--draw' a component.  One with none (PLAIN): nothing, its
 line and the blank line after it hidden, its components where they'd be
 without it."
-  (agent-ui--drawn-at ctx)
+  (agent-ui--drawn-at ctx section)
   (let* ((inhibit-read-only t)
          (start (agent-ui--section-start section))
          (end (agent-ui--section-end section))
