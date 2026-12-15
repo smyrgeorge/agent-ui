@@ -28,7 +28,8 @@
 ;; A task: {"name", "start", "end" or "duration", "status"}: START and END
 ;; seconds (from any origin), or timestamps (2026-11-09T12:01:00Z, as date
 ;; parses them); a task without END nor DURATION runs, until now (with
-;; timestamps: growing, redrawn).  STATUS running, done, failed, queued
+;; timestamps: growing, redrawn as it grows by a pixel, on an axis to a
+;; round time past now).  STATUS running, done, failed, queued
 ;; colours it (as text, a failed one's time marked ✗ too, a queued one's bar
 ;; ░).  Text: blocks per slice of time, a scale under them; GUI: SVG.
 ;; For CI jobs, parallel test shards, a trace's spans.
@@ -135,60 +136,122 @@ A task given timestamps running: until the clock's next step on its axis
                                           now)))
       (- (* step (1+ (ffloor (/ (float now) step)))) now))))
 
-(defun agent-ui-timeline--span (props)
-  "The (FROM . TO) of PROPS' tasks.
-Running ones end now (or at the latest end), now in whole seconds
-\(`agent-ui-timeline--now')."
+(defconst agent-ui-timeline--lengths
+  '(1 2 4 6 8 10 12 16 20 30 40 60 90 120 180 240 360 480 600 900 1200 1800 2400 3600
+    5400 7200 10800 14400 21600 28800 43200 86400)
+  "The lengths of a running timeline's axis, in seconds, a second to a day.
+Each half of it shown whole too, the middle of its scale as text: 16 s,
+not 15 (7.5 s shown 8s).")
+
+(defun agent-ui-timeline--length (seconds)
+  "The length of a running timeline's axis holding SECONDS: 40 for 31.
+The first of `agent-ui-timeline--lengths' as long; past a day, a day
+doubled until it is: 172800 for 100000."
+  (or (seq-find (lambda (length) (>= length seconds)) agent-ui-timeline--lengths)
+      (let ((length 86400))
+        (while (< length seconds)
+          (setq length (* 2 length)))
+        length)))
+
+(defun agent-ui-timeline--span (props &optional units)
+  "The (FROM TO NOW CLOCK) of PROPS' tasks: their axis, bars' end, the time.
+While a task given timestamps runs (no end): CLOCK the clock, in whole
+seconds (`agent-ui-timeline--now'), and TO past it, the axis's length
+rounded up (`agent-ui-timeline--length'): (0 40 31 31) at 31 s, the same
+TO until 40 s, the running bars alone growing on it (it ended at the
+clock, every bar moving each second).  NOW, where bars with no end end:
+CLOCK, or with UNITS (the bars' width in pixels, or columns as text) the
+last of those CLOCK reached, the same until the next (on an axis of
+30 min 344 pixels wide, 5 s).  Else NOW, TO and CLOCK the latest end,
+or start."
   (let* ((tasks (plist-get props :tasks))
          (starts (mapcar (lambda (task) (plist-get task :start)) tasks))
          (from (apply #'min starts))
-         (ends (delq nil (mapcar (lambda (task) (plist-get task :end)) tasks)))
-         ;; Now only while a task given timestamps runs (no end): finished,
-         ;; the axis stretched to now (yesterday's run over 22 hours).
-         (now (if (seq-some (lambda (task) (and (plist-get task :stamped) (null (plist-get task :end)))) tasks)
-                  (agent-ui-timeline--now from)
-                ;; The latest start too: a running task starting after the
-                ;; last end lay past the axis (outside the SVG).
-                (apply #'max from (append starts ends))))
-         (to (apply #'max now ends)))
-    (cons from (if (<= to from) (+ from 1) to))))
+         (ends (delq nil (mapcar (lambda (task) (plist-get task :end)) tasks))))
+    ;; The clock only while a task given timestamps runs (no end): finished,
+    ;; the axis stretched to now (yesterday's run over 22 hours).
+    (if (seq-some (lambda (task) (and (plist-get task :stamped) (null (plist-get task :end)))) tasks)
+        (let* ((clock (max from (agent-ui-timeline--now from)))
+               (length (agent-ui-timeline--length (- (apply #'max clock ends) from)))
+               (unit (and units (/ length (float units)))))
+          (list from (+ from length)
+                (if unit (+ from (* unit (ffloor (/ (- clock from) unit)))) clock)
+                clock))
+      ;; The latest start too: a running task starting after the last end
+      ;; lay past the axis (outside the SVG).
+      (let ((to (apply #'max from (append starts ends))))
+        (when (<= to from)
+          (setq to (+ from 1)))
+        (list from to to to)))))
 
 (defun agent-ui-timeline--end (task span)
-  "TASK's end, or SPAN's end if it is still running."
-  (or (plist-get task :end) (cdr span)))
+  "Where TASK's bar ends: its end, or SPAN's now (`agent-ui-timeline--span')."
+  (or (plist-get task :end) (nth 2 span)))
 
-(defun agent-ui-timeline--text (props ctx)
-  "PROPS' timeline as text, for CTX."
+(defun agent-ui-timeline--taken (task span)
+  "The time TASK took, shown after its bar: to its end, or SPAN's clock.
+To the second, its bar maybe a pixel behind (`agent-ui-timeline--span')."
+  (- (or (plist-get task :end) (nth 3 span)) (plist-get task :start)))
+
+(defun agent-ui-timeline--clocked-p (tasks)
+  "Whether a time after TASKS' bars is to the clock, changing each second.
+One with no end not running: a queued one's wait."
+  (seq-some (lambda (task) (not (or (plist-get task :end) (eq (plist-get task :status) 'running)))) tasks))
+
+(defun agent-ui-timeline--text-times (tasks span)
+  "The times after TASKS' bars as text, on SPAN: (\"8s\" \"14s ✗\" \"running\").
+A failed task's time marked ✗ (its colour alone said it: alike in a
+terminal of 8 colours), as a running one says it runs and a queued one's
+bar is ░."
+  (mapcar (lambda (task)
+            (pcase (plist-get task :status)
+              ('running "running")
+              (status (concat (agent-ui-format-time-taken (agent-ui-timeline--taken task span))
+                              (if (eq status 'failed) " ✗" "")))))
+          tasks))
+
+(defun agent-ui-timeline--text-widths (tasks times width)
+  "The (NAMES . BARS) columns of TASKS as text at WIDTH, TIMES after them.
+TIMES: `agent-ui-timeline--text-times' of those shown."
+  (let* ((time-width (apply #'max (mapcar #'string-width times)))
+         ;; The names' column shrinks first, then the bars, to a column each
+         ;; (the bars were 10 at least: lines past narrow widths).  A third
+         ;; of the width at most (it was a quarter); a name longer wrapped in
+         ;; it (it was cut with …, its rest nowhere).
+         (name-width (max 1 (min (apply #'max (mapcar (lambda (task) (string-width (plist-get task :name))) tasks))
+                                 (/ width 3)
+                                 (- width 3 4 time-width)))))
+    ;; 10 columns kept for the times while the bars keep 10 (a time
+    ;; changing, the bars don't move), else only what they take.
+    (cons name-width (if (>= (- width name-width 14) 10)
+                         (- width name-width 14)
+                       (max 1 (- width name-width 4 time-width))))))
+
+(defun agent-ui-timeline--gui-widths (tasks ctx)
+  "The (NAMES . BARS) widths of TASKS' image for CTX, in pixels.
+As in text: the names' column shrinks first, the bars keep a column (they
+went to 0 and below: drawn over the names)."
+  (let* ((cw (plist-get ctx :char-width))
+         (columns (plist-get ctx :width))
+         (name-width (* cw (+ 2 (max 1 (min (apply #'max (mapcar (lambda (task) (string-width (plist-get task :name))) tasks))
+                                            (/ columns 3)
+                                            (- columns 3 10))))))
+         (width (* cw columns)))
+    (cons name-width (if (>= (- width name-width (* 10 cw)) (* 10 cw))
+                         (- width name-width (* 10 cw))
+                       (max cw (- width name-width (* 9 cw)))))))
+
+(defun agent-ui-timeline--text (props ctx span)
+  "PROPS' timeline as text, for CTX, on SPAN (`agent-ui-timeline--span')."
   (let* ((tasks (plist-get props :tasks))
          (width (plist-get ctx :width)))
     (if (null tasks)
         (propertize "no tasks" 'face 'agent-ui-muted)
-      (let* ((span (agent-ui-timeline--span props))
-             (from (car span)) (length (- (cdr span) from))
+      (let* ((from (car span)) (length (- (cadr span) from))
              (shown (seq-take tasks agent-ui-max-rows))
-             ;; A failed task's time marked ✗ (its colour alone said it: alike
-             ;; in a terminal of 8 colours), as a running one says it runs
-             ;; and a queued one's bar is ░.
-             (times (mapcar (lambda (task)
-                              (pcase (plist-get task :status)
-                                ('running "running")
-                                (status (concat (agent-ui-format-time-taken
-                                                 (- (agent-ui-timeline--end task span) (plist-get task :start)))
-                                                (if (eq status 'failed) " ✗" "")))))
-                            shown))
-             (time-width (apply #'max (mapcar #'string-width times)))
-             ;; The names' column shrinks first, then the bars, to a column
-             ;; each (the bars were 10 at least: lines past narrow widths).
-             ;; A third of the width at most (it was a quarter); a name longer
-             ;; wrapped in it (it was cut with …, its rest nowhere).
-             (name-width (max 1 (min (apply #'max (mapcar (lambda (task) (string-width (plist-get task :name))) tasks))
-                                     (/ width 3)
-                                     (- width 3 4 time-width))))
-             ;; 10 columns kept for the times while the bars keep 10 (a time
-             ;; changing, the bars don't move), else only what they take.
-             (bar-width (if (>= (- width name-width 14) 10)
-                            (- width name-width 14)
-                          (max 1 (- width name-width 4 time-width))))
+             (times (agent-ui-timeline--text-times shown span))
+             (widths (agent-ui-timeline--text-widths tasks times width))
+             (name-width (car widths)) (bar-width (cdr widths))
              (cell (lambda (time) (round (* bar-width (/ (- time from) length))))))
         (concat
          (mapconcat
@@ -230,25 +293,17 @@ Running ones end now (or at the latest end), now in whole seconds
             (concat (make-string (+ name-width 2) ?\s) scale))
           'face 'agent-ui-muted))))))
 
-(defun agent-ui-timeline--gui (props ctx)
-  "PROPS' timeline as an image, for CTX."
+(defun agent-ui-timeline--gui (props ctx span)
+  "PROPS' timeline as an image, for CTX, on SPAN (`agent-ui-timeline--span')."
   (let ((tasks (plist-get props :tasks)))
     (if (null tasks)
-        (agent-ui-timeline--text props ctx)
+        (agent-ui-timeline--text props ctx span)
       (let* ((cw (plist-get ctx :char-width)) (lh (plist-get ctx :line-height))
-             (span (agent-ui-timeline--span props))
-             (from (car span)) (length (- (cdr span) from))
-             (columns (plist-get ctx :width))
-             ;; As in text: the names' column shrinks first, the bars keep a
-             ;; column (they went to 0 and below: drawn over the names).
-             (name-width (* cw (+ 2 (max 1 (min (apply #'max (mapcar (lambda (task) (string-width (plist-get task :name))) tasks))
-                                                 (/ columns 3)
-                                                 (- columns 3 10))))))
-             (width (* cw columns))
+             (from (car span)) (length (- (cadr span) from))
+             (widths (agent-ui-timeline--gui-widths tasks ctx))
+             (name-width (car widths)) (bar-width (cdr widths))
+             (width (* cw (plist-get ctx :width)))
              (bar-left name-width)
-             (bar-width (if (>= (- width name-width (* 10 cw)) (* 10 cw))
-                            (- width name-width (* 10 cw))
-                          (max cw (- width name-width (* 9 cw)))))
              (row (round (* 1.4 lh)))
              (shown (seq-take tasks agent-ui-max-rows))
              ;; Each name wrapped in its column (cut, it was read only in
@@ -280,7 +335,7 @@ Running ones end now (or at the latest end), now in whole seconds
                                      :fill-opacity (if (eq status 'queued) 0.5 1))
                       ;; Its time, where it fits in the image.
                       (let ((time (if (eq status 'running) "running"
-                                    (agent-ui-format-time-taken (- end (plist-get task :start))))))
+                                    (agent-ui-format-time-taken (agent-ui-timeline--taken task span)))))
                         (when (<= (+ x1 (/ cw 2) (* 0.5 lh (string-width time))) width)
                           (agent-ui-chart--svg-text svg ctx time (+ x1 (/ cw 2)) (+ y (* 0.7 row)) :fill muted)))))
         (let* ((y (+ bottom (* 0.8 lh)))
@@ -295,11 +350,23 @@ Running ones end now (or at the latest end), now in whole seconds
 
 (defun agent-ui-timeline--drawn (draw props ctx)
   "PROPS' timeline drawn by DRAW (its text's or image's), for CTX.
-In an animation's frames, drawn anew only when its span changes
-\(`agent-ui-memo'): a task running, once a second (a new image every
-0.15 s)."
-  (agent-ui-memo (list draw props) ctx (lambda () (funcall draw props ctx))
-                 (and (plist-get props :tasks) (agent-ui-timeline--span props))))
+On its span (`agent-ui-timeline--span'), its running bars' end the last
+of their pixels (or columns) the clock reached.  In an animation's
+frames, drawn anew only when that span changes (`agent-ui-memo'): a
+running bar grown by a pixel, its axis's end passed (a new image every
+0.15 s, then every second, every bar moved)."
+  (let ((span (when-let* ((tasks (plist-get props :tasks)))
+                (agent-ui-timeline--span
+                 props (if (eq draw #'agent-ui-timeline--gui)
+                           (cdr (agent-ui-timeline--gui-widths tasks ctx))
+                         (cdr (agent-ui-timeline--text-widths
+                               tasks
+                               (agent-ui-timeline--text-times (seq-take tasks agent-ui-max-rows)
+                                                              (agent-ui-timeline--span props))
+                               (plist-get ctx :width))))))))
+    ;; Its clock only for a time shown to it: drawn anew each second then.
+    (agent-ui-memo (list draw props) ctx (lambda () (funcall draw props ctx span))
+                   (if (agent-ui-timeline--clocked-p (plist-get props :tasks)) span (butlast span)))))
 
 (agent-ui-define timeline
   "Tasks as bars on a time axis: CI jobs, test shards, a trace's spans.

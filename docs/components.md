@@ -258,9 +258,9 @@ the width (a log's lines), `empty` while there are none, and a `footer` closing 
 ### timeline
 
 Tasks as bars on a time axis: `{"name", "start", "end" or "duration", "status"}`, with times in seconds or timestamps.
-A task without an end or a duration runs until now, growing. `status` (`running`, `done`, `failed`, `queued`) colours
-it, and a scale is drawn under them. Times under 1.5 seconds are shown in milliseconds
-(`agent-ui-milliseconds-below`). SVG in a graphical frame.
+A task without an end or a duration runs until now, growing (with timestamps, on an axis that ends at a round time
+past now, 40s, 2m 00s). `status` (`running`, `done`, `failed`, `queued`) colours it, and a scale is drawn under them.
+Times under 1.5 seconds are shown in milliseconds (`agent-ui-milliseconds-below`). SVG in a graphical frame.
 
 ```json
 {"id": "ci", "type": "timeline", "title": "CI",

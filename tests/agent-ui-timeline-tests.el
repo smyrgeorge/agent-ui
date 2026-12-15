@@ -112,8 +112,9 @@ later, 22 hours wide); one still running: to now."
   (let* ((start (format-time-string "%FT%TZ" (time-subtract nil 30) t))
          (component (list :type "timeline" :tasks (list (list :name "job" :start start)))))
     (should (agent-ui-animated-p component))
-    ;; Whole seconds in the timestamp: 30 or 31 ago.
-    (should (string-match-p "3[01]s\\'" (agent-ui-test-aue-draw component))))
+    ;; Whole seconds in the timestamp: 30 or 31 ago, on an axis of 30 s or
+    ;; 40 s.
+    (should (string-match-p "[34]0s\\'" (agent-ui-test-aue-draw component))))
   ;; In the GUI: SVG bars.
   (let ((svg (plist-get (cdr (get-text-property 0 'display (agent-ui-render '(:type "timeline" :tasks ((:name "a" :start 0 :duration 1)))
                                                                             (agent-ui-context :graphic t))))
@@ -219,7 +220,8 @@ second changes; drawn as it would be whole (doom-ht6.114)."
             (setq now (+ t0 31.2))
             (agent-ui--frame canvas)
             (should (= drawn 2)))
-          (should (string-match-p "31s\\'" (substring-no-properties (agent-ui-test-aue--region "tl"))))
+          (should (string-match-p "  running\n +0s +20s +40s\\'"
+                                  (substring-no-properties (agent-ui-test-aue--region "tl"))))
           (should (agent-ui-test-aue--same-drawing-p (agent-ui-test-aue--region "tl")
                                                      (agent-ui-test-aue--drawn-whole "tl"))))))))
 
@@ -267,5 +269,81 @@ geometry moved every 0.15 s); a frame builds it once (doom-ht6.114)."
         (setq now (+ t0 32.05))
         (agent-ui-render component ctx)
         (should (= built 2))))))
+
+(ert-deftest agent-ui-components/timeline-running-axis-ends-at-a-round-time ()
+  "A running timeline's axis ends at a round time past now, the same for
+seconds, its finished bars where they were: 0s to 40s from 31 s to 40 s,
+then to 1m 00s (it ended now, by the second: every bar moved each second,
+the whole image made again)."
+  (let* ((t0 (float-time (date-to-time "2026-11-09T12:10:00Z")))
+         (now (+ t0 31.2))
+         (agent-ui-clock (lambda () now))
+         (component '(:type "timeline" :tasks ((:name "build" :start "2026-11-09T12:10:00Z" :duration 8)
+                                               (:name "deploy" :start "2026-11-09T12:10:08Z"))))
+         (first (agent-ui-test-aue-draw component :width 60)))
+    (should (string-match-p "  0s +20s +40s\\'" first))
+    (setq now (+ t0 39.5))
+    (let ((later (agent-ui-test-aue-draw component :width 60)))
+      (should (string-match-p "  0s +20s +40s\\'" later))
+      ;; The build's bar as it was, the deploy's grown.
+      (should (equal (car (split-string later "\n")) (car (split-string first "\n"))))
+      (should-not (equal later first)))
+    (setq now (+ t0 41.5))
+    (should (string-match-p "1m 00s\\'" (agent-ui-test-aue-draw component :width 60))))
+  (should (equal (mapcar #'agent-ui-timeline--length '(0 0.4 1 31 40 41 61 1500 86400 100000))
+                 '(1 1 1 40 40 60 90 1800 86400 172800))))
+
+(ert-deftest agent-ui-components/timeline-redrawn-as-its-bar-grows ()
+  "A running timeline's frames, a second apart for a minute, 25 min in (an
+axis of 30 min): its image made again only as its running bar grows by a
+pixel (5 s), its text by a column (44 s); each drawn as it is whole (made
+again each second: its axis's end moved, every bar with it)."
+  (let* ((t0 (float-time (date-to-time "2026-11-09T12:00:00Z")))
+         (now 0)
+         (agent-ui-clock (lambda () now))
+         (component '(:type "timeline" :tasks ((:name "build" :start "2026-11-09T12:00:00Z" :duration 300)
+                                               (:name "test" :start "2026-11-09T12:05:00Z")))))
+    (pcase-dolist (`(,draw ,graphic ,most) '((agent-ui-timeline--gui t 13) (agent-ui-timeline--text nil 3)))
+      (let ((agent-ui--memo (make-hash-table :test #'equal))
+            (ctx (agent-ui-context :width 60 :graphic graphic :char-width 8 :line-height 16))
+            (drawn 0) (first nil) (last nil))
+        (cl-letf* ((made (symbol-function draw))
+                   ((symbol-function draw) (lambda (&rest args)
+                                             (when agent-ui--memo (cl-incf drawn))
+                                             (apply made args))))
+          (dotimes (i 60)
+            (setq now (+ t0 1500.2 i))
+            (setq last (agent-ui-render component (plist-put (copy-sequence ctx) :tick i)))
+            (unless first (setq first last))
+            (let ((agent-ui--memo nil))
+              (should (equal-including-properties last (agent-ui-render component ctx))))))
+        (should (<= 2 drawn most))
+        (should-not (equal-including-properties first last))))))
+
+(ert-deftest agent-ui-components/timeline-a-queued-wait-to-the-second ()
+  "A task queued with no end: its wait shown to the second, its bar ending
+with the running ones' (its time was the bar's, 44 s behind as text on an
+axis of 30 min); its timeline drawn anew each second for it."
+  (let* ((t0 (float-time (date-to-time "2026-11-09T12:00:00Z")))
+         (now (+ t0 1500.2))
+         (agent-ui-clock (lambda () now))
+         (component '(:type "timeline" :tasks ((:name "test" :start "2026-11-09T12:00:00Z")
+                                               (:name "deploy" :start "2026-11-09T12:20:00Z" :status "queued"))))
+         (bar (lambda (text) (string-match "░+" text) (match-end 0))))
+    (let ((first (agent-ui-test-aue-draw component :width 60)))
+      (should (string-match-p "  5m 00s\n" first))
+      (setq now (+ t0 1501.2))
+      (let ((next (agent-ui-test-aue-draw component :width 60)))
+        (should (string-match-p "  5m 01s\n" next))
+        (should (= (funcall bar next) (funcall bar first)))))
+    (should (string-match-p ">5m 01s</text>" (agent-ui-test-aue-svg component 60)))
+    (let ((agent-ui--memo (make-hash-table :test #'equal))
+          (drawn 0))
+      (cl-letf* ((made (symbol-function 'agent-ui-timeline--text))
+                 ((symbol-function 'agent-ui-timeline--text) (lambda (&rest args) (cl-incf drawn) (apply made args))))
+        (dotimes (i 3)
+          (setq now (+ t0 1502.2 i))
+          (agent-ui-render component (agent-ui-context :width 60 :tick i))))
+      (should (= drawn 3)))))
 
 ;;; agent-ui-timeline-tests.el ends here
