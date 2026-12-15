@@ -576,7 +576,9 @@ whole (doom-ht6.113)."
     (with-current-buffer canvas (agent-ui--flush))
     (save-window-excursion
       (switch-to-buffer canvas)
-      (let ((drawn nil))
+      ;; Each frame drawn: a slow one (CI's) put off the next.
+      (let ((agent-ui-animation-share 1000)
+            (drawn nil))
         (cl-letf* ((render (symbol-function 'agent-ui-render))
                    ((symbol-function 'agent-ui-render)
                     (lambda (component ctx)
@@ -907,8 +909,11 @@ can change."
       (with-current-buffer canvas (agent-ui--flush))
       (save-window-excursion
         (switch-to-buffer canvas)
-        (agent-ui--frame canvas)
-        (let ((compared 0))
+        ;; Each frame drawn: the first, the panel drawn anew at its
+        ;; window's width, was slow enough on CI to put off the next 3.
+        (let ((agent-ui-animation-share 1000)
+              (compared 0))
+          (agent-ui--frame canvas)
           (cl-letf* ((same (symbol-function 'agent-ui--same-chars-p))
                      ((symbol-function 'agent-ui--same-chars-p)
                       (lambda (&rest args) (cl-incf compared) (apply same args))))
