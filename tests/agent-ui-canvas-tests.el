@@ -1412,6 +1412,29 @@ with the last canvas animated."
         (when (buffer-live-p other)
           (kill-buffer other))))))
 
+(ert-deftest agent-ui-canvas/no-frame-inside-a-frame ()
+  "A frame's redisplay runs the timers due, as Emacs's `redisplay' does:
+the animation clock's tick, behind (a slow first drawing, Emacs busy),
+drew another frame inside the first, and that one's redisplay another
+(CI's Emacs 29.1: a panel's spinner drawn 9 times in 5 frames).  The
+clock's next tick draws it instead: a frame each."
+  (agent-ui-test-auc
+    (agent-ui-show '(:id "s" :type "spinner"))
+    (save-window-excursion
+      (switch-to-buffer canvas)
+      (let ((ticks 0))
+        (cl-letf (((symbol-function 'redisplay)
+                   (lambda (&optional _)
+                     (when (< (cl-incf ticks) 3)
+                       (agent-ui--clock-tick))
+                     t)))
+          (agent-ui--frame canvas)
+          (agent-ui--frame canvas))
+        (should (= ticks 2)))
+      (should (equal (agent-ui-test-auc-text) "spin 2\n\n"))
+      (with-current-buffer canvas
+        (should (eql agent-ui--animation-due 0))))))
+
 (ert-deftest agent-ui-canvas/a-canvas-whose-frame-fails-alone ()
   "A canvas whose frame fails is left out of the clock's tick, the others
 drawn and shown: each had a timer of its own, one failing stopped no

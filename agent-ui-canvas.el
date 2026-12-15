@@ -1536,6 +1536,15 @@ then widening."
   (or (agent-ui--entry-memo entry)
       (setf (agent-ui--entry-memo entry) (make-hash-table :test #'equal))))
 
+(defvar agent-ui--framing nil
+  "Non-nil while a frame is drawn (`agent-ui--frame').")
+
+;; A FRAME IN A FRAME
+;; Emacs's `redisplay' runs the timers due first, and a frame's redisplay
+;; (`agent-ui--frame-shown') ran the animation clock's when it was behind
+;; (a slow drawing, Emacs busy): its tick drew another frame inside the
+;; first, the same canvases again, and that one's redisplay another.  A
+;; frame isn't drawn inside another: the clock's next tick draws it.
 (defun agent-ui--frame (&rest canvases)
   "The next frame of CANVASES' animated components, shown at once.
 Each canvas's drawn (`agent-ui--frame-draw'), then all shown in one
@@ -1543,18 +1552,21 @@ redisplay, a slow component drawn less often (`agent-ui--frame-shown').
 Each canvas's next frame when the next of its components is due
 \(`agent-ui--frame-next'), the clock set for the first
 \(`agent-ui--clock-next').  One whose frame fails is left out, the
-others drawn."
-  (let ((frames (delq nil (mapcar (lambda (canvas)
-                                    (with-demoted-errors "Agent UI: a canvas's animation frame failed: %S"
-                                      (agent-ui--frame-draw canvas)))
-                                  canvases))))
-    (when-let* ((drawn (seq-mapcat (lambda (frame) (plist-get frame :drawn)) frames)))
-      (agent-ui--frame-shown drawn (seq-some (lambda (frame) (plist-get frame :changed)) frames)))
-    (dolist (frame frames)
-      (when (buffer-live-p (plist-get frame :canvas))
-        (with-current-buffer (plist-get frame :canvas)
-          (agent-ui--frame-next (plist-get frame :ids) (plist-get frame :every) (plist-get frame :clock)))))
-    (agent-ui--clock-next)))
+others drawn.  Nothing while another frame is drawn (see A FRAME IN A
+FRAME)."
+  (unless agent-ui--framing
+    (let* ((agent-ui--framing t)
+           (frames (delq nil (mapcar (lambda (canvas)
+                                       (with-demoted-errors "Agent UI: a canvas's animation frame failed: %S"
+                                         (agent-ui--frame-draw canvas)))
+                                     canvases))))
+      (when-let* ((drawn (seq-mapcat (lambda (frame) (plist-get frame :drawn)) frames)))
+        (agent-ui--frame-shown drawn (seq-some (lambda (frame) (plist-get frame :changed)) frames)))
+      (dolist (frame frames)
+        (when (buffer-live-p (plist-get frame :canvas))
+          (with-current-buffer (plist-get frame :canvas)
+            (agent-ui--frame-next (plist-get frame :ids) (plist-get frame :every) (plist-get frame :clock)))))
+      (agent-ui--clock-next))))
 
 (defun agent-ui--frame-draw (canvas)
   "Draw the next frame of CANVAS's animated components, where they're seen.
