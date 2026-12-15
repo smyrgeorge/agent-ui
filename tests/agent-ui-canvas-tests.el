@@ -1009,6 +1009,110 @@ the canvas's animation stops, and starts again once it's shown
       (agent-ui--frame canvas)
       (should (string-suffix-p "spin 3\n\n" (agent-ui-test-auc-text))))))
 
+;; doom-ijuj.19
+(ert-deftest agent-ui-canvas/no-frame-on-a-frame-not-seen ()
+  "A canvas whose windows are on frames iconified or invisible alone isn't
+drawn by its animation's frames: Emacs doesn't show them, and its
+spinner was drawn 7 times a second all the same.  Animated still, it's
+looked at again a second later (no hook says they're shown again), the
+clock waiting for it; seen again, its next frame draws it."
+  (agent-ui-test-auc
+    (agent-ui-show '(:id "s" :type "spinner"))
+    (save-window-excursion
+      (switch-to-buffer canvas)
+      (agent-ui--frame canvas)
+      (should (equal (agent-ui-test-auc-text) "spin 1\n\n"))
+      (let ((visible t))
+        (cl-letf* ((frame-visible (symbol-function 'frame-visible-p))
+                   ((symbol-function 'frame-visible-p)
+                    (lambda (frame)
+                      (if (eq frame (selected-frame)) visible (funcall frame-visible frame)))))
+          (dolist (state '(icon nil))
+            (setq visible state)
+            (agent-ui--frame canvas)
+            (should (equal (agent-ui-test-auc-text) "spin 1\n\n"))
+            (should (memq canvas agent-ui--animating))
+            (with-current-buffer canvas
+              (should (> agent-ui--animation-due (+ (float-time) 0.9))))
+            (should (> (- (timer-until agent-ui--clock nil)) 0.9)))
+          (setq visible t)
+          (agent-ui--frame canvas)
+          (should (equal (agent-ui-test-auc-text) "spin 2\n\n")))))))
+
+;; doom-ijuj.19
+(ert-deftest agent-ui-canvas/no-frame-for-what-is-folded-away ()
+  "A component of a folded section isn't drawn by its canvas's animation:
+hidden, it was drawn each frame all the same.  The canvas animated
+still, the frame after it's unfolded draws it."
+  (agent-ui-test-auc
+    (agent-ui-section canvas "f" :title "F")
+    (agent-ui-show '(:id "m" :type "meter"))
+    (agent-ui-show '(:id "s" :type "spinner") :section "f")
+    (save-window-excursion
+      (switch-to-buffer canvas)
+      (agent-ui-test-auc-flush)
+      (agent-ui--frame canvas)
+      (should (string-suffix-p "spin 1\n\n" (agent-ui-test-auc-text)))
+      (agent-ui-section canvas "f" :folded t)
+      (agent-ui-test-auc-flush)
+      (agent-ui--frame canvas)
+      (agent-ui--frame canvas)
+      (should (string-suffix-p "spin 1\n\n" (agent-ui-test-auc-text)))
+      (with-current-buffer canvas
+        (should (equal agent-ui--animated '("f/s")))
+        (should (eql agent-ui--animation-due 0)))
+      (agent-ui-section canvas "f" :folded nil)
+      (agent-ui-test-auc-flush)
+      (agent-ui--frame canvas)
+      (should (string-suffix-p "spin 2\n\n" (agent-ui-test-auc-text))))))
+
+;; doom-ijuj.19
+(ert-deftest agent-ui-canvas/no-frame-for-what-is-scrolled-away ()
+  "A component out of its window's start and end isn't drawn by its
+canvas's animation, nor a running section's divider: scrolled away, they
+were drawn each frame all the same.  The canvas animated still, each
+frame looks again: one back in view is drawn."
+  (agent-ui-test-auc
+    (agent-ui-show '(:id "s" :type "spinner"))
+    (dotimes (i 3)
+      (agent-ui-show (list :id (format "m%d" i) :type "meter")))
+    (agent-ui-show '(:id "t" :type "spinner"))
+    (agent-ui-section canvas "r" :title "R" :state 'running)
+    (save-window-excursion
+      (switch-to-buffer canvas)
+      (agent-ui-test-auc-flush)
+      (let ((end nil)
+            (dividers 0))
+        (cl-letf* ((window-end (symbol-function 'window-end))
+                   ((symbol-function 'window-end)
+                    (lambda (&optional window update) (or end (funcall window-end window update))))
+                   (draw-section (symbol-function 'agent-ui--draw-section))
+                   ((symbol-function 'agent-ui--draw-section)
+                    (lambda (section ctx) (cl-incf dividers) (funcall draw-section section ctx))))
+          (cl-flet ((start (id)
+                      (with-current-buffer canvas
+                        (marker-position (agent-ui--entry-start (gethash id agent-ui--entries)))))
+                    (spins (first last)
+                      (string-prefix-p (format "spin %d\n\n0/10\n\n0/10\n\n0/10\n\nspin %d\n\n" first last)
+                                       (agent-ui-test-auc-text))))
+            (agent-ui--frame canvas)
+            (should (spins 1 1))
+            (should (= dividers 1))
+            ;; Its window ending before the last spinner: the first alone drawn.
+            (setq end (start "t"))
+            (agent-ui--frame canvas)
+            (should (spins 2 1))
+            (should (= dividers 1))
+            (with-current-buffer canvas
+              (should (equal agent-ui--animated '("s" "t")))
+              (should (eql agent-ui--animation-due 0)))
+            ;; Scrolled past the first: the last drawn, the divider too.
+            (setq end nil)
+            (set-window-start (selected-window) (start "m0"))
+            (agent-ui--frame canvas)
+            (should (spins 2 3))
+            (should (= dividers 2))))))))
+
 ;; doom-ht6.161
 (ert-deftest agent-ui-canvas/a-frame-checks-what-changed ()
   "An animation's frames check a component once, until it changes: a frame

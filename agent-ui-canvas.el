@@ -593,6 +593,35 @@ THE GUI AT ONCE)."
       (get-buffer-window (current-buffer))
       (get-buffer-window (current-buffer) t)))
 
+;; WHERE IT'S SEEN
+;; A canvas in a window isn't always seen: its frame iconified or made
+;; invisible (Emacs doesn't draw it), a component of a folded section
+;; hidden, one out of its window's start and end scrolled away.  An
+;; animation's frames drew them all the same, a spinner's SVG 7 times a
+;; second for nobody.  Its frames draw what's seen alone.
+(defun agent-ui--seen-ranges ()
+  "Where the current canvas is seen: its windows' (START . END).
+Those of its windows on frames visible (`frame-visible-p'): not
+iconified, nor made invisible.  For example, a window showing its text
+from 1 to 900: ((1 . 900)).  nil when none is."
+  (mapcar (lambda (window) (cons (window-start window) (window-end window t)))
+          (seq-filter (lambda (window) (eq (frame-visible-p (window-frame window)) t))
+                      (get-buffer-window-list (current-buffer) nil t))))
+
+(defun agent-ui--seen-p (start end ranges)
+  "Whether some of START..END of the current canvas is in one of RANGES.
+RANGES as `agent-ui--seen-ranges' gives them.  For example, 1200..1300
+with ((1 . 900)): nil, scrolled out of its window."
+  (seq-some (pcase-lambda (`(,from . ,to))
+              (and (< start to) (> (max end (1+ start)) from)))
+            ranges))
+
+(defun agent-ui--folded-p (key)
+  "Whether the component of KEY is in a folded section of the current canvas.
+There it's hidden, its divider alone shown."
+  (when-let* ((section (agent-ui--find-section (agent-ui-key-section key))))
+    (agent-ui--section-folded section)))
+
 ;; OUT OF ITS WINDOW
 ;; A canvas no window shows (another tab in its pane, another workspace)
 ;; still changes: a workflow run's boxes every second.  Drawn then at
@@ -1397,6 +1426,11 @@ See `agent-ui--clock-tick'.")
 (defvar agent-ui--animating nil
   "The canvases animated: those with an `agent-ui--animation-due'.")
 
+(defconst agent-ui--unseen-wait 1.0
+  "Seconds between looks at a canvas animated only where it isn't seen.
+In windows of frames iconified or invisible: no hook says when they're
+shown again (see WHERE IT'S SEEN).")
+
 (defun agent-ui--animated-ids ()
   "The ids of the current canvas's animated components, in order."
   (seq-filter (lambda (id)
@@ -1523,64 +1557,86 @@ others drawn."
     (agent-ui--clock-next)))
 
 (defun agent-ui--frame-draw (canvas)
-  "Draw the next frame of CANVAS's animated components, if it's in a window.
+  "Draw the next frame of CANVAS's animated components, where they're seen.
 Those animated at its last change looked at alone (not every component
 each frame), those whose drawing changes by now (`agent-ui-animated-wait':
 a countdown's next second, a minute an hour past its end) and still
-animated drawn again: their parts drawn the same as time passes as last
-drawn (`agent-ui-memo'), one drawn as the last frame drew it left as it
-is.  Its frame for `agent-ui--frame' to show: a plist, its CANVAS, the
-:ids animated still, whether a section's mark glows (:every frame), the
-:clock it was drawn at (`agent-ui-clock'), what it :drawn for
-`agent-ui--frame-shown' and whether that :changed the canvas.  nil if
-none is animated any more; in no window, its animation stopped, started
-again once it's shown (`agent-ui--shown')."
+animated drawn again if they're seen (see WHERE IT'S SEEN: one folded
+away or scrolled out of its windows waits for a frame where it is): their
+parts drawn the same as time passes as last drawn (`agent-ui-memo'), one
+drawn as the last frame drew it left as it is.  Its frame for
+`agent-ui--frame' to show: a plist, its CANVAS, the :ids animated still,
+whether a section's mark glows (:every frame), the :clock it was drawn
+at (`agent-ui-clock'), what it :drawn for `agent-ui--frame-shown' and
+whether that :changed the canvas.  nil if none is animated any more; in
+no window, its animation stopped, started again once it's shown
+\(`agent-ui--shown'); in windows of frames iconified or invisible alone,
+nothing drawn, looked at again `agent-ui--unseen-wait' later."
   (when (buffer-live-p canvas)
     (with-current-buffer canvas
-      (if (not (agent-ui--window))
-          (ignore (agent-ui--stop-animation))
-        (let* ((clock (funcall agent-ui-clock))
-               (due nil)
-               (ids (setq agent-ui--animated
-                          (seq-filter (lambda (id)
-                                        (when-let* ((entry (gethash id agent-ui--entries))
-                                                    (memo (agent-ui--entry-memo-table entry)))
-                                          ;; Not due: animated still, as it is
-                                          ;; till then.
-                                          (or (agent-ui--frame-later-p memo clock)
-                                              ;; Its check kept for its drawing.
-                                              (when-let* ((wait (let ((agent-ui--memo memo))
-                                                                  (agent-ui-animated-wait
-                                                                   (agent-ui--entry-component entry)))))
-                                                (push (cons entry wait) due)))))
-                                      agent-ui--animated)))
-               (sections (agent-ui--running-sections)))
-          (if (not (or ids sections))
-              (ignore (agent-ui--animate))
-            (cl-incf agent-ui--tick)
-            (let ((ctx (agent-ui--context))
-                  (modified (buffer-modified-tick))
-                  (drawn nil))
-              (pcase-dolist (`(,entry . ,wait) (nreverse due))
-                (let ((agent-ui--memo (agent-ui--entry-memo-table entry))
-                      (now (float-time))
-                      (collecting gc-elapsed))
-                  (agent-ui--draw entry ctx)
-                  ;; Its drawing as it is until then: at that very time, a
-                  ;; time shown may still round to the one before.
-                  (if (> wait 0)
-                      (puthash :next (+ clock wait 0.01) agent-ui--memo)
-                    (remhash :next agent-ui--memo))
-                  ;; Its own time: a garbage collection that came in it
-                  ;; (120 ms, every few seconds) left out, its animation
-                  ;; held a second after each.
-                  (push (list agent-ui--memo now (- (float-time) now (- gc-elapsed collecting))) drawn)))
-              (dolist (section sections)
-                (agent-ui--draw-section section ctx))
-              (when sections
-                (agent-ui--fold-refresh))
-              (list :canvas canvas :ids ids :every (and sections t) :clock clock :drawn drawn
-                    :changed (and drawn (/= modified (buffer-modified-tick)))))))))))
+      (let ((ranges (agent-ui--seen-ranges)))
+        (cond
+         ((not (agent-ui--window))
+          (ignore (agent-ui--stop-animation)))
+         ((not ranges)
+          (ignore (agent-ui--animate-at (+ (float-time) agent-ui--unseen-wait))))
+         (t
+          (let* ((clock (funcall agent-ui-clock))
+                 (due nil)
+                 (ids (setq agent-ui--animated
+                            (seq-filter (lambda (id)
+                                          (when-let* ((entry (gethash id agent-ui--entries))
+                                                      (memo (agent-ui--entry-memo-table entry)))
+                                            ;; Not due: animated still, as it is
+                                            ;; till then.
+                                            (or (agent-ui--frame-later-p memo clock)
+                                                ;; Its check kept for its drawing.
+                                                (when-let* ((wait (let ((agent-ui--memo memo))
+                                                                    (agent-ui-animated-wait
+                                                                     (agent-ui--entry-component entry)))))
+                                                  ;; Not seen: animated still, drawn
+                                                  ;; at a frame where it is.
+                                                  (or (agent-ui--folded-p id)
+                                                      (not (agent-ui--seen-p (agent-ui--entry-start entry)
+                                                                             (agent-ui--entry-end entry) ranges))
+                                                      (push (cons entry wait) due))))))
+                                        agent-ui--animated)))
+                 (sections (agent-ui--running-sections))
+                 (glowing (seq-filter (lambda (section)
+                                        (agent-ui--seen-p (agent-ui--section-start section)
+                                                          (agent-ui--section-end section) ranges))
+                                      sections)))
+            (cond
+             ((not (or ids sections))
+              (ignore (agent-ui--animate)))
+             ;; Nothing seen to draw: looked at again at its next frame.
+             ((not (or due glowing))
+              (list :canvas canvas :ids ids :every (and sections t) :clock clock))
+             (t
+              (cl-incf agent-ui--tick)
+              (let ((ctx (agent-ui--context))
+                    (modified (buffer-modified-tick))
+                    (drawn nil))
+                (pcase-dolist (`(,entry . ,wait) (nreverse due))
+                  (let ((agent-ui--memo (agent-ui--entry-memo-table entry))
+                        (now (float-time))
+                        (collecting gc-elapsed))
+                    (agent-ui--draw entry ctx)
+                    ;; Its drawing as it is until then: at that very time, a
+                    ;; time shown may still round to the one before.
+                    (if (> wait 0)
+                        (puthash :next (+ clock wait 0.01) agent-ui--memo)
+                      (remhash :next agent-ui--memo))
+                    ;; Its own time: a garbage collection that came in it
+                    ;; (120 ms, every few seconds) left out, its animation
+                    ;; held a second after each.
+                    (push (list agent-ui--memo now (- (float-time) now (- gc-elapsed collecting))) drawn)))
+                (dolist (section glowing)
+                  (agent-ui--draw-section section ctx))
+                (when glowing
+                  (agent-ui--fold-refresh))
+                (list :canvas canvas :ids ids :every (and sections t) :clock clock :drawn drawn
+                      :changed (and drawn (/= modified (buffer-modified-tick))))))))))))))
 
 (defun agent-ui--frame-later-p (memo clock)
   "Whether a component's next frame is later than now, by its MEMO.

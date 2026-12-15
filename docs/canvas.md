@@ -60,7 +60,9 @@ Components that ask have a few keys of their own, listed in [Components](compone
   last in, as it's shown there again; one never in a window, at `agent-ui-default-width` columns, and for its window as
   it's first shown.
 - **Animated components** (a spinner, a bar without an end) are redrawn only while one is shown in a window: in none, the
-  animation stops until the canvas is shown again. Each frame redraws only what moves: a panel's other children and a
+  animation stops until the canvas is shown again. Only what can be seen is redrawn: nothing while the canvas's windows
+  are on frames iconified or made invisible (it's looked at again each second), nor a component in a folded section or
+  scrolled out of its window, until it's back in view. Each frame redraws only what moves: a panel's other children and a
   step's unfolded body stay as last drawn, and a countdown, a running timeline, a waiting step or a bar's time is drawn
   again only when what it shows changes (once a second; a running timeline as its bar grows by a pixel; an hour past a
   countdown's end, once a minute): the canvas waits till then, without a frame between. A frame that changed nothing on
