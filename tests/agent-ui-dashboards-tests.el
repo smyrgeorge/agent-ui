@@ -1168,6 +1168,59 @@ the request is answered), --dashboard NAME on any operation (doom-3q5.6)."
                                         (plist-get (agent-ui-test-aud-request (list "list" "" "" root "" "" "service")) :error))))
             (kill-buffer canvas)))))))
 
+(ert-deftest agent-ui-dashboards/opened-for-an-agent-beside-its-session ()
+  "A dashboard an agent opens is shown beside the agent's session, not
+from the window the user is in: its session in a window, from that window;
+its session out of sight in another workspace, not shown until a window
+shows the session (a message saying where), then beside it, its hook gone."
+  (agent-ui-test-aud `(("service" . ,agent-ui-test-aud-service))
+    (let* ((session (generate-new-buffer "Claude Agent @ beside"))
+           (sessions (list session))
+           (out-of-sight nil)
+           (agent-ui-pane-elsewhere-function
+            (lambda (buffer) (and out-of-sight (eq buffer session) "workspace other")))
+           (shown nil))
+      (with-current-buffer session
+        (setq default-directory root
+              agent-ui-session "beside"))
+      (cl-letf (((symbol-function 'agent-ui--sessions) (lambda () sessions))
+                ((symbol-function 'agent-shell-cwd) (lambda () default-directory))
+                ((symbol-function 'display-buffer)
+                 (lambda (buffer &rest _) (push (cons buffer (selected-window)) shown) nil)))
+        (save-window-excursion
+          (delete-other-windows)
+          (let ((user (selected-window))
+                (beside (split-window))
+                (agent-ui--request-cwd root)
+                (agent-ui--request-canvas "beside"))
+            (set-window-buffer beside session)
+            (unwind-protect
+                (progn
+                  (let ((canvas (get-buffer (plist-get (agent-ui-do "open" "service" nil nil) :canvas))))
+                    (should (equal shown (list (cons canvas beside))))
+                    (should (eq (selected-window) user))
+                    (kill-buffer canvas))
+                  ;; Out of sight: waits for it.
+                  (setq shown nil out-of-sight t)
+                  (set-window-buffer beside (get-buffer-create "*scratch*"))
+                  (let ((canvas (get-buffer (plist-get (agent-ui-do "open" "service" nil nil) :canvas))))
+                    (should-not shown)
+                    (should (string-match-p (regexp-quote (format "%s: in workspace other, beside %s"
+                                                                  (buffer-name canvas) (buffer-name session)))
+                                            (with-current-buffer (messages-buffer) (buffer-string))))
+                    (run-hook-with-args 'window-buffer-change-functions (selected-frame))
+                    (accept-process-output nil 0.05)
+                    (should-not shown)
+                    ;; Shown again: beside it, a moment later.
+                    (set-window-buffer beside session)
+                    (run-hook-with-args 'window-buffer-change-functions (selected-frame))
+                    (should (agent-ui-test-wait-for (lambda () shown) 2))
+                    (should (equal shown (list (cons canvas beside))))
+                    (should-not (memq #'agent-ui-dashboards--session-shown
+                                      (default-value 'window-buffer-change-functions)))
+                    (kill-buffer canvas)))
+              (kill-buffer session))))))))
+
 (ert-deftest agent-ui-dashboards/its-buttons-to-the-project-s-session ()
   "A dashboard's button (its file trusted): its prompt into the latest
 session working in its project; none: said."

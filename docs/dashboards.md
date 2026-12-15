@@ -139,9 +139,11 @@ read at once.
 - The agent lists the dashboards (`agent-ui dashboards`), opens one for you (`agent-ui open NAME`), and works on an open
   one with `--dashboard NAME` on any operation. With MCP, that's the tools `dashboards` and `open`, and the `dashboard`
   argument.
-- `agent-ui open NAME` shows its window without selecting it. If its code must be asked about, you aren't asked
-  while you're typing elsewhere: it waits, and says so on the dashboard, until you select it (or press `r` there). The
-  reply's `trusted` is false.
+- `agent-ui open NAME` shows its window without selecting it, beside the agent's session, wherever you are. When the
+  session is out of sight in another workspace or tab, the dashboard waits there, a message saying where, and shows
+  beside the session once you go there. If its code must be asked about, you aren't asked while you're typing
+  elsewhere: it waits, and says so on the dashboard, until you select it (or press `r` there). The reply's `trusted` is
+  false.
 - The agent reads what a dashboard shows with `agent-ui get --dashboard NAME`, as data. A dashboard you aren't looking
   at fetches nothing; reading it fetches it first when its data is older than its `:every`, and the command waits for
   its queries (`AGENT_UI_WAIT` seconds at most, 10 by default).

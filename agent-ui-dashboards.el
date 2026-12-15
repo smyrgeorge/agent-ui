@@ -54,6 +54,10 @@
 
 (declare-function nerd-icons-mdicon "ext:nerd-icons")
 (declare-function project-root "project")
+(declare-function agent-ui--canvas-session "agent-ui-agent" (name))
+;; Agent UI's pane's (agent-ui-pane.el), loaded with Agent UI's parts.
+(defvar agent-ui-pane-elsewhere-function)
+(defvar agent-ui--request-canvas)
 
 ;; ====== VARIABLES ======
 
@@ -72,11 +76,12 @@
 Another module names its own (the agent workspace: an agent's, \"tests ·
 ada\").")
 
-(defvar agent-ui-dashboard-display-function #'display-buffer
+(defvar agent-ui-dashboard-display-function #'agent-ui-dashboard-display
   "Function showing a dashboard's canvas opened for an agent.
 Called with a dashboard's canvas opened for an agent (not selected) to show
 it; one that shows nothing leaves it hidden (the agent workspace's stage
-shows an agent's).")
+shows an agent's).  By default, `agent-ui-dashboard-display': beside the
+agent's session, wherever the user is.")
 
 (defconst agent-ui-dashboard-blocking
   '(shell-command-to-string shell-command call-process call-process-region
@@ -565,6 +570,68 @@ pick from.  Returns its canvas."
 It is as `agent-ui-open-dashboard' does, but not in a pane of its own."
   (interactive (list (agent-ui-dashboards--read-name)))
   (agent-ui-open-dashboard name dir nil t))
+
+;; ====== OPENED FOR AN AGENT: BESIDE ITS SESSION ======
+;; A dashboard an agent opens is shown beside the agent's session, not in the
+;; windows the user is in: a session in a workspace or tab the user isn't
+;; looking at had its dashboard shown where they were, away from it.  Its
+;; session out of sight there (`agent-ui-pane-elsewhere-function'), it waits
+;; until a window shows the session, a message saying where, as the session's
+;; own canvas waits for its pane.
+
+(defvar-local agent-ui-dashboards--waiting-for nil
+  "In a dashboard's canvas opened for an agent: the session it waits for.
+That session is out of sight, in another workspace or tab; the dashboard is
+shown beside it once a window shows it (`agent-ui-dashboard-display').")
+
+(defun agent-ui-dashboard-display (canvas &optional session)
+  "Show CANVAS, a dashboard opened for an agent, beside the agent's SESSION.
+SESSION is an `agent-shell' buffer, by default the session of the request
+being answered.  SESSION in a window: CANVAS shown from that window
+\\(`display-buffer' with it selected: its frame, beside it).  SESSION out
+of sight in another workspace or tab (`agent-ui-pane-elsewhere-function'),
+such as \"workspace doom\": shown there once a window shows SESSION, not
+in the windows the user is in, a message saying where.  Neither, or no
+session: shown as `display-buffer' shows it.  The default
+`agent-ui-dashboard-display-function'."
+  (let* ((session (or session
+                      (and agent-ui--request-canvas
+                           (car (agent-ui--canvas-session agent-ui--request-canvas)))))
+         (window (and (buffer-live-p session) (get-buffer-window session 'visible)))
+         (place (and (buffer-live-p session) (not window)
+                     (boundp 'agent-ui-pane-elsewhere-function)
+                     (funcall agent-ui-pane-elsewhere-function session))))
+    (cond (window (with-selected-window window (display-buffer canvas)))
+          (place (with-current-buffer canvas
+                   (setq agent-ui-dashboards--waiting-for session))
+                 (add-hook 'window-buffer-change-functions #'agent-ui-dashboards--session-shown)
+                 (message "%s: in %s, beside %s" (buffer-name canvas) place (buffer-name session)))
+          (t (display-buffer canvas)))))
+
+(defun agent-ui-dashboards--session-shown (_frame)
+  "Show the dashboards whose session a window shows now.
+Each waiting for its session (`agent-ui-dashboard-display') is shown
+beside it a moment later, not while windows change; its session gone,
+where the user is.  Gone from `window-buffer-change-functions' once none
+waits."
+  (let ((waiting nil))
+    (dolist (canvas (agent-ui-canvases))
+      (when-let* ((session (buffer-local-value 'agent-ui-dashboards--waiting-for canvas)))
+        (if (and (buffer-live-p session) (not (get-buffer-window session 'visible)))
+            (setq waiting t)
+          (with-current-buffer canvas
+            (setq agent-ui-dashboards--waiting-for nil))
+          (run-with-timer 0 nil #'agent-ui-dashboards--show-beside canvas session))))
+    (unless waiting
+      (remove-hook 'window-buffer-change-functions #'agent-ui-dashboards--session-shown))))
+
+(defun agent-ui-dashboards--show-beside (canvas session)
+  "Show CANVAS beside SESSION's window, if it's in none yet.
+SESSION in no window (gone): where the user is."
+  (when (and (buffer-live-p canvas) (not (get-buffer-window canvas 'visible)))
+    (if-let* ((window (and (buffer-live-p session) (get-buffer-window session 'visible))))
+        (with-selected-window window (display-buffer canvas))
+      (display-buffer canvas))))
 
 (defun agent-ui-dashboard-canvas (name &optional dir)
   "The canvas of dashboard NAME of DIR's project, open; an error if it isn't."
