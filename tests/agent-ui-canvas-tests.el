@@ -1433,7 +1433,11 @@ other."
                           (lambda (entry ctx)
                             (when (eq (current-buffer) canvas)
                               (error "Boom"))
-                            (funcall draw entry ctx))))
+                            (funcall draw entry ctx)))
+                         ;; As Emacs runs: Emacs 29's ERT turns it on, and a
+                         ;; demoted error then enters its debugger, failing
+                         ;; the test (`condition-case-unless-debug').
+                         (debug-on-error nil))
                 (agent-ui--frame canvas other))
               (should (equal (agent-ui-test-auc-text) "spin 0\n\n"))
               (should (equal (agent-ui-test-auc-text other) "spin 1\n\n"))
