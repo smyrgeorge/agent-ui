@@ -1335,8 +1335,9 @@ But BUT, an entry or a section drawn now, unless it's to be already."
 (defun agent-ui--redraw-showing (shows-p)
   "Redraw soon the components SHOWS-P holds for, in every canvas.
 SHOWS-P is called with a component, then with those inside it (a
-panel's children, a compare's options', theirs): holding for any, the
-canvas's component is marked dirty, its last drawing's memo forgotten.
+panel's children, a compare's options', theirs, a step's body as a
+markdown component, its steps' too): holding for any, the canvas's
+component is marked dirty, its last drawing's memo forgotten.
 For what's ready after it was drawn (an image downloaded, a diagram
 drawn, a formula typeset): its plist unchanged, a panel drawn again
 took such a child from its memo (`agent-ui-memo'), as it was then
@@ -1350,7 +1351,17 @@ took such a child from its memo (`agent-ui-memo'), as it was then
                                   thereis (shows child))
                          (cl-loop for option in (plist-get component :options)
                                   thereis (and (agent-ui--plist-p option)
-                                               (shows (plist-get option :component))))))))
+                                               (shows (plist-get option :component))))
+                         (steps-show (plist-get component :steps)))))
+              ;; A step's body is Markdown, not a component: drawn as a
+              ;; markdown one (`agent-ui-steps--body'), a diagram in it too.
+              (steps-show (steps)
+                (cl-loop for step in steps
+                         thereis (and (agent-ui--plist-p step)
+                                      (or (and (stringp (plist-get step :body))
+                                               (funcall shows-p (list :type "markdown"
+                                                                      :markdown (plist-get step :body))))
+                                          (steps-show (plist-get step :steps)))))))
     (dolist (canvas (agent-ui-canvases))
       (with-current-buffer canvas
         (agent-ui--dirty

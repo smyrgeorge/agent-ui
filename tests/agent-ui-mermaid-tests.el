@@ -298,6 +298,41 @@ last drawing (`agent-ui-memo')."
                                                   (and (eq (car-safe (car-safe display)) 'slice)
                                                        (eq (car-safe (cadr display)) 'image))))))))))))))
 
+(ert-deftest agent-ui-mermaid/a-step-s-diagram-shown-once-drawn ()
+  "A step's body's diagram, a sub-step's too: its image in the canvas once
+mmdc is done.  It stayed at its source and \"drawing…\": the steps
+weren't drawn again, their body being Markdown, not a component."
+  (agent-ui-test-mermaid--with-mmdc
+    (let ((agent-ui-mermaid--errors (make-hash-table :test #'equal)))
+      (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t))
+                ((symbol-function 'image-type-available-p) (lambda (&rest _) t))
+                ((symbol-function 'imagep) #'always)
+                ((symbol-function 'image-size) (lambda (&rest _) '(400 . 100))))
+        (agent-ui-test-mermaid--theme agent-ui-test-mermaid--dark
+          (agent-ui-test-aue-canvas
+            (agent-ui-show '(:id "s" :type "steps" :open ("Design")
+                                 :steps ((:name "Design" :status "done"
+                                          :body "The flow:\n\n```mermaid\nflowchart LR\n    build --> test\n```")
+                                         "Build")))
+            (agent-ui-show '(:id "t" :type "steps" :open ("schema")
+                                 :steps ((:name "Plan" :status "done"
+                                          :steps ((:name "schema" :status "done"
+                                                   :body "```mermaid\nflowchart LR\n    a --> b\n```"))))))
+            (with-current-buffer canvas
+              (agent-ui--flush)
+              (should (= (how-many "drawing…" (point-min) (point-max)) 2))
+              (should (agent-ui-test-mermaid--wait
+                       (lambda () (zerop (hash-table-count agent-ui-mermaid--waiting)))))
+              (agent-ui--flush)
+              (should-not (string-search "drawing…" (buffer-string)))
+              (dolist (id '("s" "t"))
+                (should (cl-loop for pos from (point-min) below (point-max)
+                                 for display = (get-text-property pos 'display)
+                                 thereis (and (equal (get-text-property pos 'agent-ui-id) id)
+                                              (or (eq (car-safe display) 'image)
+                                                  (and (eq (car-safe (car-safe display)) 'slice)
+                                                       (eq (car-safe (cadr display)) 'image))))))))))))))
+
 
 (ert-deftest agent-ui-mermaid/its-example ()
   (let ((example (agent-ui-type-example (agent-ui-type 'mermaid))))
