@@ -194,19 +194,15 @@ DISPLAY is `inline' or `block'."
         (process-send-eof process)))))
 
 (defun agent-ui-math--redraw (key)
-  "Redraw the math components showing KEY's formula, everywhere."
-  (cl-flet ((mine-p (component)
-              (and (equal (plist-get component :type) "math")
-                   ;; Its TeX as it's drawn: trimmed.
-                   (equal key (agent-ui-math--key (agent-ui-math--tool) (string-trim (plist-get component :tex))
-                                                  (agent-ui-math--display component) (agent-ui-math--color))))))
-    (dolist (canvas (agent-ui-canvases))
-      (with-current-buffer canvas
-        (agent-ui--dirty
-         (cl-loop for id in agent-ui--order
-                  for component = (agent-ui--entry-component (gethash id agent-ui--entries))
-                  when (or (mine-p component) (seq-some #'mine-p (agent-ui--descendants component)))
-                  collect id))))))
+  "Redraw the math components showing KEY's formula, everywhere.
+A panel's child too, drawn again (`agent-ui--redraw-showing'): taken
+from its panel's last drawing, it stayed at \"typesetting…\"."
+  (agent-ui--redraw-showing
+   (lambda (component)
+     (and (equal (plist-get component :type) "math")
+          ;; Its TeX as it's drawn: trimmed.
+          (equal key (agent-ui-math--key (agent-ui-math--tool) (string-trim (plist-get component :tex))
+                                         (agent-ui-math--display component) (agent-ui-math--color)))))))
 
 (defun agent-ui-math--display (props)
   "Return `inline' if PROPS asks for it, else `block'."

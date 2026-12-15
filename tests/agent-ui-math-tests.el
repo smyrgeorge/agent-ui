@@ -155,4 +155,26 @@ child too; one whose TeX has blanks around it, doom-ht6.54)."
       (with-current-buffer canvas
         (should (equal (sort (copy-sequence agent-ui--dirty) #'string<) '("f" "p")))))))
 
+;; doom-dxa6
+(ert-deftest agent-ui-components/math-in-a-panel-shown-once-typeset ()
+  "A panel's formula: its image in the canvas once it's typeset.  It stayed
+at its text and \"typesetting…\": the panel drawn again took its child,
+unchanged, from its last drawing (`agent-ui-memo')."
+  (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t))
+            ;; A frame's colours aren't read in batch.
+            ((symbol-function 'agent-ui-math--color) (lambda () "#bbc2cf")))
+    (agent-ui-test-aue-canvas
+      (agent-ui-test-aue-math (list "sh" "-c" "cat >/dev/null; printf '<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10ex\" height=\"2ex\"><path d=\"M0 0h1v1z\"/></svg>'")
+        (agent-ui-show '(:id "p" :type "panel" :children ((:type "text" :text "Energy:")
+                                                           (:type "math" :tex "E = mc^2"))))
+        (with-current-buffer canvas
+          (agent-ui--flush)
+          (should (string-search "typesetting…" (buffer-string)))
+          (agent-ui-test-aue-math-wait)
+          (agent-ui--flush)
+          (should-not (string-search "typesetting…" (buffer-string)))
+          (goto-char (point-min))
+          (should (search-forward "math" nil t))
+          (should (eq (car-safe (get-text-property (match-beginning 0) 'display)) 'image)))))))
+
 ;;; agent-ui-math-tests.el ends here

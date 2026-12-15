@@ -147,27 +147,13 @@ Not its download still going, or cut short (its .part)."
                                                    (concat "\\`" (sha1 url) "\\.[a-z]+\\'")))))
         (puthash stem file agent-ui-image--files)))))
 
-(defun agent-ui-image--shows-p (component url)
-  "Non-nil if COMPONENT shows URL's image.
-It, or a child of its (a panel's), or an option's (a compare's)."
-  (or (and (equal (plist-get component :type) "image") (equal (plist-get component :url) url))
-      (seq-some (lambda (child) (and (agent-ui--plist-p child) (agent-ui-image--shows-p child url)))
-                (append (plist-get component :children)
-                        (mapcar (lambda (option) (and (agent-ui--plist-p option) (plist-get option :component)))
-                                (plist-get component :options))))))
-
 (defun agent-ui-image--redraw (url)
   "Redraw the components showing URL's image, everywhere.
-Marked dirty, drawn by the redraw timer; their animation's drawings
-forgotten (`agent-ui-memo'): they showed it before."
-  (dolist (canvas (agent-ui-canvases))
-    (with-current-buffer canvas
-      (agent-ui--dirty
-       (cl-loop for id in agent-ui--order
-                for entry = (gethash id agent-ui--entries)
-                when (agent-ui-image--shows-p (agent-ui--entry-component entry) url)
-                do (setf (agent-ui--entry-memo entry) nil)
-                and collect id)))))
+Marked dirty, drawn by the redraw timer, as they showed it before
+\(`agent-ui--redraw-showing'): a panel's child, a compare's option too."
+  (agent-ui--redraw-showing
+   (lambda (component)
+     (and (equal (plist-get component :type) "image") (equal (plist-get component :url) url)))))
 
 (defun agent-ui-image--fetched (url part error)
   "Handle the end of URL's download into PART.

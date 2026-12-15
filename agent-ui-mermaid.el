@@ -276,16 +276,10 @@ A mermaid component's, or a markdown component's block."
                     (string-match-p "^[ \t]*\\(```\\|~~~\\)[ \t]*mermaid" markdown))))))
 
 (defun agent-ui-mermaid--redraw (&optional diagram)
-  "Redraw the components showing DIAGRAM (any, if nil), everywhere."
-  (dolist (canvas (agent-ui-canvases))
-    (with-current-buffer canvas
-      (agent-ui--dirty
-       (cl-loop for id in agent-ui--order
-                for component = (agent-ui--entry-component (gethash id agent-ui--entries))
-                when (or (agent-ui-mermaid--shows-p component diagram)
-                         (seq-some (lambda (child) (agent-ui-mermaid--shows-p child diagram))
-                                   (agent-ui--descendants component)))
-                collect id)))))
+  "Redraw the components showing DIAGRAM (any, if nil), everywhere.
+A panel's child too, drawn again (`agent-ui--redraw-showing'): taken
+from its panel's last drawing, it stayed at \"drawing…\"."
+  (agent-ui--redraw-showing (lambda (component) (agent-ui-mermaid--shows-p component diagram))))
 
 (defun agent-ui-mermaid--draw (props ctx)
   "PROPS' diagram drawn for CTX."

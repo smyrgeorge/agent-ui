@@ -1326,6 +1326,34 @@ drawn at a width it only went through."
   (setq agent-ui--dirty-sections (mapcar #'agent-ui--section-name agent-ui--sections))
   (agent-ui--dirty agent-ui--order))
 
+(defun agent-ui--redraw-showing (shows-p)
+  "Redraw soon the components SHOWS-P holds for, in every canvas.
+SHOWS-P is called with a component, then with those inside it (a
+panel's children, a compare's options', theirs): holding for any, the
+canvas's component is marked dirty, its last drawing's memo forgotten.
+For what's ready after it was drawn (an image downloaded, a diagram
+drawn, a formula typeset): its plist unchanged, a panel drawn again
+took such a child from its memo (`agent-ui-memo'), as it was then
+\(\"drawing…\").
+  (agent-ui--redraw-showing
+   (lambda (c) (equal (plist-get c :url) \"https://x/a.png\")))"
+  (cl-labels ((shows (component)
+                (and (agent-ui--plist-p component)
+                     (or (funcall shows-p component)
+                         (cl-loop for child in (plist-get component :children)
+                                  thereis (shows child))
+                         (cl-loop for option in (plist-get component :options)
+                                  thereis (and (agent-ui--plist-p option)
+                                               (shows (plist-get option :component))))))))
+    (dolist (canvas (agent-ui-canvases))
+      (with-current-buffer canvas
+        (agent-ui--dirty
+         (cl-loop for id in agent-ui--order
+                  for entry = (gethash id agent-ui--entries)
+                  when (shows (agent-ui--entry-component entry))
+                  do (setf (agent-ui--entry-memo entry) nil)
+                  and collect id))))))
+
 (defun agent-ui--cell-size (ctx)
   "CTX's character cell: (WIDTH HEIGHT) in pixels."
   (list (plist-get ctx :char-width) (plist-get ctx :line-height)))

@@ -10,7 +10,7 @@
 
 ;;; Code:
 
-(require 'agent-ui-test-helper)
+(require 'agent-ui-components-test-helper)
 
 ;; mermaid-mode colours a diagram's source, if it's installed.
 (require 'mermaid-mode nil t)
@@ -260,6 +260,41 @@ markdown one's block, inside a panel too."
   (should-not (agent-ui-mermaid--shows-p '(:type "markdown" :markdown "no diagram")))
   (should (agent-ui-mermaid--shows-p '(:type "markdown" :markdown "x\n~~~ mermaid\na\n~~~")))
   (should-not (agent-ui-mermaid--shows-p '(:type "text" :text "a") "a")))
+
+;; doom-dxa6
+(ert-deftest agent-ui-mermaid/a-panel-s-diagram-shown-once-drawn ()
+  "A panel's diagram, a mermaid child's or a markdown child's block: its
+image in the canvas once mmdc is done.  It stayed at its source and
+\"drawing…\": the panel drawn again took its child, unchanged, from its
+last drawing (`agent-ui-memo')."
+  (agent-ui-test-mermaid--with-mmdc
+    (let ((agent-ui-mermaid--errors (make-hash-table :test #'equal)))
+      (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t))
+                ((symbol-function 'image-type-available-p) (lambda (&rest _) t))
+                ;; Measured by the panel; in batch, by no frame.
+                ((symbol-function 'image-size) (lambda (&rest _) '(400 . 100))))
+        (agent-ui-test-mermaid--theme agent-ui-test-mermaid--dark
+          (agent-ui-test-aue-canvas
+            (agent-ui-show '(:id "p" :type "panel"
+                                 :children ((:type "text" :text "The flow:")
+                                            (:type "mermaid" :diagram "flowchart LR\n    build --> test"))))
+            (agent-ui-show '(:id "q" :type "panel"
+                                 :children ((:type "markdown" :markdown "```mermaid\nflowchart LR\n    a --> b\n```"))))
+            (with-current-buffer canvas
+              (agent-ui--flush)
+              (should (= (how-many "drawing…" (point-min) (point-max)) 2))
+              (should (agent-ui-test-mermaid--wait
+                       (lambda () (zerop (hash-table-count agent-ui-mermaid--waiting)))))
+              (agent-ui--flush)
+              (should-not (string-search "drawing…" (buffer-string)))
+              ;; Each panel its diagram's image (or its slices).
+              (dolist (id '("p" "q"))
+                (should (cl-loop for pos from (point-min) below (point-max)
+                                 for display = (get-text-property pos 'display)
+                                 thereis (and (equal (get-text-property pos 'agent-ui-id) id)
+                                              (or (eq (car-safe display) 'image)
+                                                  (and (eq (car-safe (car-safe display)) 'slice)
+                                                       (eq (car-safe (cadr display)) 'image))))))))))))))
 
 
 (ert-deftest agent-ui-mermaid/its-example ()
