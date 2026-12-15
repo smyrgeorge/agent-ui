@@ -173,6 +173,15 @@ panel): a plain border, a nested panel's its own."
                               (:type "progress" :title "Wait")))))
     (should (string-match-p "│ in +│ Wait" (agent-ui-test-aue-draw component :width 60)))
     (should (agent-ui-animated-p component)))
+  ;; Until its first animated child changes (doom-ijuj.14): a countdown's
+  ;; next second, not a frame; a spinner beside it, each frame.
+  (let* ((now 1800000000.2)
+         (agent-ui-clock (lambda () now))
+         (countdown '(:type "countdown" :since 1799999992.0))
+         (still '(:type "text" :text "x")))
+    (should (< (abs (- (agent-ui-animated-wait (list :type "panel" :children (list still countdown))) 0.3)) 1e-6))
+    (should (eql (agent-ui-animated-wait (list :type "panel" :children (list countdown '(:type "progress")))) 0))
+    (should-not (agent-ui-animated-wait (list :type "panel" :children (list still)))))
   ;; A child's buttons get its id (they change it).
   (let (seen)
     (cl-letf (((symbol-function 'agent-ui-ask-change) (lambda (ctx _patch) (setq seen (plist-get ctx :id)))))

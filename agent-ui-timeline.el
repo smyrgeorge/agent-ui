@@ -107,15 +107,33 @@ An ISO 8601 timestamp keeps its fraction of a second (21:17:49.461Z), which
       (agent-ui--fail "timeline: tasks must all use seconds or all timestamps"))
     (plist-put props :tasks tasks)))
 
-(defun agent-ui-timeline--now (from)
-  "The clock now, for an axis from FROM: in whole seconds, or tens, ...
-A step a ten-thousandth of the axis at most, so a bar grows by less than
-a pixel at a time (its end at the float clock: a new drawing every frame)."
-  (let* ((now (funcall agent-ui-clock))
-         (step 1))
+(defun agent-ui-timeline--step (from now)
+  "The step the clock moves by, at NOW, on an axis from FROM: 1 s, 10 s, ...
+A ten-thousandth of the axis at most, so a bar grows by less than a pixel
+at a time (its end at the float clock: a new drawing every frame)."
+  (let ((step 1))
     (while (>= (- now from) (* 10000 step))
       (setq step (* 10 step)))
+    step))
+
+(defun agent-ui-timeline--now (from)
+  "The clock now, for an axis from FROM: in whole seconds, or tens, ...
+See `agent-ui-timeline--step'."
+  (let* ((now (funcall agent-ui-clock))
+         (step (agent-ui-timeline--step from now)))
     (* step (ffloor (/ (float now) step)))))
+
+(defun agent-ui-timeline--wait (props)
+  "Seconds PROPS' timeline stays as it's drawn now, or nil (its :animated).
+A task given timestamps running: until the clock's next step on its axis
+\(`agent-ui-timeline--now': the next second, or ten).  None: nil."
+  (when-let* ((tasks (plist-get props :tasks))
+              ((seq-some (lambda (task) (and (eq (plist-get task :status) 'running) (plist-get task :stamped)))
+                         tasks)))
+    (let* ((now (funcall agent-ui-clock))
+           (step (agent-ui-timeline--step (apply #'min (mapcar (lambda (task) (plist-get task :start)) tasks))
+                                          now)))
+      (- (* step (1+ (ffloor (/ (float now) step)))) now))))
 
 (defun agent-ui-timeline--span (props)
   "The (FROM . TO) of PROPS' tasks.
@@ -295,9 +313,7 @@ colours it.  Update or append tasks as they go."
                     (:name "test-1" :start 8 :duration 14)
                     (:name "test-2" :start 8 :duration 11 :status "failed")
                     (:name "deploy" :start 22 :duration 4 :status "queued")))
-  :animated (lambda (props)
-              (seq-some (lambda (task) (and (eq (plist-get task :status) 'running) (plist-get task :stamped)))
-                        (plist-get props :tasks)))
+  :animated #'agent-ui-timeline--wait
   :check #'agent-ui-timeline--check
   :text (lambda (props ctx) (agent-ui-timeline--drawn #'agent-ui-timeline--text props ctx))
   :gui (lambda (props ctx) (agent-ui-timeline--drawn #'agent-ui-timeline--gui props ctx)))

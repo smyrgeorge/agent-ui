@@ -167,6 +167,26 @@ through, unlike the steps kept."
       (agent-ui-format-duration (max 0 (- (funcall agent-ui-clock) started))))
      (t ""))))
 
+(defun agent-ui-steps--wait (props)
+  "Seconds PROPS' steps stay as they're drawn now, t, or nil (its :animated).
+A step running: t, its spinner turning each frame.  Else those waiting,
+their time counting: until the next second one of them shows (its next
+minute, past an hour; a second, not timed yet).  None: nil, they don't
+change as time passes."
+  (let ((steps (mapcar #'cdr (agent-ui-steps--flat (plist-get props :steps) 0))))
+    (if (seq-some (lambda (step) (eq (plist-get step :status) 'running)) steps)
+        t
+      (let ((now (funcall agent-ui-clock)))
+        (seq-reduce (lambda (soonest step)
+                      (let ((started (plist-get step :started)))
+                        (if (eq (plist-get step :status) 'waiting)
+                            (min (or soonest most-positive-fixnum)
+                                 (if (numberp started)
+                                     (agent-ui-format-duration-wait (max 0 (- now started)))
+                                   1))
+                          soonest)))
+                    steps nil)))))
+
 (defun agent-ui-steps--one-line (text)
   "Return TEXT on one line.
 Its line breaks as ⏎, its tabs as a space (a failing
@@ -645,10 +665,7 @@ again, without APPROVE."
                     (:name "Build the release" :status "running"
                      :steps ((:name "compile" :status "done" :seconds 8) (:name "link" :status "running")))
                     "Publish"))
-  :animated (lambda (props)
-              ;; Running or waiting: its time counting.
-              (seq-some (lambda (s) (memq (plist-get (cdr s) :status) '(running waiting)))
-                        (agent-ui-steps--flat (plist-get props :steps) 0)))
+  :animated #'agent-ui-steps--wait
   :check (lambda (props)
            (agent-ui-steps--check-approve props)
            (plist-put props :steps

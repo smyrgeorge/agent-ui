@@ -200,8 +200,9 @@ data left out: what a dashboard saved from it keeps); PART, in a section
 hosting a session's canvas, the session's other canvas it was shown on
 \(\"ask\"), nil for its own; MEMO, the drawings of its parts its
 animation's frames reuse (`agent-ui-memo'), their checks (`agent-ui-check'),
-its last frame's, and when its next may be drawn (`agent-ui-animation-share'),
-until it's drawn otherwise."
+its last frame's, when its next may be drawn (`agent-ui-animation-share') and
+when its drawing changes next (`agent-ui-animated-wait'), until it's drawn
+otherwise."
   id component start end drawn shown part memo)
 
 (defvar-local agent-ui--canvas-name nil "This canvas's name.")
@@ -212,6 +213,10 @@ until it's drawn otherwise."
 (defvar-local agent-ui--dirty nil "Ids of the components to redraw.")
 (defvar-local agent-ui--redraw-timer nil)
 (defvar-local agent-ui--animation-timer nil)
+(defvar-local agent-ui--animation-later nil
+  "Non-nil while this canvas's next animation frame is more than one away.
+None of its components changing sooner (`agent-ui-animated-wait'): a
+change brings it back (`agent-ui--animate').")
 (defvar-local agent-ui--animated nil
   "This canvas's animated components' ids, as of its last change.")
 (defvar-local agent-ui--tick 0 "Counts animation frames.")
@@ -1338,18 +1343,27 @@ Or if a section runs; stop it if none is.  Its animated components kept
 \(`agent-ui--animated'): its frames look at them alone."
   (setq agent-ui--animated (agent-ui--animated-ids))
   (if (or agent-ui--animated (agent-ui--running-sections))
-      (unless agent-ui--animation-timer
-        (let ((buffer (current-buffer)))
-          (setq agent-ui--animation-timer
-                (run-with-timer agent-ui-animation-interval agent-ui-animation-interval
-                                #'agent-ui--frame buffer))))
+      ;; Its timer waiting for a later frame (a countdown's next minute):
+      ;; a frame now, for what changed (a spinner shown).
+      (when (or (not agent-ui--animation-timer) agent-ui--animation-later)
+        (agent-ui--animate-in agent-ui-animation-interval))
     (agent-ui--stop-animation)))
+
+(defun agent-ui--animate-in (seconds)
+  "The current canvas's next animation frame in SECONDS.
+Then one every `agent-ui-animation-interval', until a frame puts its
+next one later (`agent-ui--frame')."
+  (agent-ui--stop-animation)
+  (setq agent-ui--animation-later (> seconds agent-ui-animation-interval)
+        agent-ui--animation-timer (run-with-timer seconds agent-ui-animation-interval
+                                                  #'agent-ui--frame (current-buffer))))
 
 (defun agent-ui--stop-animation ()
   "Stop the current canvas's animation timer."
   (when (timerp agent-ui--animation-timer)
     (cancel-timer agent-ui--animation-timer))
-  (setq agent-ui--animation-timer nil))
+  (setq agent-ui--animation-timer nil
+        agent-ui--animation-later nil))
 
 (defun agent-ui--shown (window)
   "WINDOW shows the canvas now (its `window-buffer-change-functions').
@@ -1377,48 +1391,69 @@ then widening."
 (defun agent-ui--frame (buffer)
   "The next frame of BUFFER's animated components, if it's in a window.
 Those animated at its last change looked at alone (not every component
-each frame), those still animated drawn again: their parts drawn the
-same as time passes as last drawn (`agent-ui-memo'), one drawn as the
-last frame drew it left as it is; then shown, a slow one drawn less often
-\(`agent-ui--frame-shown').  In no window, its timer stopped, started
-again once it's shown (`agent-ui--shown')."
+each frame), those whose drawing changes by now (`agent-ui-animated-wait':
+a countdown's next second, a minute an hour past its end) and still
+animated drawn again: their parts drawn the same as time passes as last
+drawn (`agent-ui-memo'), one drawn as the last frame drew it left as it
+is; then shown, a slow one drawn less often (`agent-ui--frame-shown').
+Its next frame when the next of them is due (`agent-ui--frame-next').  In
+no window, its timer stopped, started again once it's shown
+\(`agent-ui--shown')."
   (when (buffer-live-p buffer)
     (with-current-buffer buffer
       (if (not (agent-ui--window))
           (agent-ui--stop-animation)
-        (let ((ids (setq agent-ui--animated
-                         (seq-filter (lambda (id)
-                                       (when-let* ((entry (gethash id agent-ui--entries)))
-                                         ;; Its check kept for its drawing.
-                                         (let ((agent-ui--memo (agent-ui--entry-memo-table entry)))
-                                           (agent-ui-animated-p (agent-ui--entry-component entry)))))
-                                     agent-ui--animated)))
-              (sections (agent-ui--running-sections)))
+        (let* ((clock (funcall agent-ui-clock))
+               (due nil)
+               (ids (setq agent-ui--animated
+                          (seq-filter (lambda (id)
+                                        (when-let* ((entry (gethash id agent-ui--entries))
+                                                    (memo (agent-ui--entry-memo-table entry)))
+                                          ;; Not due: animated still, as it is
+                                          ;; till then.
+                                          (or (agent-ui--frame-later-p memo clock)
+                                              ;; Its check kept for its drawing.
+                                              (when-let* ((wait (let ((agent-ui--memo memo))
+                                                                  (agent-ui-animated-wait
+                                                                   (agent-ui--entry-component entry)))))
+                                                (push (cons entry wait) due)))))
+                                      agent-ui--animated)))
+               (sections (agent-ui--running-sections)))
           (if (not (or ids sections))
               (agent-ui--animate)
             (cl-incf agent-ui--tick)
             (let ((ctx (agent-ui--context))
                   (modified (buffer-modified-tick))
                   (drawn nil))
-              (dolist (id ids)
-                (let* ((entry (gethash id agent-ui--entries))
-                       (agent-ui--memo (agent-ui--entry-memo-table entry))
-                       (now (float-time))
-                       (collecting gc-elapsed))
-                  ;; A slow one drawn less often (`agent-ui-animation-share');
-                  ;; changed, drawn at once (its memo made anew).
-                  (when (>= now (gethash :not-before agent-ui--memo 0))
-                    (agent-ui--draw entry ctx)
-                    ;; Its own time: a garbage collection that came in it
-                    ;; (120 ms, every few seconds) left out, its animation
-                    ;; held a second after each.
-                    (push (list agent-ui--memo now (- (float-time) now (- gc-elapsed collecting))) drawn))))
+              (pcase-dolist (`(,entry . ,wait) (nreverse due))
+                (let ((agent-ui--memo (agent-ui--entry-memo-table entry))
+                      (now (float-time))
+                      (collecting gc-elapsed))
+                  (agent-ui--draw entry ctx)
+                  ;; Its drawing as it is until then: at that very time, a
+                  ;; time shown may still round to the one before.
+                  (if (> wait 0)
+                      (puthash :next (+ clock wait 0.01) agent-ui--memo)
+                    (remhash :next agent-ui--memo))
+                  ;; Its own time: a garbage collection that came in it
+                  ;; (120 ms, every few seconds) left out, its animation
+                  ;; held a second after each.
+                  (push (list agent-ui--memo now (- (float-time) now (- gc-elapsed collecting))) drawn)))
               (dolist (section sections)
                 (agent-ui--draw-section section ctx))
               (when sections
                 (agent-ui--fold-refresh))
               (when drawn
-                (agent-ui--frame-shown drawn (/= modified (buffer-modified-tick)))))))))))
+                (agent-ui--frame-shown drawn (/= modified (buffer-modified-tick))))
+              (agent-ui--frame-next ids (and sections t) clock))))))))
+
+(defun agent-ui--frame-later-p (memo clock)
+  "Whether a component's next frame is later than now, by its MEMO.
+Its drawing changing later than CLOCK (`agent-ui-clock'), or a slow one
+drawn less often (`agent-ui-animation-share'); changed, drawn at once
+\(its memo made anew)."
+  (or (< clock (gethash :next memo 0))
+      (< (float-time) (gethash :not-before memo 0))))
 
 (defun agent-ui--frame-shown (drawn changed)
   "Show a frame's DRAWN components, each drawn less often if it costs.
@@ -1440,6 +1475,25 @@ the time since it started, a second at most."
       (let ((wait (min 1.0 (/ (+ took shown) (max agent-ui-animation-share 0.01)))))
         (when (> wait agent-ui-animation-interval)
           (puthash :not-before (+ now wait) memo))))))
+
+(defun agent-ui--frame-next (ids every clock)
+  "The current canvas's next frame, when the first of IDS is due.
+EVERY: one is drawn each frame (a running section's glow).  Each of IDS
+due when its drawing changes (from CLOCK, `agent-ui-clock'), and not
+before its slow frames allow: its timer waiting till then when that's
+later than a frame (a countdown an hour past its end: a minute, not 400
+frames drawing it the same); else one a frame."
+  (let ((soonest (if every 0 most-positive-fixnum))
+        (now (float-time)))
+    (dolist (id ids)
+      (when-let* ((entry (gethash id agent-ui--entries))
+                  (memo (agent-ui--entry-memo-table entry)))
+        (setq soonest (min soonest (max (- (gethash :next memo 0) clock)
+                                        (- (gethash :not-before memo 0) now))))))
+    (cond ((> soonest agent-ui-animation-interval)
+           (agent-ui--animate-in soonest))
+          (agent-ui--animation-later
+           (agent-ui--animate-in agent-ui-animation-interval)))))
 
 (defun agent-ui--stop-timers ()
   "Stop the current canvas's timers, and its components with them.

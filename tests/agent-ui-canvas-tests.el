@@ -1125,6 +1125,51 @@ second, for nothing.  One that changed it is redisplayed."
           (should (= shown 1))
           (should (equal (agent-ui-test-auc-text) "moved\n\n")))))))
 
+(ert-deftest agent-ui-canvas/a-frame-waits-for-what-changes ()
+  "A component whose type says when its drawing changes next (its :animated
+a number of seconds) isn't drawn again before then, and its canvas's
+timer waits till then: a countdown an hour past its end was drawn 400
+times a minute, the same.  A change brings a frame back at once."
+  (agent-ui-test-auc
+    (let* ((now 100.0)
+           (agent-ui-clock (lambda () now))
+           (drawn 0))
+      ;; Its text changes every 5 s.
+      (agent-ui-define fives "Its text changes every five seconds."
+        :animated (lambda (_props) (- (* 5 (1+ (floor now 5))) now))
+        :text (lambda (_props _ctx) (cl-incf drawn) (format "fives %d" (floor now 5))))
+      (agent-ui-show '(:id "f" :type "fives"))
+      (save-window-excursion
+        (switch-to-buffer canvas)
+        (setq drawn 0)
+        (agent-ui--frame canvas)
+        (should (= drawn 1))
+        ;; Its timer waits for the next change, 5 s away, not 0.15.
+        (with-current-buffer canvas
+          (should agent-ui--animation-later)
+          (should (> (- (timer-until agent-ui--animation-timer nil)) 4.5)))
+        (dotimes (_ 30)
+          (setq now (+ now 0.15))
+          (agent-ui--frame canvas))
+        (should (= drawn 1))
+        (setq now 105.05)
+        (agent-ui--frame canvas)
+        (should (= drawn 2))
+        (should (equal (agent-ui-test-auc-text) "fives 21\n\n"))
+        ;; Another component shown: a frame soon again, a spinner's too.
+        (agent-ui-show '(:id "s" :type "spinner"))
+        (agent-ui-test-auc-flush)
+        (with-current-buffer canvas
+          (should-not agent-ui--animation-later)
+          (should (<= (- (timer-until agent-ui--animation-timer nil)) agent-ui-animation-interval)))
+        (let ((before (agent-ui-test-auc-text)))
+          (agent-ui--frame canvas)
+          (should-not (equal (agent-ui-test-auc-text) before))
+          (should (string-prefix-p "fives 21\n" (agent-ui-test-auc-text))))
+        ;; A spinner each frame: the timer at its interval.
+        (with-current-buffer canvas
+          (should-not agent-ui--animation-later))))))
+
 ;; doom-ht6.171, doom-ijuj.13
 (defmacro agent-ui-test-auc-images (&rest body)
   "BODY with the images canvases replaced as none yet, the time `now' (from

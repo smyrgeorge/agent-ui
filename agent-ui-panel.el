@@ -729,7 +729,10 @@ border.  Panels nest (rows of columns, columns of rows).  A row too narrow
             :children ((:id "build" :type "progress" :title "Build" :value 8 :max 12)
                        (:id "tests" :type "table" :title "Tests" :columns ("Test" "Result")
                             :rows (("lexer" "passed") ("parser" "failed")))))
-  :animated (lambda (props) (seq-some #'agent-ui-animated-p (plist-get props :children)))
+  ;; Until its first animated child changes (`agent-ui-animated-wait').
+  :animated (lambda (props)
+              (when-let* ((waits (delq nil (mapcar #'agent-ui-animated-wait (plist-get props :children)))))
+                (apply #'min waits)))
   :check #'agent-ui-panel--check
   :whole t
   :framed #'agent-ui-panel--framed

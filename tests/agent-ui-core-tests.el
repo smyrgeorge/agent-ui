@@ -370,6 +370,47 @@ what it draws in it.  Saying no, failing, or a title left out (CTX's
     (should-not (agent-ui-animated-p '(:type "nope")))
     (should-not (agent-ui-animated-p '(:type "meter")))))
 
+;; doom-ijuj.14
+(ert-deftest agent-ui-core/animated-wait ()
+  "How long a component's drawing stays as it is: 0 each frame (:animated
+t), the seconds its type's :animated says, nil when it isn't animated."
+  (agent-ui-test-aui
+    (agent-ui-define always "Spins." :animated t :text (lambda (_p _c) ""))
+    (agent-ui-define later "Changes in SECONDS, if any." :props ((seconds any "When it changes"))
+      :animated (lambda (props) (plist-get props :seconds))
+      :text (lambda (_p _c) ""))
+    (should (eql (agent-ui-animated-wait '(:type "always")) 0))
+    (should (eql (agent-ui-animated-wait '(:type "later" :seconds 4.5)) 4.5))
+    (should (eql (agent-ui-animated-wait '(:type "later" :seconds -1)) 0))
+    (should (eql (agent-ui-animated-wait '(:type "later" :seconds t)) 0))
+    (should-not (agent-ui-animated-wait '(:type "later")))
+    (should (agent-ui-animated-p '(:type "later" :seconds 60)))
+    (should-not (agent-ui-animated-p '(:type "later")))
+    (should-not (agent-ui-animated-wait '(:type "nope")))))
+
+(ert-deftest agent-ui-core/format-duration-wait ()
+  "Seconds until a duration shows otherwise: its next second under an
+hour, its next minute past it; counting up or down."
+  (cl-flet ((near (a b) (< (abs (- a b)) 1e-9)))
+    ;; 8s, then 9s at 8.5.
+    (should (near (agent-ui-format-duration-wait 8.2) 0.3))
+    (should (equal (agent-ui-format-duration (+ 8.2 0.3 0.01)) "9s"))
+    ;; Down: 8s, then 7s below 7.5.
+    (should (near (agent-ui-format-duration-wait 8.2 t) 0.7))
+    (should (equal (agent-ui-format-duration (- 8.2 0.7 0.01)) "7s"))
+    ;; 59m 59s, then 1h 00m.
+    (should (near (agent-ui-format-duration-wait 3599.2) 0.3))
+    ;; 1h 02m, then 1h 03m at 3779.5; down, 1h 01m below 3719.5.
+    (should (near (agent-ui-format-duration-wait 3725) 54.5))
+    (should (equal (agent-ui-format-duration (+ 3725 54.5 0.01)) "1h 03m"))
+    (should (near (agent-ui-format-duration-wait 3725 t) 5.5))
+    (should (equal (agent-ui-format-duration (- 3725 5.5 0.01)) "1h 01m"))
+    ;; Down from 1h 00m: 59m 59s below 3599.5.
+    (should (near (agent-ui-format-duration-wait 3600.2 t) 0.7))
+    (should (equal (agent-ui-format-duration (- 3600.2 0.7 0.01)) "59m 59s"))
+    ;; Hours past an end: up to a minute, not a frame.
+    (should (> (agent-ui-format-duration-wait 11000.6) 30))))
+
 ;; ====== HELPERS FOR TYPES ======
 
 (ert-deftest agent-ui-core/helpers ()

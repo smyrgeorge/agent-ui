@@ -269,7 +269,10 @@ ARGS are keywords:
             (`agent-ui-check'); CTX: `agent-ui-context'.
   :gui      the same, for a graphic frame (optional: else :text).
   :animated t, or (lambda (PROPS) ...) saying whether these are: redrawn as
-            time passes, CTX's :tick counting.
+            time passes, CTX's :tick counting.  It may return a number:
+            the seconds until their drawing changes (a time shown to the
+            second: `agent-ui-format-duration-wait'), not drawn again
+            before then.
   :append   (lambda (COMPONENT PATCH) ...) returning COMPONENT with PATCH's
             lists added (optional: else they're appended, `agent-ui-append-to').
   :check    (lambda (PROPS) ...) checking more than each property's kind
@@ -721,12 +724,21 @@ of TYPE: an error saying what's wrong, else itself."
 
 (defun agent-ui-animated-p (component)
   "Whether COMPONENT is redrawn as time passes (its type's :animated)."
+  (and (agent-ui-animated-wait component) t))
+
+(defun agent-ui-animated-wait (component)
+  "Seconds COMPONENT's drawing stays as it is as time passes, or nil.
+As its type's :animated says: 0 when it changes every frame (a spinner,
+:animated t); a number, how long until it changes (a countdown at 8.2 s
+showing 8s: 0.3); nil when it isn't animated, or isn't right."
   (condition-case nil
       (let* ((type (agent-ui-type (plist-get component :type)))
-             (animated (agent-ui-type-animated type)))
-        (if (functionp animated)
-            (and (funcall animated (agent-ui-check type component)) t)
-          (and animated t)))
+             (animated (agent-ui-type-animated type))
+             (wait (if (functionp animated)
+                       (funcall animated (agent-ui-check type component))
+                     animated)))
+        (cond ((numberp wait) (max 0 wait))
+              (wait 0)))
     (error nil)))
 
 (defun agent-ui-memo (key ctx draw &optional version)
@@ -1318,6 +1330,20 @@ rate, a step's time.")
     (cond ((< s 60) (format "%ds" s))
           ((< s 3600) (format "%dm %02ds" (/ s 60) (% s 60)))
           (t (format "%dh %02dm" (/ s 3600) (/ (% s 3600) 60))))))
+
+(defun agent-ui-format-duration-wait (seconds &optional down)
+  "Seconds until `agent-ui-format-duration' shows SECONDS otherwise.
+SECONDS counting up as time passes (a time elapsed), or DOWN (a time
+left): for a type's :animated, which says how long its drawing stays as
+it is.  Under an hour, until the next second shown: 0.3 at 8.2 (8s,
+then 9s at 8.5), 0.7 at 8.2 counting down (7s at 7.5); past it, until
+the next minute: 54.5 at 3725 (1h 02m, then 1h 03m at 3779.5)."
+  (let* ((s (round seconds))
+         (unit (if (< s 3600) 1 60))
+         (shown (* unit (/ s unit))))
+    (max 0 (if down
+               (- seconds (- shown 0.5))
+             (- (+ shown unit) 0.5 seconds)))))
 
 (defcustom agent-ui-milliseconds-below 1.5
   "Seconds below which a time is shown in milliseconds.

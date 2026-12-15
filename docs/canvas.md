@@ -61,10 +61,10 @@ Components that ask have a few keys of their own, listed in [Components](compone
   it's first shown.
 - **Animated components** (a spinner, a bar without an end) are redrawn only while one is shown in a window: in none, the
   animation stops until the canvas is shown again. Each frame redraws only what moves: a panel's other children and a
-  step's unfolded body stay as last drawn, and a countdown or a running timeline is drawn again only when what it shows
-  changes (once a second; an hour past a countdown's end, once a minute). A frame that changed nothing on the canvas
-  isn't redisplayed. The spinner is a dot, `●`, whose colour glows brighter and dimmer (`agent-ui-spinner-frames`,
-  `agent-ui-spinner-pulse`).
+  step's unfolded body stay as last drawn, and a countdown, a running timeline, a waiting step or a bar's time is drawn
+  again only when what it shows changes (once a second; an hour past a countdown's end, once a minute): the canvas waits
+  till then, without a frame between. A frame that changed nothing on the canvas isn't redisplayed. The spinner is a
+  dot, `●`, whose colour glows brighter and dimmer (`agent-ui-spinner-frames`, `agent-ui-spinner-pulse`).
 - **A panel's child changed** (updated, a source's line): that child is drawn again, the others stay as last drawn, and
   only the lines that changed are put in. `g` draws everything anew (a file a component reads changed, the theme).
 - **Code and Markdown** are highlighted once and kept: drawn again (a resize, a change beside them), as they were.

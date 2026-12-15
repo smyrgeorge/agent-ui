@@ -203,6 +203,19 @@ a second)."
          (not (agent-ui-progress--items-p samples))
          (<= (- (funcall agent-ui-clock) (caar samples)) (1+ agent-ui-progress-window)))))
 
+(defun agent-ui-progress--wait (props)
+  "Seconds PROPS' timing stays as it's drawn now, roughly: a second at most.
+Its time elapsed's next second (`agent-ui-format-duration-wait'), or its
+rate and time left going (`agent-ui-progress--pace'), if sooner; else a
+second, its time left and an item's changing as time passes too."
+  (let* ((now (funcall agent-ui-clock))
+         (start (agent-ui-progress--start props now))
+         (latest (caar (agent-ui-progress--samples props)))
+         (pace-ends (and latest (- (+ latest agent-ui-progress-window) now))))
+    (min 1.0
+         (if start (agent-ui-format-duration-wait (max 0 (- now start))) 1.0)
+         (if (and pace-ends (> pace-ends 0)) pace-ends 1.0))))
+
 ;; ====== ITS ITEMS: VALUES MINUTES APART ======
 
 (defun agent-ui-progress--quantile (sorted q)
@@ -272,6 +285,14 @@ Its day too
 past 12 hours from now (Tue 01:40)."
   (format-time-string (if (< (- time now) (* 12 3600)) "%H:%M" "%a %H:%M") time))
 
+(defun agent-ui-progress--start (props now)
+  "When PROPS' work began, at NOW: its STARTED, else its first value's time.
+Epoch seconds, or nil if neither is known."
+  (let ((started (plist-get props :started))
+        (from (plist-get (agent-ui-progress--times props) :from)))
+    (or (and started (agent-ui-progress--time started now))
+        (and (numberp from) from))))
+
 (defun agent-ui-progress--timing (props)
   "Return what PROPS' second line says, from its times noted on a canvas.
 \(:elapsed
@@ -281,8 +302,7 @@ Stopped: the time it took only."
   (let* ((now (funcall agent-ui-clock))
          (samples (agent-ui-progress--samples props))
          (times (agent-ui-progress--times props))
-         (start (or (and (plist-get props :started) (agent-ui-progress--time (plist-get props :started) now))
-                    (and (numberp (plist-get times :from)) (plist-get times :from))))
+         (start (agent-ui-progress--start props now))
          (items (agent-ui-progress--items-p samples))
          (stopped (agent-ui-progress--stopped-p props)))
     (when (and start (or items (plist-get props :started)))
@@ -574,11 +594,12 @@ it should end."
   ;; its rate and time left said (and a moment after, drawn once more
   ;; without them when its updates stopped).
   :animated (lambda (props)
-              (and (eq (plist-get props :status) 'running)
-                   (or (null (plist-get props :max))
-                       (and (agent-ui-progress--timing props)
-                            (not (agent-ui-progress--stopped-p props)))
-                       (agent-ui-progress--pacing-p props))))
+              (when (eq (plist-get props :status) 'running)
+                (cond ((null (plist-get props :max)) t)
+                      ((or (and (agent-ui-progress--timing props)
+                                (not (agent-ui-progress--stopped-p props)))
+                           (agent-ui-progress--pacing-p props))
+                       (agent-ui-progress--wait props)))))
   :check (lambda (props)
            (let ((max (plist-get props :max))
                  (started (plist-get props :started)))

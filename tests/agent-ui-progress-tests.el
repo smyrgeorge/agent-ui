@@ -243,6 +243,26 @@ rate either (it kept 4 MB/s and \"1s left\" forever)."
       (setq agent-ui-test-aue-now (+ agent-ui-test-aue-t0 140.0))
       (should-not (agent-ui-animated-p (agent-ui-get "dl"))))))
 
+;; doom-ijuj.14
+(ert-deftest agent-ui-components/progress-waits-for-its-next-change ()
+  "A progress bar says when its drawing changes: its block bouncing, each
+frame; its rate said, a second at most, its time elapsed's next second
+or its rate's going, if sooner (drawn once more without it)."
+  (should (eql (agent-ui-animated-wait '(:type "progress")) 0))
+  (should-not (agent-ui-animated-wait '(:type "progress" :max 2)))
+  (agent-ui-test-aue-clocked
+    (cl-flet ((at (time value) (agent-ui-test-aue-bar time "dl" (list :value value :max 100 :unit "MB")))
+              (near (a b) (< (abs (- a b)) 1e-6)))
+      (at 100.0 10) (at 101.0 14) (at 102.2 18)
+      ;; 2.2 s since its first value (2s): 3s at 2.5.
+      (should (near (agent-ui-animated-wait (agent-ui-get "dl")) 0.3))
+      ;; 0.3 s before its rate goes (31.9 s on: 0.6 to its next second).
+      (setq agent-ui-test-aue-now (+ agent-ui-test-aue-t0 102.2 agent-ui-progress-window -0.3))
+      (should (near (agent-ui-animated-wait (agent-ui-get "dl")) 0.3))
+      ;; Gone, said a moment more: a second at most.
+      (setq agent-ui-test-aue-now (+ agent-ui-test-aue-t0 132.5))
+      (should (<= (agent-ui-animated-wait (agent-ui-get "dl")) 1.0)))))
+
 (ert-deftest agent-ui-components/progress-its-rate-and-time-left ()
   "Values seconds apart (a download): its rate and time left on its line,
 as its values go; no second line."

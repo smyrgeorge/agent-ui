@@ -32,8 +32,8 @@
 ;; timestamp ("2026-11-10T18:30:00Z"), epoch seconds, or seconds from now (a
 ;; number under a billion: until in that many, since that many ago), made a
 ;; time when shown (redrawn, it doesn't start again).  Animated: redrawn while
-;; its canvas is in a window only (`agent-ui-animated'), when its time as
-;; shown changes.
+;; its canvas is in a window only, when its time as shown changes (its next
+;; second; its next minute, past an hour: `agent-ui-animated-wait').
 ;;
 ;;   Rate limit resets  4m 12s left
 ;;   Build running      12m 40s
@@ -84,19 +84,21 @@ now; a timestamp in epoch seconds)."
                                    time)))))
     component))
 
+(defun agent-ui-countdown--times (props)
+  "PROPS' times now: (NOW SINCE UNTIL), its since or until nil.
+Seconds from now still (drawn without being shown: a render): from now."
+  (let ((now (funcall agent-ui-clock)))
+    (cl-flet ((at (key sign)
+                (let ((value (plist-get props key)))
+                  (if (and (numberp value) (< value 1e9))
+                      (+ now (* sign value))
+                    (agent-ui-countdown--time value)))))
+      (list now (at :since -1) (at :until 1)))))
+
 (defun agent-ui-countdown--state (props)
   "PROPS' state now: (TEXT FACE WORD).
 The time and what it is: elapsed, left, or \"ended ... ago\"."
-  (let* ((now (funcall agent-ui-clock))
-         ;; Seconds from now still (drawn without being shown: a render):
-         ;; from now.
-         (at (lambda (key sign)
-               (let ((value (plist-get props key)))
-                 (if (and (numberp value) (< value 1e9))
-                     (+ now (* sign value))
-                   (agent-ui-countdown--time value)))))
-         (since (funcall at :since -1))
-         (until (funcall at :until 1)))
+  (pcase-let ((`(,now ,since ,until) (agent-ui-countdown--times props)))
     (cond
      (since (list (agent-ui-format-duration (max 0 (- now since))) 'bold "elapsed"))
      ((>= now until) (list (format "ended %s ago" (agent-ui-format-duration (- now until))) 'agent-ui-muted nil))
@@ -104,6 +106,19 @@ The time and what it is: elapsed, left, or \"ended ... ago\"."
           (list (agent-ui-format-duration left)
                 (if (and (plist-get props :warn) (<= left (plist-get props :warn))) 'agent-ui-warning 'bold)
                 "left"))))))
+
+(defun agent-ui-countdown--wait (props)
+  "Seconds PROPS' countdown stays as it's shown now (its :animated).
+Its time's next second, or minute past an hour; its end, and its warning
+colour's start, if sooner (`agent-ui-format-duration-wait')."
+  (pcase-let ((`(,now ,since ,until) (agent-ui-countdown--times props)))
+    (cond
+     (since (agent-ui-format-duration-wait (max 0 (- now since))))
+     ((>= now until) (agent-ui-format-duration-wait (- now until)))
+     (t (let* ((left (- until now))
+               (warn (plist-get props :warn))
+               (to-warn (and warn (> left warn) (- left warn))))
+          (min (agent-ui-format-duration-wait left t) left (or to-warn left)))))))
 
 (defun agent-ui-countdown--text (props ctx &optional state)
   "PROPS' countdown as text, for CTX, its STATE (else now's).
@@ -185,7 +200,7 @@ Past the end: \"ended 2m ago\"."
           (label string "What it counts")
           (warn number "Seconds before the end it's in the warning colour"))
   :example (:title "Rate limit" :label "Resets in" :until 252 :warn 60)
-  :animated t
+  :animated #'agent-ui-countdown--wait
   :check #'agent-ui-countdown--check
   :prepare #'agent-ui-countdown--prepare
   :text (lambda (props ctx) (agent-ui-countdown--drawn #'agent-ui-countdown--text props ctx))

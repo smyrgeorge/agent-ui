@@ -125,6 +125,34 @@ forever); drawn as it would be whole (doom-ht6.114)."
               (should (agent-ui-test-aue--same-drawing-p (agent-ui-test-aue--region id)
                                                          (agent-ui-test-aue--drawn-whole id))))))))))
 
+;; doom-ijuj.14
+(ert-deftest agent-ui-components/countdown-waits-for-its-next-change ()
+  "A countdown says when its time as shown changes: its next second, its
+warning colour, its end; an hour past it, its next minute.  Its canvas's
+frames wait till then (it was animated every 0.15 s, forever)."
+  (let* ((now 1800000000.6)
+         (agent-ui-clock (lambda () now)))
+    (cl-flet ((wait (component) (agent-ui-animated-wait (agent-ui-countdown--prepare component)))
+              (near (a b) (< (abs (- a b)) 1e-6)))
+      ;; 4m 59s left (299.4): 4m 58s below 298.5.
+      (should (near (wait '(:type "countdown" :until 1800000300.0)) 0.9))
+      ;; Elapsed 8.2 s (8s): 9s at 8.5.
+      (should (near (wait '(:type "countdown" :since 1799999992.4)) 0.3))
+      ;; Its warning colour 0.4 s away, its end 0.2 s.
+      (should (near (wait '(:type "countdown" :until 1800000060.0 :warn 59)) 0.4))
+      (should (near (wait '(:type "countdown" :until 1800000000.8)) 0.2))
+      ;; Ended 3h 03m 20.6 s ago (3h 03m): 3h 04m at 11039.5.
+      (should (near (wait '(:type "countdown" :until 1799989000.0)) 38.9)))
+    (agent-ui-test-aue-canvas
+      (agent-ui-show '(:id "ended" :type "countdown" :label "Window" :until 1799989000.0))
+      (with-current-buffer canvas (agent-ui--flush))
+      (save-window-excursion
+        (switch-to-buffer canvas)
+        (agent-ui--frame canvas)
+        (with-current-buffer canvas
+          (should agent-ui--animation-later)
+          (should (> (- (timer-until agent-ui--animation-timer nil)) 30)))))))
+
 (ert-deftest agent-ui-components/countdown-wrong ()
   (should (string-match-p "give since .* or until" (agent-ui-test-aue-error '(:type "countdown"))))
   (should (string-match-p "give since .* or until" (agent-ui-test-aue-error '(:type "countdown" :since 1 :until 2))))

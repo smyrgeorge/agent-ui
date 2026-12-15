@@ -42,6 +42,29 @@
   (should (agent-ui-animated-p '(:type "steps" :steps ("a" (:name "b" :status "waiting")))))
   (should (equal (agent-ui-test-aue-draw '(:type "steps")) "no steps yet")))
 
+;; doom-ijuj.14
+(ert-deftest agent-ui-components/steps-wait-for-their-next-change ()
+  "Steps say when their drawing changes: a step running, each frame (its
+spinner); only waiting ones, their time's next second (or minute, past an
+hour), the soonest; none of them, never."
+  (let* ((now 1000.0)
+         (agent-ui-clock (lambda () now)))
+    (cl-flet ((near (a b) (< (abs (- a b)) 1e-9)))
+      (should (eql (agent-ui-animated-wait '(:type "steps" :steps ((:name "a" :status "running" :started 990.0)
+                                                                   (:name "b" :status "waiting" :started 991.8))))
+                   0))
+      ;; 8.2 s (8s): 9s at 8.5; 3725 s (1h 02m): 1h 03m at 3779.5.
+      (should (near (agent-ui-animated-wait '(:type "steps" :steps ((:name "a" :status "waiting" :started 991.8))))
+                    0.3))
+      (should (near (agent-ui-animated-wait '(:type "steps" :steps ((:name "a" :status "waiting" :started -2725.0))))
+                    54.5))
+      (should (near (agent-ui-animated-wait '(:type "steps" :steps ((:name "a" :status "waiting" :started -2725.0)
+                                                                    (:name "b" :status "waiting" :started 991.8))))
+                    0.3))
+      ;; Not timed yet (not on a canvas): a second.
+      (should (eql (agent-ui-animated-wait '(:type "steps" :steps ((:name "a" :status "waiting")))) 1))
+      (should-not (agent-ui-animated-wait '(:type "steps" :steps ((:name "a" :status "done") "b")))))))
+
 (ert-deftest agent-ui-components/steps-appended-by-name ()
   (let ((component '(:type "steps" :steps ("a" (:name "b" :status "running" :detail "x")))))
     (should (equal (plist-get (agent-ui-append-to component

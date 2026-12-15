@@ -223,6 +223,23 @@ second changes; drawn as it would be whole (doom-ht6.114)."
           (should (agent-ui-test-aue--same-drawing-p (agent-ui-test-aue--region "tl")
                                                      (agent-ui-test-aue--drawn-whole "tl"))))))))
 
+;; doom-ijuj.14
+(ert-deftest agent-ui-components/timeline-waits-for-its-next-second ()
+  "A running timeline (timestamps) says when it's drawn otherwise: the
+clock's next step on its axis, a second, ten past 10000 s; finished,
+never."
+  (let* ((t0 (float-time (date-to-time "2026-11-09T12:10:00Z")))
+         (now (+ t0 30.25))
+         (agent-ui-clock (lambda () now))
+         (near (lambda (a b) (< (abs (- a b)) 1e-6))))
+    (should (funcall near (agent-ui-animated-wait '(:type "timeline" :tasks ((:name "deploy" :start "2026-11-09T12:10:00Z"))))
+                     0.75))
+    (setq now (+ t0 20003.0))
+    (should (funcall near (agent-ui-animated-wait '(:type "timeline" :tasks ((:name "deploy" :start "2026-11-09T12:10:00Z"))))
+                     7.0))
+    (should-not (agent-ui-animated-wait '(:type "timeline" :tasks ((:name "deploy" :start "2026-11-09T12:10:00Z"
+                                                                    :duration 8)))))))
+
 (ert-deftest agent-ui-components/timeline-gui-the-same-within-a-second ()
   "A running timeline's SVG is the same all through a second (its bars'
 geometry moved every 0.15 s); a frame builds it once (doom-ht6.114)."
