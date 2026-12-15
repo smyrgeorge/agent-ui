@@ -24,5 +24,8 @@ command -v docker >/dev/null || { echo "melpazoid.sh: needs Docker" >&2; exit 2;
 command -v python3 >/dev/null || { echo "melpazoid.sh: needs python3" >&2; exit 2; }
 [ -d "$MELPAZOID" ] || git clone --depth 1 https://github.com/riscy/melpazoid "$MELPAZOID"
 
+# PYTHONHASHSEED: melpazoid writes Package-Requires into its image's setup
+# (_requirements.el) from a set, in another order each run otherwise, and
+# Docker would install MELPA's packages again each time.
 LOCAL_REPO="$ROOT" RECIPE="$RECIPE" EXIST_OK=${EXIST_OK:-false} WARN_IS_ERROR=${WARN_IS_ERROR:-true} \
-  make -C "$MELPAZOID"
+  PYTHONHASHSEED=0 make -C "$MELPAZOID"
