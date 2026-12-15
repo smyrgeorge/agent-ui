@@ -49,7 +49,8 @@ agent-ui show <<'EOF'
 EOF
 ```
 
-`agent-ui list` says how each source goes: `running`, `exit`, `lines` read, its `log`, and the `error` of a change its
+`agent-ui list` says how each source goes: `running`, `paused` (a poll or file waits while its canvas is in no window,
+and catches up once it's shown), `exit`, `lines` read, its `log`, and the `error` of a change its
 rules made that the component refused (a value that isn't a number...), or why it couldn't run (its `dir` missing: the
 component is shown without it, the `show` reply's `source` says so). A source stops when its component is removed or
 shown again, or the session's canvas closes: a command still running is killed, its log deleted; one that ended

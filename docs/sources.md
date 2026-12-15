@@ -107,6 +107,9 @@ The work tree's changes, kept up to date:
   also gives the error of a change the component refused (a value that isn't a number, say), or why the source couldn't
   run.
 - When its `dir` is missing, or the command can't start, the component is shown without it, and `show`'s reply says so.
+- A `poll` or a `file` waits while its canvas is in no window (its pane closed, the canvas in another workspace):
+  nothing is run or read, and `agent-ui list` says `paused`. When the canvas is shown again, each one that missed a
+  turn runs (or reads what the file gained) at once. A `command` goes on.
 - A source stops when its component is removed (or closes by itself, finished) or shown again, or its canvas is closed.
   A command still running is killed and its log deleted. One that ended keeps its log, for the agent to read, until its
   canvas is closed.

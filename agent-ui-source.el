@@ -42,7 +42,8 @@
 ;; last N lines; "into": PROP sets PROP to all of them (a diff's diff, as a
 ;; poll of git diff gives it), or the last N with tail.  When a command ends:
 ;; "done" (exit 0) or "failed" (else),
-;; patches with $code; a progress bar is done or failed by itself.  A source
+;; patches with $code; a progress bar is done or failed by itself.  A poll or
+;; a file waits while its canvas is in no window (see WHILE HIDDEN).  A source
 ;; stops when its component is removed or shown again, or its canvas closed: a
 ;; command still running is killed, its log deleted; one that ended keeps its
 ;; log (the agent reads it, its component closed by itself) until its canvas
@@ -107,7 +108,7 @@ sources run once you let its code run (agent-ui-dashboards.el)."
 (cl-defstruct (agent-ui-source--state (:constructor agent-ui-source--make-state))
   "A source following, for a component of a canvas."
   kind what dir every rules tail into done failed process timer log (partial "") lines exit error
-  (count 0) offset flush waiting within)
+  (count 0) offset flush waiting within missed)
 
 (defvar-local agent-ui-source--states nil
   "In a canvas: its sources, by component id.")
@@ -535,12 +536,17 @@ component's next source."
 
 (defun agent-ui-source--poll (canvas id)
   "Poll component ID's source in CANVAS once (not while the last one runs).
-Failing to run (its dir gone): stopped, said
+Not while CANVAS is hidden: missed, polled once it's shown
+\(`agent-ui-source--shown').  Failing to run (its dir gone): stopped, said
 \(`agent-ui-source--failed')."
   (when-let* ((state (agent-ui-source--state canvas id)))
-    (unless (process-live-p (agent-ui-source--state-process state))
-      ;; Each run's lines: its tail its own.
-      (setf (agent-ui-source--state-lines state) nil)
+    (cond
+     ((agent-ui-source--hidden-p canvas) (setf (agent-ui-source--state-missed state) t))
+     ((process-live-p (agent-ui-source--state-process state)))
+     (t
+      (setf (agent-ui-source--state-missed state) nil
+            ;; Each run's lines: its tail its own.
+            (agent-ui-source--state-lines state) nil)
       (condition-case err
           (progn
             (agent-ui-source--check-dir state)
@@ -548,16 +554,21 @@ Failing to run (its dir gone): stopped, said
                                   (lambda (code)
                                     (agent-ui-source--feed canvas id "" t)
                                     (setf (agent-ui-source--state-exit state) code))))
-        (error (agent-ui-source--failed state err))))))
+        (error (agent-ui-source--failed state err)))))))
 
 (defun agent-ui-source--look (canvas id)
   "Look at component ID's file in CANVAS, what it gained since the last look, fed.
-Unreadable: said, looked at again next time."
+Not while CANVAS is hidden: missed, looked at once it's shown
+\(`agent-ui-source--shown'), what it gained meanwhile fed then.  Unreadable:
+said, looked at again next time."
   (when-let* ((state (agent-ui-source--state canvas id)))
-    (condition-case err
-        (agent-ui-source--look-1 canvas id state)
-      (error (setf (agent-ui-source--state-error state)
-                   (concat "source: " (error-message-string err)))))))
+    (setf (agent-ui-source--state-missed state) (agent-ui-source--hidden-p canvas))
+    ;; From its end: its end taken now all the same, what comes after it new.
+    (when (or (not (agent-ui-source--state-missed state)) (eq (agent-ui-source--state-offset state) 'end))
+      (condition-case err
+          (agent-ui-source--look-1 canvas id state)
+        (error (setf (agent-ui-source--state-error state)
+                     (concat "source: " (error-message-string err))))))))
 
 (defun agent-ui-source--look-1 (canvas id state)
   "Look at component ID's file in CANVAS, of STATE (`agent-ui-source--look')."
@@ -623,6 +634,30 @@ All but the start of a character still being written."
                            ((= (logand lead #xF8) #xF0) 4)
                            (t 1))))
         (if (< (- n i) length) i n)))))
+
+;; WHILE HIDDEN
+;; A poll's command and a file's look, every few seconds, were each a change
+;; for a canvas no one saw: drawn, saved, its pane measured.  While its canvas
+;; is in no window (its pane closed, another workspace's), its polls and
+;; looks are missed; shown again, each one missed is done at once.  A command
+;; goes on (it runs once; its output isn't asked for again).
+(defun agent-ui-source--hidden-p (canvas)
+  "Non-nil if CANVAS is in no window: its polls and file looks wait."
+  (not (get-buffer-window canvas t)))
+
+(defun agent-ui-source--shown (window)
+  "WINDOW shows a canvas now (its `window-buffer-change-functions'):
+the polls and looks its sources missed while it was hidden, done."
+  (when-let* ((canvas (window-buffer window))
+              (states (buffer-local-value 'agent-ui-source--states canvas)))
+    (maphash (lambda (id state)
+               (when (agent-ui-source--state-missed state)
+                 ;; Out of redisplay, which runs this.
+                 (run-with-timer 0 nil (if (eq (agent-ui-source--state-kind state) 'poll)
+                                           #'agent-ui-source--poll
+                                         #'agent-ui-source--look)
+                                 canvas id)))
+             states)))
 
 (defun agent-ui-source-stop (id)
   "Stop component ID's source, in the current canvas.
@@ -698,7 +733,8 @@ stopped.  The agent's, it may wait for the user's yes first
       (unless agent-ui-source--states
         (setq agent-ui-source--states (make-hash-table :test #'equal))
         ;; After its components are stopped (`agent-ui--stop-timers').
-        (add-hook 'kill-buffer-hook #'agent-ui-source--closed 90 t))
+        (add-hook 'kill-buffer-hook #'agent-ui-source--closed 90 t)
+        (add-hook 'window-buffer-change-functions #'agent-ui-source--shown nil t))
       (unless (agent-ui-source--state-dir state)
         (setf (agent-ui-source--state-dir state) (file-name-as-directory default-directory)))
       (puthash id state agent-ui-source--states)
@@ -844,8 +880,8 @@ and so do the others waiting that the yes covers."
 
 (cl-defun agent-ui-source-status (id &key canvas)
   "Return component ID's source in CANVAS as it goes, a plist for the agent.
-:kind, :running, :exit, :lines (how many), :log, :error; nil if it has
-none."
+:kind, :running, :paused (a poll or file while its canvas is hidden),
+:exit, :lines (how many), :log, :error; nil if it has none."
   (when (agent-ui--live-canvas-p canvas)
     (when-let* ((target (agent-ui--target canvas))
                 (state (agent-ui-source--state (car target) (agent-ui--key id (nth 1 target)))))
@@ -861,6 +897,8 @@ none."
                           t :false)
              :lines (agent-ui-source--state-count state))
        (when (agent-ui-source--state-waiting state) (list :waiting t))
+       (when (and (timerp (agent-ui-source--state-timer state)) (agent-ui-source--hidden-p (car target)))
+         (list :paused t))
        (when (agent-ui-source--state-exit state) (list :exit (agent-ui-source--state-exit state)))
        (when (agent-ui-source--state-log state) (list :log (agent-ui-source--state-log state)))
        (when (agent-ui-source--state-error state) (list :error (agent-ui-source--state-error state)))))))

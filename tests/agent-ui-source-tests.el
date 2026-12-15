@@ -14,14 +14,15 @@
 ;; ====== HELPERS ======
 
 (defmacro agent-ui-test-ausrc (&rest body)
-  "BODY with a canvas of its own (killed after), no window shown."
+  "BODY with a canvas of its own (killed after), in the selected window.
+In a window: hidden, its polls and files wait."
   (declare (indent 0))
   `(let* ((agent-ui-default-canvas (make-temp-name "source-"))
           (agent-ui-display-function #'ignore)
           (agent-ui-source-file-interval 0.05)
           (agent-ui-source-log-directory (file-name-as-directory (agent-ui-test-tmp-file "source-logs/")))
           (canvas (agent-ui-canvas)))
-     (unwind-protect (progn ,@body)
+     (unwind-protect (progn (switch-to-buffer canvas) ,@body)
        (when (buffer-live-p canvas) (kill-buffer canvas)))))
 
 (defun agent-ui-test-ausrc-wait (predicate &optional timeout)
@@ -452,6 +453,42 @@ in linear work (each match copied all before it again: quadratic)
       (with-temp-file file (insert "7"))
       (agent-ui-test-ausrc-wait (lambda () (equal (plist-get (agent-ui-get "p") :values) '(1 7))) 4))))
 
+(ert-deftest agent-ui-source/paused-while-hidden ()
+  "While its canvas is in no window, a poll isn't run and a file isn't looked
+at (each was a change no one saw: drawn, saved, its pane measured), its
+status saying paused; shown again, what each missed is done at once, not
+at its next turn.  A file from its end has its end taken at once all the
+same: what's written while hidden is new."
+  (agent-ui-test-ausrc
+    (let ((file (agent-ui-test-tmp-file (format "hidden-%d.log" (random 100000))))
+          (ended (agent-ui-test-tmp-file (format "hidden-end-%d.log" (random 100000))))
+          (agent-ui-source-file-interval 30))
+      (with-temp-file file (insert "a\nb\n"))
+      (with-temp-file ended (insert "old\n"))
+      (agent-ui-show (list :id "p" :type "text" :text "" :source (list :poll "echo polled" :every 30 :tail 1)))
+      (agent-ui-show (list :id "f" :type "text" :text "" :source (list :file file :tail 2)))
+      (agent-ui-show (list :id "e" :type "text" :text "" :source (list :file ended :from "end" :tail 2)))
+      (switch-to-buffer "*scratch*")
+      ;; Each one's first turn come, missed.
+      (agent-ui-test-ausrc-wait
+       (lambda () (seq-every-p (lambda (id) (agent-ui-source--state-missed (agent-ui-source--state canvas id)))
+                               '("p" "f" "e"))))
+      (write-region "new\n" nil ended t 'silent)
+      (accept-process-output nil 0.1)
+      (dolist (id '("p" "f" "e"))
+        (should (equal (plist-get (agent-ui-get id) :text) ""))
+        (should (eq (plist-get (agent-ui-source-status id) :paused) t))
+        (should (eq (plist-get (agent-ui-source-status id) :running) t)))
+      (should-not (agent-ui-source--state-process (agent-ui-source--state canvas "p")))
+      (should (memq #'agent-ui-source--shown (buffer-local-value 'window-buffer-change-functions canvas)))
+      ;; Shown again (its hook, as redisplay runs it).
+      (switch-to-buffer canvas)
+      (agent-ui-source--shown (selected-window))
+      (agent-ui-test-ausrc-wait (lambda () (equal (plist-get (agent-ui-get "p") :text) "polled")) 2)
+      (should (equal (plist-get (agent-ui-get "f") :text) "a\nb"))
+      (should (equal (plist-get (agent-ui-get "e") :text) "new"))
+      (should-not (plist-get (agent-ui-source-status "p") :paused)))))
+
 (ert-deftest agent-ui-source/one-that-cant-run-said ()
   "A command or a poll in a directory that isn't there: the component shown,
 its source stopped, its error said (the show was an error out of it, the
@@ -477,6 +514,8 @@ added."
           (agent-ui-remove "p"))
         ;; Its dir gone after it started: stopped at its next run, said.
         (let ((dir (file-name-as-directory (make-temp-file (agent-ui-test-tmp-file "polled-") t))))
+          ;; Shown again: emptied, its window closed.
+          (switch-to-buffer canvas)
           (agent-ui-show (list :id "q" :type "text" :text "" :source (list :poll "pwd" :every 1 :tail 1 :dir dir)))
           (agent-ui-test-ausrc-wait (lambda () (plist-get (agent-ui-get "q") :text)))
           (delete-directory dir t)
