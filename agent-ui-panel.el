@@ -32,14 +32,13 @@
 ;; A row of boxes (each child a panel with its own border) has a blank
 ;; between them, not a │: each is framed already.
 ;; Panels nest: rows of columns, columns of rows.  A row too narrow for
-;; its children (under MIN-WIDTH each) stacks them.  In the GUI, a row with an
-;; image taller than a line among its children (a chart, stats' tiles) is
-;; drawn as one SVG, each child's drawing in its column (their buttons not
-;; clickable there); other rows, as text, images a line high (a tags
-;; component's chips, a pie) in it.  A row with an animated child too (a
-;; spinner), as text: its taller images cut in slices a line high, the
-;; same images from frame to frame (in one SVG with the spinner, the
-;; whole row was rendered again each frame).  A panel showing images in the
+;; its children (under MIN-WIDTH each) stacks them.  In the GUI, a row is
+;; text, each child its own lines: images a line high (a tags component's
+;; chips, a pie) in them as they are, taller ones (a chart, stats' tiles) cut
+;; in slices a line high.  A child changed (a dashboard's loading title,
+;; every second; a spinner's frame), the others' images are the very same,
+;; not rendered again (as one SVG, every child in it, the whole row was
+;; rendered again at any change).  A panel showing images in the
 ;; GUI draws its border's sides and corners, and the │ between a row's
 ;; children, as SVGs of the font's glyphs cut to their line: the font's
 ;; reach past it, and made Emacs draw every line of the panel again, its
@@ -345,13 +344,13 @@ one too)."
 
 (defun agent-ui-panel--stripes (text width ctx)
   "Return TEXT, a row's child drawn at WIDTH, as lines a line high each.
-For a row beside an animated child, drawn as text, not one SVG (see
-`agent-ui-panel--draw'): each line padded to WIDTH columns
+For a GUI row with images taller than a line (see `agent-ui-panel--draw'):
+each line padded to WIDTH columns
 \(`agent-ui-panel--lines'), one with an SVG taller than a line cut in
 slices (`agent-ui-panel--sliced').  If a line still isn't a line high (two
-such images on it, a scaled one, wider than WIDTH): TEXT drawn as one SVG,
-as the row would draw it (`agent-ui-snapshot-svg', its padding cut off),
-in slices.  CTX is the drawing's context."
+such images on it, a scaled one, wider than WIDTH): TEXT drawn as one SVG
+\(`agent-ui-snapshot-svg', its padding cut off), in slices.  CTX is the
+drawing's context."
   (let* ((cw (plist-get ctx :char-width))
          (lh (plist-get ctx :line-height))
          (lines (agent-ui-panel--lines
@@ -459,9 +458,8 @@ else TEXT, muted."
   "Whether TEXT's images are inline, in context CTX.
 Each a line high at most (a chip, a pie), its width known, its line no
 wider than WIDTH columns (a line of text is cut to them); then a row's
-text can hold it, its buttons kept (one SVG for the row, they weren't
-clickable).  Not for a chart, a graph, an image taller than a line, nor
-their slices."
+text holds it as it is, not cut in slices.  Not for a chart, a graph, an
+image taller than a line, nor their slices."
   (let ((cw (plist-get ctx :char-width))
         (lh (plist-get ctx :line-height)))
     (and cw lh
@@ -487,66 +485,14 @@ their slices."
 
 (defun agent-ui-panel--trim-right (line)
   "Return LINE without its trailing spaces, but those showing something.
-An image is a space with a display property: a row's SVG, an image
-component's."
+An image is a space with a display property: a slice of a chart's, an
+image component's."
   (let ((end (length line)))
     (while (and (> end 0)
                 (eq (aref line (1- end)) ?\s)
                 (not (get-text-property (1- end) 'display line)))
       (setq end (1- end)))
     (substring line 0 end)))
-
-(defun agent-ui-panel--svg-row (texts widths ctx border &optional boxes)
-  "Return TEXTS, a row's children drawn for the GUI at WIDTHS, as one SVG image.
-A string showing it: each child its column (its SVG nested; its text as
-SVG text: `agent-ui-snapshot-svg', with no background of its own: the
-buffer's shows, not a block of the theme's), a line between them (none if
-BOXES: a blank), the border's sides if BORDER.  CTX is the drawing's
-context.  Nil if `agent-ui-snapshot-svg' isn't there."
-  (when (fboundp 'agent-ui-snapshot-svg)
-    (let* ((cw (plist-get ctx :char-width))
-           (lh (plist-get ctx :line-height))
-           (left (if border 2 0))
-           ;; Each child's text fitted to its column first (a long title
-           ;; ran across the line between them, or over the border).
-           (svgs (cl-mapcar (lambda (text w)
-                              (agent-ui-snapshot-svg (string-join (agent-ui-panel--lines text w ctx) "\n")
-                                                     (plist-put (plist-put (copy-sequence ctx) :width w)
-                                                                :transparent t)))
-                            texts widths))
-           (heights (mapcar (lambda (svg) (if (string-match "height=\"\\([0-9.]+\\)\"" svg)
-                                              (string-to-number (match-string 1 svg)) lh))
-                            svgs))
-           (height (round (apply #'max heights)))
-           (width (* cw (plist-get ctx :width)))
-           (muted (agent-ui-chart--color 'agent-ui-muted))
-           (x left)
-           (parts nil))
-      (cl-loop for svg in svgs
-               for w in widths
-               for i from 0
-               do (progn
-                    ;; Its text where it'd be: past the snapshot's padding (a cell).
-                    (push (replace-regexp-in-string
-                           "\\`<svg xmlns=\"http://www.w3.org/2000/svg\" "
-                           (format "<svg x=\"%d\" y=\"0\" " (* cw (1- x))) svg t t)
-                          parts)
-                    (setq x (+ x w))
-                    (when (< i (1- (length widths)))
-                      (unless boxes
-                        (push (format "<line x1=\"%.1f\" y1=\"0\" x2=\"%.1f\" y2=\"%d\" stroke=\"%s\"/>"
-                                      (* cw (+ x 1.5)) (* cw (+ x 1.5)) height muted)
-                              parts))
-                      (setq x (+ x 3)))))
-      (when border
-        (dolist (side (list (* 0.5 cw) (- width (* 0.5 cw))))
-          (push (format "<line x1=\"%.1f\" y1=\"0\" x2=\"%.1f\" y2=\"%d\" stroke=\"%s\"/>" side side height muted)
-                parts)))
-      (propertize " " 'display
-                  (agent-ui-image
-                   (create-image (format "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%d\" height=\"%d\">%s</svg>"
-                                         width height (string-join (nreverse parts)))
-                                 'svg t :scale 1 :ascent 'center))))))
 
 (defun agent-ui-panel--top (width title)
   "Return a panel's top border, WIDTH columns, TITLE in it.
@@ -656,7 +602,6 @@ WIDTHS (1 1), \" │ \" between: (\"a │ c\" \"b │  \")."
                    (let ((ws (mapcar (lambda (w) (max 1 (floor (* room (/ w total))))) weights)))
                      ;; What rounding left over, to the last.
                      (append (butlast ws) (list (+ (car (last ws)) (- room (apply #'+ ws))))))))
-         (row-image nil)
          (row (and (eq (plist-get props :layout) 'row) (> n 1)
                    (cl-every (lambda (w) (>= w (max 1 (plist-get props :min-width)))) widths)))
          ;; Boxes side by side: a blank between them, not a │.
@@ -668,27 +613,21 @@ WIDTHS (1 1), \" │ \" between: (\"a │ c\" \"b │  \")."
          (texts (mapcar (lambda (child) (plist-get child :text)) drawn))
          (images (seq-some (lambda (child) (plist-get child :image)) drawn))
          (inline (and images (cl-every (lambda (child) (plist-get child :inline)) drawn)))
-         ;; An animated child (a spinner) beside a chart: not one SVG with
-         ;; it, which each frame made anew, the chart's too (librsvg's
-         ;; render of the whole row every 0.15 s, the image cache growing
-         ;; by 50 MB a second): text, the chart's image cut in lines, the
-         ;; same image each frame.
-         (stripes (and images (not inline) (agent-ui--gui-p ctx) (seq-some #'agent-ui-animated-p children)))
+         ;; Beside an image taller than a line (a chart): text, the
+         ;; image cut in lines, each child's its own.  Not one SVG of the
+         ;; row: made anew at any change of a child (a dashboard's loading
+         ;; title every second, a spinner's frame), librsvg rendered the
+         ;; whole row again, the image cache growing by 50 MB a second.
+         (stripes (and images (not inline) (agent-ui--gui-p ctx)))
          (body
           (cond
            ;; As wide as the inside: its right border in line with the frame.
            ((null children) (list (propertize (agent-ui-pad "no components" inner) 'face 'agent-ui-muted)))
-           ((and images (not inline) (not stripes)
-                 ;; Side by side with an image taller than a line among them
-                 ;; (a chart): one SVG (its children's buttons, then, not
-                 ;; clickable).
-                 (setq row-image (agent-ui-panel--svg-row texts widths ctx border boxes)))
-            (list row-image))
            (row
             ;; Side by side, as text: line by line, each child its width; in
             ;; the GUI with inline images (chips), as drawn for it, each line
-            ;; padded to its column's pixels; beside an animated child, its
-            ;; taller images cut in lines.
+            ;; padded to its column's pixels; with taller ones (a chart), cut
+            ;; in lines.
             (let* ((text-ctx (plist-put (copy-sequence ctx) :graphic nil))
                    (columns (cond
                              (stripes
@@ -728,7 +667,7 @@ WIDTHS (1 1), \" │ \" between: (\"a │ c\" \"b │  \")."
     (when (and border (plist-get ctx :graphic) (plist-get ctx :char-width) (plist-get ctx :line-height))
       (let ((sliced (agent-ui-panel--kept (lambda (line) (agent-ui-panel--sliced line ctx)) ctx :sliced)))
         (setq body (mapcan (lambda (line)
-                             (if (and (stringp line) (not (eq line row-image)) (agent-ui-panel--image-p line))
+                             (if (and (stringp line) (agent-ui-panel--image-p line))
                                  ;; A copy: `mapcan' joins the lists in place.
                                  (copy-sequence (funcall sliced line))
                                (list line)))
@@ -752,8 +691,6 @@ WIDTHS (1 1), \" │ \" between: (\"a │ c\" \"b │  \")."
           (mapcar (agent-ui-panel--kept
                    (lambda (line)
                      (cond
-                      ;; A row as one SVG: its sides drawn in it.
-                      ((eq line row-image) line)
                       ;; Wider than its room (an image): its right side left out.
                       ((and (agent-ui-panel--image-p line)
                             (let ((pixels (agent-ui-panel--pixels line (or (plist-get ctx :char-width) 8))))
@@ -768,7 +705,7 @@ WIDTHS (1 1), \" │ \" between: (\"a │ c\" \"b │  \")."
                                       (agent-ui-panel--side " │" height ctx)))))
                       (t
                        (concat left line right))))
-                   ctx (list inner row-image art) t)
+                   ctx (list inner art) t)
                   body)
           (list (concat (funcall edge "╰") (propertize (make-string (- width 2) ?─) 'face 'agent-ui-muted)
                         (funcall edge "╯"))))
@@ -781,9 +718,7 @@ side, each its share of the width, WEIGHTS equal by default; a │ between
 them, a blank between boxes: panels with their own border) or a COLUMN
 \(DIVIDERS: a line across between them), in a BORDER, its title in its top
 border.  Panels nest (rows of columns, columns of rows).  A row too narrow
-\(under MIN-WIDTH a child) stacks its children.  In a row with a chart or an
-image (in the GUI), the row is one SVG: its children's buttons aren't
-clickable there (chips, a line high, stay text)."
+\(under MIN-WIDTH a child) stacks its children."
   :props ((children list "The components: {\"type\": ..., \"id\": ..., ...}")
           (layout (choice row column) "Side by side (row) or one under another (column)" :default column)
           (weights list "Each child's share of a row's width (default: equal)")

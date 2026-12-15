@@ -253,35 +253,56 @@ With any other child (a text, a borderless panel), its │ kept."
     (should (string-prefix-p "╭─ A ───────╮ │ B\n│ x         │ │ x"
                              (agent-ui-test-aue-draw (funcall row (funcall box "A") (funcall box "B" :border :false))
                                                      :width 30)))
-    ;; In the GUI, boxes holding charts: one SVG, no line between them (at
-    ;; 8 pixels a column, past the first's 28 columns and half the gap).
-    (let ((between "x1=\"236.0\"")
-          (svg (lambda (component)
-                 (let ((gui (agent-ui-render component (agent-ui-context :width 60 :graphic t
-                                                                         :char-width 8 :line-height 16))))
-                   (plist-get (cdr (get-text-property 0 'display gui)) :data)))))
-      (let ((boxes (funcall svg (funcall row (funcall box "A" :children '((:type "chart" :values (1 3 2))))
+    ;; In the GUI, boxes holding charts: their charts cut in lines, a blank
+    ;; between them, no line; a chart beside a text: a line between.
+    (let ((gui (lambda (component)
+                 (mapcar #'substring-no-properties
+                         (split-string (agent-ui-render component (agent-ui-context :width 60 :graphic t
+                                                                                     :char-width 8 :line-height 16))
+                                       "\n")))))
+      (let ((boxes (funcall gui (funcall row (funcall box "A" :children '((:type "chart" :values (1 3 2))))
                                          (funcall box "B")))))
-        (should (string-match-p "\\`<svg" boxes))
-        (should-not (string-search between boxes)))
-      (should (string-search between (funcall svg (funcall row '(:type "chart" :values (1 3 2))
-                                                           '(:type "text" :text "x"))))))))
+        (should (> (length boxes) 3))
+        (should (string-search "╮   ╭" (car boxes)))
+        (dolist (line boxes)
+          (should-not (string-search "│ │ │" line))))
+      (dolist (line (funcall gui (funcall row '(:type "chart" :values (1 3 2)) '(:type "text" :text "x"))))
+        ;; Its blanks after it trimmed (no border).
+        (should (string-match-p " │\\( \\|$\\)" line))))))
+
+(defun agent-ui-test-panel--images (text)
+  "The images TEXT shows, whole or a slice of each: their specs, once each."
+  (let ((pos 0) (found nil))
+    (while (< pos (length text))
+      (pcase (get-text-property pos 'display text)
+        ((and `(image . ,_) image) (push image found))
+        (`((slice . ,_) ,image) (push image found)))
+      (setq pos (or (next-single-property-change pos 'display text) (length text))))
+    (seq-uniq found #'eq)))
 
 (ert-deftest agent-ui-components/panel-row-with-a-chart-in-the-gui ()
   (let* ((component '(:type "panel" :layout "row" :min-width 8
                     :children ((:type "chart" :title "p95" :values (1 3 2)) (:type "text" :title "Note" :text "fine"))))
          (gui (agent-ui-render component (agent-ui-context :width 60 :graphic t :char-width 8 :line-height 16)))
          (lines (split-string gui "\n")))
-    ;; Its border's top and bottom as text; the row between, one SVG.
-    (should (= (length lines) 3))
-    (let* ((image (get-text-property 0 'display (nth 1 lines)))
-           (svg (plist-get (cdr image) :data)))
-      (should (eq (car image) 'image))
-      (should (string-match-p "\\`<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"480\"" svg))
-      ;; Each child nested: the chart's own SVG (a polyline), the text's.
-      (should (string-match-p "<svg x=\"8\" y=\"0\"" svg))
-      (should (string-match-p "<polyline" svg))
-      (should (string-match-p ">fine</text>" svg))))
+    ;; Lines a line high, each as wide as the panel to the pixel: the
+    ;; chart's own SVG (a polyline) cut in them, the text's as text.
+    (should (> (length lines) 3))
+    (dolist (line lines)
+      (should (agent-ui-panel--line-high-p line 60 (agent-ui-context :width 60 :graphic t :char-width 8 :line-height 16)))
+      (should (= (agent-ui-panel--pixels line 8) (* 60 8))))
+    (let ((images (agent-ui-test-panel--images gui)))
+      (should (= (length images) 1))
+      (should (string-match-p "<polyline" (plist-get (cdr (car images)) :data)))
+      (should-not (string-search "fine" (plist-get (cdr (car images)) :data))))
+    (should (string-search "fine" (substring-no-properties gui))))
+  ;; A choice beside a chart: its buttons there to press (in one SVG of the
+  ;; row, they weren't).
+  (let ((gui (agent-ui-render '(:type "panel" :layout "row" :min-width 8
+                                :children ((:type "chart" :values (1 3 2)) (:type "choice" :question "?" :options ("x"))))
+                              (agent-ui-context :width 60 :graphic t :char-width 8 :line-height 16))))
+    (should (agent-ui-panel--image-p gui))
+    (should (text-property-any 0 (length gui) 'keymap agent-ui-button-map gui)))
   ;; Without an image: text, its children's buttons kept.
   (let ((gui (agent-ui-render '(:type "panel" :layout "row" :min-width 8
                                 :children ((:type "text" :text "a") (:type "choice" :question "?" :options ("x"))))
@@ -295,8 +316,7 @@ With any other child (a text, a borderless panel), its │ kept."
 (ert-deftest agent-ui-components/panel-row-with-chips-stays-text ()
   "A GUI row whose images are a line high at most (a tags component's chips):
 text, its children's marks and buttons there to press, each line its
-width's pixels (drawn as one SVG, none could be pressed); one taller (a
-chart): one SVG still."
+width's pixels (drawn as one SVG, none could be pressed)."
   (let* ((ctx (agent-ui-context :width 60 :graphic t :char-width 8 :line-height 16))
          (gui (agent-ui-render '(:type "panel" :layout "row" :min-width 8
                                  :children ((:type "files" :files ("a.el" "b.el") :select (:question "Which?" :multiple t))
@@ -380,7 +400,7 @@ its panel; kept as the panel changes (doom-ht6.51)."
       (should (equal (plist-get (car (plist-get (agent-ui-get id) :children)) :id) (concat id ".1"))))))
 
 (ert-deftest agent-ui-components/panel-borderless-keeps-its-images ()
-  "Without a border, in the GUI: a row drawn as one SVG, and an image line in
+  "Without a border, in the GUI: a row's chart cut in lines, and an image line in
 a column, kept (trimming the lines' spaces deleted them: an image is a
 space showing it); plain lines still trimmed."
   (let* ((ctx (agent-ui-context :width 60 :graphic t :char-width 8 :line-height 16))
@@ -399,31 +419,27 @@ space showing it); plain lines still trimmed."
     (should (equal (agent-ui-panel--trim-right image) image))))
 
 (ert-deftest agent-ui-components/panel-gui-row-children-fit-their-columns ()
-  "A GUI row drawn as one SVG: each child's text fitted to its column (a long
+  "A GUI row with a chart: each child's text fitted to its column (a long
 title ran across the line between them into the next child)."
-  (let* ((text (agent-ui-render '(:type "panel" :layout "row"
-                                  :children ((:type "table" :title "Slowest tests in the parser module this week"
-                                                    :columns ("Test" "Result") :rows (("lexer" "passed") ("parser" "failed")))
-                                             (:type "chart" :title "Latency" :values (1 3 2 5 4))))
-                                (agent-ui-context :width 60 :graphic t :char-width 8 :line-height 16)))
-         ;; The row's image: under the border's top line.
-         (svg (plist-get (cdr (get-text-property (text-property-not-all 0 (length text) 'display nil text)
-                                                 'display text))
-                         :data))
-         (nested (progn (string-match "<svg x=\"[0-9]+\" y=\"0\" [^>]*width=\"\\([0-9]+\\)\"" svg)
-                        (string-to-number (match-string 1 svg)))))
-    ;; The table's column: 26 of 60 (border and separator out), and the
-    ;; snapshot's padding (a column each side).
-    (should (<= nested (* 8 (+ 26 2))))
-    ;; The title wrapped in its column (a word a <text>), every word of it:
-    ;; it was cut, its end gone (doom-ny5).
-    (should-not (string-match-p "…\\|&#8230;" svg))
-    (should (string-match-p ">week<" svg))
-    (should (string-match-p "y=\"20\"[^>]*>Slowest<" svg))
-    (should (string-match-p "y=\"36\"[^>]*>parser<" svg))
-    ;; Its children on the buffer's background, none of their own: a
-    ;; block of the theme's where the buffer's isn't it (solaire-mode's).
-    (should-not (string-match-p "<rect width=\"100%\" height=\"100%\" rx=\"6\"" svg))))
+  (let* ((lines (split-string (agent-ui-render '(:type "panel" :layout "row"
+                                                 :children ((:type "table" :title "Slowest tests in the parser module this week"
+                                                                   :columns ("Test" "Result") :rows (("lexer" "passed") ("parser" "failed")))
+                                                            (:type "chart" :title "Latency" :values (1 3 2 5 4))))
+                                               (agent-ui-context :width 60 :graphic t :char-width 8 :line-height 16))
+                              "\n"))
+         (text (mapconcat #'substring-no-properties lines "\n")))
+    ;; Each line as wide as the panel, to the pixel.
+    (dolist (line lines)
+      (should (= (agent-ui-panel--pixels line 8) (* 60 8))))
+    ;; The table's column: 26 of 60 (border and separator out), the line
+    ;; between after it on every line.
+    (dolist (line (cdr (butlast lines)))
+      (should (equal (substring (substring-no-properties line) 28 31) " │ ")))
+    ;; The title wrapped in its column, every word of it: it was cut, its
+    ;; end gone (doom-ny5).
+    (should-not (string-search "…" text))
+    (dolist (word '("Slowest" "week" "parser" "failed"))
+      (should (string-search word text)))))
 
 (ert-deftest agent-ui-components/panel-its-border-beside-an-image ()
   "An image in a bordered panel, in the GUI: both sides kept for a
@@ -613,9 +629,11 @@ very same image each frame (an `equal' one drawn anew); the steps text."
     ;; Drawn outside a frame: one equal to it, the same to Emacs's cache.
     (let ((agent-ui--memo nil))
       (should (equal (funcall images (agent-ui-render (funcall row "running") ctx)) (funcall images one))))
-    ;; Nothing animated: one SVG, as before.
-    (let ((agent-ui--memo nil))
-      (should (= (length (split-string (agent-ui-render (funcall row "done") ctx) "\n")) 3))))
+    ;; Nothing animated: lines too, the chart's image one equal to it.
+    (let* ((agent-ui--memo nil)
+           (done (agent-ui-render (funcall row "done") ctx)))
+      (should (> (length (split-string done "\n")) 3))
+      (should (equal (funcall images done) (funcall images one)))))
   ;; A child whose image can't be cut (scaled) beside a spinner: drawn as one
   ;; SVG, its padding cut off, in lines a line high.
   (let ((agent-ui--types (copy-hash-table agent-ui--types)))
@@ -640,7 +658,46 @@ very same image each frame (an `equal' one drawn anew); the steps text."
         (should (= (length lines) 5))
         (should (string-match-p "\\`<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"152\" height=\"80\"><g transform=\"translate(-8 -8)\">"
                                 (plist-get (cdr (cadr display)) :data)))
-        (should (string-search "<svg x=\"8\" y=\"8\" width=\"80\" height=\"78\"/>" (plist-get (cdr (cadr display)) :data)))))))
+        (should (string-search "<svg x=\"8\" y=\"8\" width=\"80\" height=\"78\"/>" (plist-get (cdr (cadr display)) :data)))
+        ;; On the buffer's background, none of its own: a block of the
+        ;; theme's where the buffer's isn't it (solaire-mode's).
+        (should-not (string-match-p "<rect width=\"100%\" height=\"100%\" rx=\"6\""
+                                    (plist-get (cdr (cadr display)) :data)))))))
+
+;; doom-ijuj.12
+(ert-deftest agent-ui-components/panel-a-row-with-a-chart-each-child-its-own-lines ()
+  "A GUI row of a table and a gauge, nothing animated: text, each child its
+own lines, the gauge's image cut in lines a line high.  A child changed
+\(a dashboard's loading title, every second): drawn again as a canvas
+draws a changed component, the others' images the very same, not
+rendered again.  The row was one SVG, every child in it, the table's
+title too: made anew at any change, librsvg rendering the whole row again
+each second."
+  (let* ((ctx (agent-ui-context :width 80 :graphic t :char-width 8 :line-height 16))
+         (row (lambda (title)
+                `(:type "panel" :layout "row" :min-width 8
+                  :children ((:id "tests" :type "table" :title ,title :columns ("Test" "Result")
+                              :rows (("lexer" "passed") ("parser" "failed")))
+                             (:id "dirty" :type "gauge" :title "Unsaved" :value 3 :max 20)))))
+         (before (make-hash-table :test #'equal))
+         (one (let ((agent-ui--memo before))
+                (agent-ui-render (funcall row "Tests") ctx)))
+         (two (let ((agent-ui--memo-before before)
+                    (agent-ui--memo (make-hash-table :test #'equal)))
+                (agent-ui-render (funcall row "Tests  ⟳ loading, 1s") ctx))))
+    ;; The table as text, its new title too.
+    (should (string-search "lexer" (substring-no-properties one)))
+    (should (string-search "loading, 1s" (substring-no-properties two)))
+    ;; The gauge's image alone, the table's text in none: in lines a line
+    ;; high, each as wide as the panel to the pixel (its border in line).
+    (should (= (length (agent-ui-test-panel--images one)) 1))
+    (should-not (string-search "lexer" (plist-get (cdr (car (agent-ui-test-panel--images one))) :data)))
+    (dolist (line (split-string two "\n"))
+      (should (agent-ui-panel--line-high-p line 80 ctx))
+      (should (= (agent-ui-panel--pixels line 8) (* 80 8))))
+    (should (> (seq-count #'agent-ui-panel--image-p (split-string two "\n")) 1))
+    ;; The table's title changed: the gauge's image the very same.
+    (should (eq (car (agent-ui-test-panel--images one)) (car (agent-ui-test-panel--images two))))))
 
 ;; doom-ht6.172
 (ert-deftest agent-ui-components/panel-its-lines-beside-images-in-their-line ()

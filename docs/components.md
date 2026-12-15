@@ -395,10 +395,10 @@ columns, columns of rows. A row too narrow (a child under `min-width`, 24) stack
   ([In the session's pane](canvas.md#in-the-sessions-pane)).
 - A row has a `│` between its children; between boxes (children that are panels with a border, framed already), a
   blank instead.
-- In a graphical frame, a row with a chart, graph or image is drawn as one image, its children side by side; their
-  buttons can't be clicked there. Chips and pies, a line high, stay in its text. While a child of it is animated (a
-  running step's spinner, a progress bar), the row is text instead, its charts and images cut in lines: each frame
-  draws only what moved, not the whole row's image again.
+- In a graphical frame, a row is text, its children side by side, their buttons there to click: chips and pies, a
+  line high, stay in it as they are, and charts, graphs and images taller than a line are cut in lines. A child that
+  changes (a dashboard's title saying it's loading, a running step's spinner) is drawn again alone, its siblings'
+  images left as they were.
 - Each child is a component of its own: updated, appended to, removed, shown again, snapshot and linked by its id. Its
   id is unique on the canvas; a child without one gets its place's (`PANEL.1`, and so on).
 - A child's source runs with it.

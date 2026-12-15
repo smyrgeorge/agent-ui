@@ -412,7 +412,7 @@
           (:type "mermaid" :title "Release" :diagram
                  "flowchart LR\n    build --> test --> deploy"))
  (panel :name "panel" :doc
-        "Components laid out together, as a row or a column, in a border.\nCHILDREN, ordinary components (each its type, title, id), as a ROW (side by\nside, each its share of the width, WEIGHTS equal by default; a │ between\nthem, a blank between boxes: panels with their own border) or a COLUMN\n(DIVIDERS: a line across between them), in a BORDER, its title in its top\nborder.  Panels nest (rows of columns, columns of rows).  A row too narrow\n(under MIN-WIDTH a child) stacks its children.  In a row with a chart or an\nimage (in the GUI), the row is one SVG: its children's buttons aren't\nclickable there (chips, a line high, stay text)."
+        "Components laid out together, as a row or a column, in a border.\nCHILDREN, ordinary components (each its type, title, id), as a ROW (side by\nside, each its share of the width, WEIGHTS equal by default; a │ between\nthem, a blank between boxes: panels with their own border) or a COLUMN\n(DIVIDERS: a line across between them), in a BORDER, its title in its top\nborder.  Panels nest (rows of columns, columns of rows).  A row too narrow\n(under MIN-WIDTH a child) stacks its children."
         :props
         [(:name "children" :kind "list" :doc
                 "The components: {\"type\": ..., \"id\": ..., ...}")
