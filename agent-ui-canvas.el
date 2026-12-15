@@ -1398,6 +1398,7 @@ again once it's shown (`agent-ui--shown')."
               (agent-ui--animate)
             (cl-incf agent-ui--tick)
             (let ((ctx (agent-ui--context))
+                  (modified (buffer-modified-tick))
                   (drawn nil))
               (dolist (id ids)
                 (let* ((entry (gethash id agent-ui--entries))
@@ -1417,20 +1418,24 @@ again once it's shown (`agent-ui--shown')."
               (when sections
                 (agent-ui--fold-refresh))
               (when drawn
-                (agent-ui--frame-shown drawn)))))))))
+                (agent-ui--frame-shown drawn (/= modified (buffer-modified-tick)))))))))))
 
-(defun agent-ui--frame-shown (drawn)
+(defun agent-ui--frame-shown (drawn changed)
   "Show a frame's DRAWN components, each drawn less often if it costs.
 DRAWN: (MEMO START TIME) each, its memo, when its drawing started, how
-long it took.  Emacs's redisplay of them done now, as it would be once
-the frame's done, and timed: it's their frame's cost too (Emacs drawing
-a canvas's window again, a chart's slices beside a spinner: 15 ms where
-the spinner's drawing took 1).  Each one's next frame then waits until
-its drawing and that redisplay are `agent-ui-animation-share' of the time
-since it started, a second at most."
+long it took.  CHANGED: whether they changed the buffer.  Emacs's
+redisplay of them done now, as it would be once the frame's done, and
+timed: it's their frame's cost too (Emacs drawing a canvas's window
+again, a chart's slices beside a spinner: 15 ms where the spinner's
+drawing took 1).  None if they didn't change it (a countdown drawn the
+same: a redisplay forced for nothing).  Each one's next frame then waits
+until its drawing and that redisplay are `agent-ui-animation-share' of
+the time since it started, a second at most."
   (let* ((start (float-time))
          (collecting gc-elapsed)
-         (shown (progn (redisplay) (- (float-time) start (- gc-elapsed collecting)))))
+         (shown (if changed
+                    (progn (redisplay) (- (float-time) start (- gc-elapsed collecting)))
+                  0)))
     (pcase-dolist (`(,memo ,now ,took) drawn)
       (let ((wait (min 1.0 (/ (+ took shown) (max agent-ui-animation-share 0.01)))))
         (when (> wait agent-ui-animation-interval)

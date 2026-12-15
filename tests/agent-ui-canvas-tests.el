@@ -1101,6 +1101,30 @@ when nothing was drawn."
           (should (= drawn 2))
           (should (= shown 2)))))))
 
+;; doom-ijuj.14
+(ert-deftest agent-ui-canvas/a-frame-that-changes-nothing-isnt-shown ()
+  "A frame whose drawing left the canvas as it was forces no redisplay: a
+countdown drawn the same 0.15 s apart had Emacs redisplay 7 times a
+second, for nothing.  One that changed it is redisplayed."
+  (agent-ui-test-auc
+    (let ((shown 0)
+          (still "still"))
+      (agent-ui-define same "Animated, drawn the same." :animated t
+        :text (lambda (_props _ctx) still))
+      (agent-ui-show '(:id "s" :type "same"))
+      (save-window-excursion
+        (switch-to-buffer canvas)
+        (cl-letf (((symbol-function 'redisplay) (lambda (&optional _) (cl-incf shown) t)))
+          (agent-ui--frame canvas)
+          (agent-ui--frame canvas)
+          (should (= shown 0))
+          (should (equal (agent-ui-test-auc-text) "still\n\n"))
+          ;; Its drawing changed: shown.
+          (setq still "moved")
+          (agent-ui--frame canvas)
+          (should (= shown 1))
+          (should (equal (agent-ui-test-auc-text) "moved\n\n")))))))
+
 ;; doom-ht6.171, doom-ijuj.13
 (defmacro agent-ui-test-auc-images (&rest body)
   "BODY with the images canvases replaced as none yet, the time `now' (from
