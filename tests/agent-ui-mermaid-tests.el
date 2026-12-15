@@ -271,7 +271,9 @@ last drawing (`agent-ui-memo')."
     (let ((agent-ui-mermaid--errors (make-hash-table :test #'equal)))
       (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t))
                 ((symbol-function 'image-type-available-p) (lambda (&rest _) t))
-                ;; Measured by the panel; in batch, by no frame.
+                ;; Measured by the panel; in batch, by no frame (CI's Emacs,
+                ;; built without a window system, has neither).
+                ((symbol-function 'imagep) #'always)
                 ((symbol-function 'image-size) (lambda (&rest _) '(400 . 100))))
         (agent-ui-test-mermaid--theme agent-ui-test-mermaid--dark
           (agent-ui-test-aue-canvas
