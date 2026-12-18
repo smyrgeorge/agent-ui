@@ -77,6 +77,9 @@ reading `passed`, `failed`, `running`, `pending` and the like are coloured.
 - `key` (a column's index from 0, or its name): appending a row whose key is already there replaces that row.
 - `sort` and `descending`: the column its rows are sorted by. `s` on a column in the canvas sorts by it.
 - `align`: each column's alignment, `left`, `right` or `center` (numbers align right).
+- `fill`: the table as wide as its width, even when its cells are narrower, so it reaches a panel's border. `true`
+  spreads the room left over its columns; a column (its index from 0, or its name) takes it all: a table of figures
+  spread, a title column widened.
 - `row-actions`: buttons on each row, `[{"label", "prompt", "submit"}]`, whose prompt can name a cell as `{Column}`,
   or the whole row as `{row}`.
 - `row-open`: makes the row itself a button, `{"prompt", "submit", "help"}`.

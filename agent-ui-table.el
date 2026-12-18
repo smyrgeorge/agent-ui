@@ -227,6 +227,17 @@ drawn.  A list of (PROPERTY VALUE)."
         (agent-ui-error (agent-ui--fail "table: row-open: %s"
                                         (string-replace "action 1's " "its " (agent-ui-error-message err))))))
     (plist-put props :key (agent-ui-table--key-index (plist-get props :key) columns))
+    ;; FILL: t (the room spread), a column as its index, or nil (false).
+    (when-let* ((fill (plist-get props :fill)))
+      (plist-put props :fill
+                 (cond ((eq fill :false) nil)
+                       ((eq fill t) t)
+                       (t (condition-case err
+                              (agent-ui-table--key-index fill columns)
+                            (agent-ui-error
+                             (agent-ui--fail "%s" (string-replace "key must be a column"
+                                                                  "fill must be true or a column"
+                                                                  (agent-ui-error-message err)))))))))
     ;; Asking the user to pick rows: its settings; what's picked,
     ;; each a row's key cell (or its first; `agent-ui-table--row-answers').
     (when-let* ((select (plist-get props :select)))
@@ -380,6 +391,24 @@ CELL-WIDTHS are their cells' widths (`--cell-widths'); KEY and BUTTONS as
   (let* ((narrowests (agent-ui-table--narrowests cell-widths key room buttons))
          (shown (agent-ui-table--fitting narrowests room)))
     (cons shown (agent-ui-table--widths (seq-take cell-widths shown) room (seq-take narrowests shown)))))
+
+(defun agent-ui-table--filled (widths fill room)
+  "Return WIDTHS (the columns shown) widened to fill ROOM, as FILL says.
+FILL nil: as they are; t: the room left spread over them, the leftmost
+ones a column more; a column's index: that one widened (the last shown,
+if it's left out).  Columns 8, 5 and 4 wide take 24 of a room of 30
+\(a space either side of each, a │ between): t, 10, 7 and 6; 0, 14, 5
+and 4."
+  (let ((left (- room (+ (apply #'+ widths) (* 3 (length widths)) -2)))
+        (n (length widths)))
+    (cond ((or (null fill) (<= left 0)) widths)
+          ((eq fill t) (cl-loop for w in widths
+                                for i from 0
+                                collect (+ w (/ left n) (if (< i (% left n)) 1 0))))
+          (t (let ((at (min fill (1- n))))
+               (cl-loop for w in widths
+                        for i from 0
+                        collect (if (= i at) (+ w left) w)))))))
 
 (defun agent-ui-table--height (measured widths)
   "Return about how many lines rows take in columns WIDTHS wide.
@@ -600,7 +629,10 @@ widths, alignments, buttons beside or under)."
                           (<= (agent-ui-table--height measured (cdr with))
                               (+ (agent-ui-table--height measured (cdr alone)) (length rows))))))
          (shown (car (if beside with alone)))
-         (widths (cdr (if beside with alone)))
+         ;; FILL: as wide as the room the columns were fitted in, a border
+         ;; around it (a panel's) reached.
+         (widths (agent-ui-table--filled (cdr (if beside with alone)) (plist-get props :fill)
+                                         (max 4 (- (plist-get ctx :width) (if beside actions-width 0)))))
          (align (cl-loop for i below n
                          collect (or (nth i (plist-get props :align))
                                      ;; Numbers to the right.
@@ -976,7 +1008,8 @@ the row itself one (a commit's line opening it); a cell can be one too,
 under its header; or a list of them, side by side in their column (a row's
 Show, Comment, Dismiss).  SELECT asks the user to pick rows (which to
 fix): marks before them, Send puts \"Answer to ID (QUESTION): their keys\"
-into your prompt."
+into your prompt.  FILL makes it as wide as its width (a panel's border
+reached): true spreads the room over its columns, a column takes it all."
   :props ((columns list "The columns' names (all \"\": no header, the rows alone)" :required t)
           (rows list "The rows, each an array of cells: text, a number, true, false, null, a button {\"button\": its label, \"prompt\", \"submit\", \"help\"}, the prompt's {Column} its row's cell, or a list of buttons (6 at most), side by side in their column")
           (key any "The column (index from 0, or name) whose cell identifies a row")
@@ -985,6 +1018,7 @@ into your prompt."
           (descending boolean "Sorted the other way: largest first")
           (row-actions list "Buttons on each row: [{\"label\", \"prompt\", \"submit\"}], the prompt's {Column} its cell, {row} all")
           (nowrap boolean "Each row a line: a cell too wide cut, …, not wrapped")
+          (fill any "As wide as its width, a panel's border reached: true spreads the room left over its columns; a column (index from 0, or name) takes it all")
           (row-open any "The row itself a button (RET or a click on it): {\"prompt\", \"submit\", \"help\"}, the prompt's {Column} (or {0}, by its index) its cell")
           (select any "Ask the user to pick rows: {\"question\", \"multiple\", \"note\"} (its answer sent at once); the answer names their KEY cells (else the first; a row whose cell another's is too, by its cells)")
           (selected list "The rows picked so far (their key cells): a default, or the user's")

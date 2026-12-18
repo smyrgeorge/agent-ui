@@ -535,7 +535,7 @@
                         (:name "link" :status "running")])
                 "Publish"]))
  (table :name "table" :doc
-        "A table: COLUMNS (their names) and ROWS, fitting the width.\nROWS are arrays of cells: text, numbers, true, false, null; a cell too long\nfor its column is wrapped onto more lines in it; cells reading passed,\nfailed, running, pending... are coloured.  With KEY (a column's index or\nname), appending a row whose key is there replaces that row: append\n{\"rows\": [[\"parser\", \"failed\", \"1.2s\"]]}.  SORT orders its rows by a\ncolumn (DESCENDING the other way); ROW-ACTIONS are buttons on each row\nputting a prompt with its cells into the session's prompt; ROW-OPEN makes\nthe row itself one (a commit's line opening it); a cell can be one too,\n{\"button\": \"Plan it\", \"prompt\": \"Plan {Name}\"}: a column of buttons,\nunder its header; or a list of them, side by side in their column (a row's\nShow, Comment, Dismiss).  SELECT asks the user to pick rows (which to\nfix): marks before them, Send puts \"Answer to ID (QUESTION): their keys\"\ninto your prompt."
+        "A table: COLUMNS (their names) and ROWS, fitting the width.\nROWS are arrays of cells: text, numbers, true, false, null; a cell too long\nfor its column is wrapped onto more lines in it; cells reading passed,\nfailed, running, pending... are coloured.  With KEY (a column's index or\nname), appending a row whose key is there replaces that row: append\n{\"rows\": [[\"parser\", \"failed\", \"1.2s\"]]}.  SORT orders its rows by a\ncolumn (DESCENDING the other way); ROW-ACTIONS are buttons on each row\nputting a prompt with its cells into the session's prompt; ROW-OPEN makes\nthe row itself one (a commit's line opening it); a cell can be one too,\n{\"button\": \"Plan it\", \"prompt\": \"Plan {Name}\"}: a column of buttons,\nunder its header; or a list of them, side by side in their column (a row's\nShow, Comment, Dismiss).  SELECT asks the user to pick rows (which to\nfix): marks before them, Send puts \"Answer to ID (QUESTION): their keys\"\ninto your prompt.  FILL makes it as wide as its width (a panel's border\nreached): true spreads the room over its columns, a column takes it all."
         :props
         [(:name "columns" :kind "list" :doc
                 "The columns' names (all \"\": no header, the rows alone)"
@@ -554,6 +554,8 @@
                 "Buttons on each row: [{\"label\", \"prompt\", \"submit\"}], the prompt's {Column} its cell, {row} all")
          (:name "nowrap" :kind "boolean" :doc
                 "Each row a line: a cell too wide cut, …, not wrapped")
+         (:name "fill" :kind "any" :doc
+                "As wide as its width, a panel's border reached: true spreads the room left over its columns; a column (index from 0, or name) takes it all")
          (:name "row-open" :kind "any" :doc
                 "The row itself a button (RET or a click on it): {\"prompt\", \"submit\", \"help\"}, the prompt's {Column} (or {0}, by its index) its cell")
          (:name "select" :kind "any" :doc

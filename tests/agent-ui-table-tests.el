@@ -304,6 +304,52 @@ and a panel's border around it)."
     (should (string-suffix-p "… 1 rows more"
                              (agent-ui-test-aue-draw '(:type "table" :columns ("A") :rows (("1") ("2") ("3"))))))))
 
+(ert-deftest agent-ui-components/table-filled ()
+  "FILL: as wide as its width though its cells are narrower, its line under
+the header too, so it reaches a panel's border: true spreads the room
+left over its columns (the leftmost a column more), a column takes it
+all (the last shown, if it's left out); too wide, cut as without it;
+false, as without it."
+  (let ((table '(:type "table" :columns ("A" "B" "C") :rows (("aaaaaaaa" "bbbbb" "cccc")))))
+    (should (equal (agent-ui-test-aue-draw (append table '(:fill t)) :width 30)
+                   (concat " A          │ B       │ C\n"
+                           "────────────┼─────────┼───────\n"
+                           " aaaaaaaa   │ bbbbb   │ cccc")))
+    (should (equal (agent-ui-test-aue-draw (append table '(:fill "A")) :width 30)
+                   (concat " A              │ B     │ C\n"
+                           "────────────────┼───────┼─────\n"
+                           " aaaaaaaa       │ bbbbb │ cccc")))
+    (should (equal (agent-ui-test-aue-draw (append table '(:fill 2 :align (nil nil "right"))) :width 30)
+                   (concat " A        │ B     │          C\n"
+                           "──────────┼───────┼───────────\n"
+                           " aaaaaaaa │ bbbbb │       cccc")))
+    (should (equal (agent-ui-test-aue-draw (append table '(:fill :false)) :width 30)
+                   (agent-ui-test-aue-draw table :width 30)))
+    ;; Too wide: as without it.
+    (let ((long '(:type "table" :columns ("A" "B") :rows (("aaaaaaaa" "a cell much longer than the width")))))
+      (should (equal (agent-ui-test-aue-draw (append long '(:fill t)) :width 20)
+                     (agent-ui-test-aue-draw long :width 20))))
+    ;; A column left out: those shown fill it, its column's room the last
+    ;; one's.
+    (should (string-match-p "\\` A +│ B\n─\\{12\\}┼─\\{7\\}\n aaaaaaaa +│ bbbbb\n … 1 more column:\n   C\\'"
+                            (agent-ui-test-aue-draw (append table '(:fill t)) :width 20)))
+    (should (equal (agent-ui-table--filled '(8 5) 2 30) '(8 18)))
+    ;; In a panel: its line under the header reaches the border.
+    (let ((lines (split-string (agent-ui-test-aue-draw `(:type "panel" :title "Box" :children (,(append table '(:fill t))))
+                                                       :width 40)
+                               "\n")))
+      (should (string-match-p "\\`│ ─+┼─+┼─+ │\\'" (nth 2 lines)))
+      (dolist (line lines) (should (= (string-width line) 40))))
+    ;; Asking (its marks before the rows) and buttons beside: within the width.
+    (dolist (more '((:select (:question "Which?")) (:row-actions ((:label "Fix" :prompt "Fix {A}")))))
+      (dolist (line (split-string (agent-ui-test-aue-draw (append table '(:fill t) more) :width 50) "\n"))
+        (should (<= (string-width line) 50)))))
+  (should (string-match-p "fill must be true or a column"
+                          (agent-ui-test-aue-error '(:type "table" :columns ("A") :fill "B"))))
+  (should (string-match-p "fill must be true or a column"
+                          (agent-ui-test-aue-error '(:type "table" :columns ("A") :fill 1))))
+  (should (equal (plist-get (agent-ui-check "table" '(:type "table" :columns ("A" "B") :fill "B")) :fill) 1)))
+
 ;; doom-s84
 (ert-deftest agent-ui-components/table-long-cells-wrapped ()
   "A cell too long for its column wrapped onto more lines in it: the row as
