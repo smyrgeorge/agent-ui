@@ -29,10 +29,12 @@
 ;; coloured on a scale from the lowest to the highest (SCALE "blue": low
 ;; faint, high strong; "green-red": low good, high bad; "red-green": the
 ;; other way), or a word coloured by its state (passed, failed, flaky,
-;; skipped...), or null (empty).  Text: blocks, a word's in its state's face,
-;; a number's level its glyph too (░▒▓█: it reads in a terminal of 8
-;; colours), a legend under them; GUI: SVG cells with their values.  A
-;; test's results by OS and version, flaky tests by day.
+;; skipped...; STATES gives words colours of their own: working success,
+;; closed faint), or null (empty).  Text: blocks, a word's in its state's
+;; face (faint: ░ in the muted one), a number's level its glyph too (░▒▓█:
+;; it reads in a terminal of 8 colours), a legend under them; GUI: SVG
+;; cells with their values.  A test's results by OS and version, flaky
+;; tests by day, agents' hours (working, waiting on you, idle, closed).
 ;;
 ;;              mon tue wed
 ;;   lexer      ███ ███ ███
@@ -59,9 +61,31 @@
     ("skipped" . agent-ui-muted) ("pending" . agent-ui-muted))
   "Cells reading so: their colour.")
 
+(defconst agent-ui-heatmap--faces
+  '(("plain" . default) ("muted" . agent-ui-muted) ("faint" . faint) ("accent" . agent-ui-accent)
+    ("success" . agent-ui-success) ("warning" . agent-ui-warning) ("error" . agent-ui-error))
+  "The colours a word's cell may be given (`states'): their faces.
+Faint is the muted colour fainter, as text ░ (nothing at all: a crew
+closed, beside its idle hours).")
+
+(defun agent-ui-heatmap--check-states (states)
+  "Check a heatmap's STATES, {\"word\": colour}, or fail."
+  (unless (and (proper-list-p states) (cl-evenp (length states)))
+    (agent-ui--fail "heatmap: states must be an object, {\"word\": colour}, not %s" (agent-ui--show-value states)))
+  (cl-loop for (word colour) on states by #'cddr
+           do (unless (keywordp word)
+                (agent-ui--fail "heatmap: states must be an object, {\"word\": colour}, not %s"
+                                (agent-ui--show-value states)))
+           (unless (assoc colour agent-ui-heatmap--faces)
+             (agent-ui--fail "heatmap: states' %S must be one of %s, not %s"
+                             (substring (symbol-name word) 1)
+                             (mapconcat #'car agent-ui-heatmap--faces ", ") (agent-ui--show-value colour)))))
+
 (defun agent-ui-heatmap--check (props)
-  "Check heatmap PROPS (rows, columns, values), or fail; return PROPS."
+  "Check heatmap PROPS (rows, columns, values, states), or fail; return PROPS."
   (let ((rows (plist-get props :rows)) (columns (plist-get props :columns)) (values (plist-get props :values)))
+    (when-let* ((states (plist-get props :states)))
+      (agent-ui-heatmap--check-states states))
     (unless (and rows (cl-every #'stringp rows)) (agent-ui--fail "heatmap: rows must be labels"))
     (unless (and columns (cl-every #'stringp columns)) (agent-ui--fail "heatmap: columns must be labels"))
     (unless (= (length values) (length rows))
@@ -86,7 +110,12 @@
   (let ((c (face-foreground face nil 'default)))
     (if (and (stringp c) (string-prefix-p "#" c)) c
       (pcase face ('agent-ui-success "#98be65") ('agent-ui-error "#ff6c6b") ('agent-ui-warning "#ecbe7b")
-             ('agent-ui-accent "#51afef") (_ "#5b6268")))))
+             ('agent-ui-accent "#51afef") ('default "#bbc2cf") (_ "#5b6268")))))
+
+(defun agent-ui-heatmap--background ()
+  "The background's colour, #RRGGBB (doom-one's if it has none)."
+  (let ((b (face-background 'default nil t)))
+    (if (and (stringp b) (string-prefix-p "#" b)) b "#282c34")))
 
 (defun agent-ui-heatmap--mix (a b share)
   "Return the colour SHARE (0 to 1) of the way from colour A to colour B."
@@ -95,9 +124,15 @@
         (apply #'color-rgb-to-hex (append (cl-mapcar (lambda (x y) (+ (* x (- 1 share)) (* y share))) ra rb) '(2)))
       b)))
 
-(defun agent-ui-heatmap--state-face (word)
-  "Return the face of a cell reading WORD (its state's; the accent's)."
-  (or (cdr (assoc (downcase word) agent-ui-heatmap--states)) 'agent-ui-accent))
+(defun agent-ui-heatmap--state-face (props word)
+  "Return the face of a cell reading WORD, as PROPS' states give it.
+Else its state's (passed, failed...), else the accent's.  `faint' for
+the muted colour fainter (`agent-ui-heatmap--faces')."
+  (or (cl-loop for (key colour) on (plist-get props :states) by #'cddr
+               when (string= (downcase (substring (symbol-name key) 1)) (downcase word))
+               return (cdr (assoc colour agent-ui-heatmap--faces)))
+      (cdr (assoc (downcase word) agent-ui-heatmap--states))
+      'agent-ui-accent))
 
 (defun agent-ui-heatmap--share (cell range)
   "Return how far CELL, a number, is in RANGE: 0 (its MIN) to 1 (its MAX)."
@@ -110,11 +145,15 @@ the blue scale, the lowest LEAST (default 0.15) of the accent's colour on
 the background."
   (cond
    ((null cell) nil)
-   ((stringp cell) (agent-ui-heatmap--hex (agent-ui-heatmap--state-face cell)))
+   ((stringp cell)
+    (let ((face (agent-ui-heatmap--state-face props cell)))
+      (if (eq face 'faint)
+          (agent-ui-heatmap--mix (agent-ui-heatmap--background) (agent-ui-heatmap--hex 'agent-ui-muted) 0.4)
+        (agent-ui-heatmap--hex face))))
    (t
     (let* ((share (agent-ui-heatmap--share cell range))
            (least (or least 0.15))
-           (bg (let ((b (face-background 'default nil t))) (if (and (stringp b) (string-prefix-p "#" b)) b "#282c34"))))
+           (bg (agent-ui-heatmap--background)))
       (pcase (plist-get props :scale)
         ('green-red (agent-ui-heatmap--mix (agent-ui-heatmap--hex 'agent-ui-success) (agent-ui-heatmap--hex 'agent-ui-error) share))
         ('red-green (agent-ui-heatmap--mix (agent-ui-heatmap--hex 'agent-ui-error) (agent-ui-heatmap--hex 'agent-ui-success) share))
@@ -143,7 +182,11 @@ A word's state's face, a number's level's glyph and colour (see AS TEXT,
 IN A TERMINAL) on PROPS' scale over RANGE; null, muted dots."
   (cond
    ((null cell) (propertize (make-string width ?·) 'face 'agent-ui-muted))
-   ((stringp cell) (propertize (make-string width ?█) 'face (agent-ui-heatmap--state-face cell)))
+   ((stringp cell)
+    (let ((face (agent-ui-heatmap--state-face props cell)))
+      (if (eq face 'faint)
+          (propertize (make-string width ?░) 'face 'agent-ui-muted)
+        (propertize (make-string width ?█) 'face face))))
    (t (propertize (make-string width (agent-ui-heatmap--shade (agent-ui-heatmap--share cell range)))
                   'face (list :foreground (agent-ui-heatmap--color props cell range 0.4))))))
 
@@ -357,13 +400,15 @@ element's children: all the cells in one, the drawing was quadratic)."
 ROWS and COLUMNS (labels), VALUES a row of cells for each row: a number,
 coloured on a SCALE from the lowest to the highest (\"blue\": low faint,
 high strong; \"green-red\": low good, high bad; \"red-green\"), a word
-coloured by its state (passed, failed, flaky, skipped...), or null.  A
-legend under it; SVG cells with their values in the GUI.  A test's results
-by OS and version, flaky tests by day, durations by job and branch."
+coloured by its state (passed, failed, flaky, skipped...; STATES gives
+words colours of their own), or null.  A legend under it; SVG cells with
+their values in the GUI.  A test's results by OS and version, flaky tests
+by day, durations by job and branch, agents' hours."
   :props ((rows list "The rows' labels" :required t)
           (columns list "The columns' labels" :required t)
           (values list "A row of cells for each row: numbers, words, nulls" :required t)
-          (scale (choice blue green-red red-green) "How numbers are coloured" :default blue))
+          (scale (choice blue green-red red-green) "How numbers are coloured" :default blue)
+          (states any "Words' colours, {\"word\": colour}: plain, muted, faint (fainter still), accent, success, warning, error"))
   :example (:title "Test runs by OS"
             :rows ("lexer" "parser" "checker") :columns ("linux" "macos" "windows")
             :values (("passed" "passed" "passed") ("passed" "flaky" "passed") ("failed" "passed" "skipped")))

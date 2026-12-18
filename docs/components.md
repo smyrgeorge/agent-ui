@@ -358,7 +358,9 @@ lines `from` to `to`, read when drawn. `marks` are `{"line", "kind", "note"}`, w
 
 A grid of cells: `rows` and `columns` (their labels), and `values`, a row of cells for each row. A number is coloured
 on a `scale`, `blue` (the default), `green-red` (low good, high bad) or `red-green`; a word by its state (`passed`,
-`failed`, `flaky`, `skipped`...); `null` is empty. A legend goes under it, and in a graphical frame the cells are SVG
+`failed`, `flaky`, `skipped`...), or by `states`, which gives words colours of their own (`{"working": "success",
+"idle": "muted", "closed": "faint"}`: `plain`, `muted`, `faint`, `accent`, `success`, `warning` or `error`, `faint` the
+muted colour fainter still, `░` as text); `null` is empty. A legend goes under it, and in a graphical frame the cells are SVG
 with their values. As text (a terminal), a word's cell is in its state's face, and a number's level shows in its glyph
 too, `░▒▓█` from the lowest to the highest, so it reads in a terminal of 8 colours. Columns whose labels don't fit are
 numbered, with a key under the grid. At most `agent-ui-max-rows`
@@ -368,6 +370,13 @@ rows (500) are drawn, the first, with a line saying how many more there are.
 {"id": "runs", "type": "heatmap", "title": "Test runs by OS",
  "rows": ["lexer", "parser", "checker"], "columns": ["linux", "macos", "windows"],
  "values": [["passed", "passed", "passed"], ["passed", "flaky", "passed"], ["failed", "passed", "skipped"]]}
+```
+
+```json
+{"id": "hours", "type": "heatmap", "title": "Who did what, hour by hour",
+ "rows": ["ada", "linus"], "columns": ["09", "10", "11", "12"],
+ "values": [["working", "working", "waiting on you", "closed"], ["idle", "working", "idle", "closed"]],
+ "states": {"working": "success", "waiting on you": "warning", "idle": "muted", "closed": "faint"}}
 ```
 
 ### diff

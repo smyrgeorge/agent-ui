@@ -319,7 +319,7 @@
                [["lexer" "parser"] ["parser" "checker"]
                 ["parser" "codegen"] ["checker" "codegen"]]))
  (heatmap :name "heatmap" :doc
-          "A grid of cells coloured by their values.\nROWS and COLUMNS (labels), VALUES a row of cells for each row: a number,\ncoloured on a SCALE from the lowest to the highest (\"blue\": low faint,\nhigh strong; \"green-red\": low good, high bad; \"red-green\"), a word\ncoloured by its state (passed, failed, flaky, skipped...), or null.  A\nlegend under it; SVG cells with their values in the GUI.  A test's results\nby OS and version, flaky tests by day, durations by job and branch."
+          "A grid of cells coloured by their values.\nROWS and COLUMNS (labels), VALUES a row of cells for each row: a number,\ncoloured on a SCALE from the lowest to the highest (\"blue\": low faint,\nhigh strong; \"green-red\": low good, high bad; \"red-green\"), a word\ncoloured by its state (passed, failed, flaky, skipped...; STATES gives\nwords colours of their own), or null.  A legend under it; SVG cells with\ntheir values in the GUI.  A test's results by OS and version, flaky tests\nby day, durations by job and branch, agents' hours."
           :props
           [(:name "rows" :kind "list" :doc "The rows' labels"
                   :required t)
@@ -329,7 +329,9 @@
                   "A row of cells for each row: numbers, words, nulls"
                   :required t)
            (:name "scale" :kind "one of: blue, green-red, red-green"
-                  :doc "How numbers are coloured" :default "blue")]
+                  :doc "How numbers are coloured" :default "blue")
+           (:name "states" :kind "any" :doc
+                  "Words' colours, {\"word\": colour}: plain, muted, faint (fainter still), accent, success, warning, error")]
           :example
           (:type "heatmap" :title "Test runs by OS" :rows
                  ["lexer" "parser" "checker"] :columns

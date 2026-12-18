@@ -169,7 +169,40 @@ rows) (doom-ht6.139)."
       ;; A row's cells and labels, the columns' heads: never all the cells.
       (should (< most 40)))))
 
+(ert-deftest agent-ui-components/heatmap-states-of-its-own ()
+  "Words given colours of their own (`states'): an agent's hours working,
+waiting on you, idle, closed.  As text each its face (faint: ░ in the
+muted one), the legend's swatches the same; a word not given keeps its
+state's or the accent; in the GUI faint the muted colour on the
+background, not the muted one idle has."
+  (let* ((component '(:type "heatmap" :rows ("ada") :columns ("09" "10" "11" "12" "13" "14")
+                      :values (("working" "waiting on you" "idle" "closed" "passed" "queued"))
+                      :states (:working "success" :waiting\ on\ you "warning" :idle "muted" :closed "faint"
+                               :passed "error")))
+         (text (agent-ui-render component (agent-ui-context :width 60)))
+         (row (+ (string-search "\nada  " text) 6))
+         (face-at (lambda (n) (get-text-property (+ row (* n 3)) 'face text))))
+    (should (equal (mapcar face-at '(0 1 2 3 4 5))
+                   '(agent-ui-success agent-ui-warning agent-ui-muted agent-ui-muted agent-ui-error agent-ui-accent)))
+    (should (string-search "ada  ██ ██ ██ ░░ ██ ██\n" (substring-no-properties text)))
+    (should (string-search "█ working  █ waiting on you  █ idle  ░ closed" (substring-no-properties text)))
+    (should (eq (get-text-property (string-search "░ closed" text) 'face text) 'agent-ui-muted))
+    ;; The GUI: idle filled with the muted colour, closed fainter.
+    (let ((fills (let ((svg (agent-ui-test-aue-svg component 60)) (start 0) fills)
+                   (while (string-match "<rect [^>]*fill=\"\\(#[0-9a-f]+\\)\"" svg start)
+                     (push (match-string 1 svg) fills)
+                     (setq start (match-end 0)))
+                   (nreverse fills))))
+      (should (equal (nth 2 fills) (agent-ui-heatmap--hex 'agent-ui-muted)))
+      (should-not (member (nth 3 fills) (list (nth 2 fills) (agent-ui-heatmap--background)))))))
+
 (ert-deftest agent-ui-components/heatmap-wrong ()
+  (should (string-match-p "states' \"closed\" must be one of plain, muted, faint, accent, success, warning, error, not \"grey\""
+                          (agent-ui-test-aue-error '(:type "heatmap" :rows ("a") :columns ("x") :values (("closed"))
+                                                     :states (:closed "grey")))))
+  (should (string-match-p "states must be an object"
+                          (agent-ui-test-aue-error '(:type "heatmap" :rows ("a") :columns ("x") :values (("closed"))
+                                                     :states ("closed" "faint")))))
   (should (string-match-p "values has 1 rows, for 2" (agent-ui-test-aue-error '(:type "heatmap" :rows ("a" "b") :columns ("x") :values ((1))))))
   (should (string-match-p "row 1 has 2 cells, for 1" (agent-ui-test-aue-error '(:type "heatmap" :rows ("a") :columns ("x") :values ((1 2))))))
   (should (string-match-p "a cell is a number, a word or null" (agent-ui-test-aue-error '(:type "heatmap" :rows ("a") :columns ("x") :values (((1)))))))
