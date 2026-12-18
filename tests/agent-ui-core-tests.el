@@ -739,9 +739,9 @@ them); else neither."
 
 (defmacro agent-ui-test-aui--glyphs (glyphs &rest body)
   "BODY as in the GUI, a column 11 pixels wide, glyphs shown as GLYPHS says
-\((CHAR WIDTH . HEIGHT): WIDTH pixels at HEIGHT), others a column: the fonts
-of the user's Emacs (✎ from Arial Unicode MS, ⏵ from STIX Two Math, a line
-28 pixels high, beside JetBrains Mono's 25)."
+\((CHAR WIDTH HEIGHT RAISE): WIDTH pixels at HEIGHT, raised by RAISE),
+others a column: the fonts of the user's Emacs (✎ from Arial Unicode MS, ⏵
+from STIX Two Math, a line 28 pixels high, beside JetBrains Mono's 25)."
   (declare (indent 1))
   `(cl-letf (((symbol-function 'display-graphic-p) (lambda (&optional _) t))
              ((symbol-function 'frame-char-width) (lambda (&optional _) 11))
@@ -760,7 +760,8 @@ than its columns, is at its column again (a panel's border, the │ between a
 row's children were pixels out of line): the space beside it as much
 narrower or wider; one taller than a line drawn smaller (its line was
 higher, a gap in the borders on it)."
-  (agent-ui-test-aui--glyphs '((?✎ 17) (?⏵ 10) (?✚ 14) (?日 22) (?本 22) (?▶ 7 . 0.7))
+  (agent-ui-test-aui--glyphs '((?✎ 17) (?⏵ 10) (?✚ 14) (?日 22) (?本 22) (?▶ 7 0.7)
+                                (?✓ 11 nil 0.12) (?✉ 13 0.8 0.1))
     ;; Wider (17 in 11): the space after it 5, the two 22, two columns.
     (should (equal (agent-ui-test-aui--display (agent-ui-even-glyphs "✎ Add a note"))
                    '((1 space :width (5)))))
@@ -780,6 +781,12 @@ higher, a gap in the borders on it)."
                    '((0 height 0.7) (1 space :width (15)))))
     (should (equal (agent-ui-test-aui--display (agent-ui-even-glyphs "a▶b"))
                    '((1 (height 0.7) (min-width ((11)))))))
+    ;; A symbol its font draws lower than the text's: raised; smaller too,
+    ;; and wider than its column, the space after it narrower.
+    (should (equal (agent-ui-test-aui--display (agent-ui-even-glyphs "✓ ok"))
+                   '((0 raise 0.12))))
+    (should (equal (agent-ui-test-aui--display (agent-ui-even-glyphs "✉ 2"))
+                   '((0 (height 0.8) (raise 0.1)) (1 space :width (9)))))
     ;; As wide as its columns (a wide character, two): as it is.
     (should-not (agent-ui-test-aui--display (agent-ui-even-glyphs "日本 x")))
     (should-not (agent-ui-test-aui--display (agent-ui-even-glyphs "plain │ ascii")))
@@ -824,8 +831,42 @@ font); again when the default font changes."
 (ert-deftest agent-ui-core/a-glyph-measured ()
   "A glyph's width measured beside a character of the default font (a
 terminal's: its cells), at its own size if no taller than a line."
-  (should (equal (agent-ui--glyph-measure ?✎ nil nil) '(1)))
-  (should (equal (agent-ui--glyph-measure ?日 'bold nil) '(2))))
+  (should (equal (agent-ui--glyph-measure ?✎ nil nil) '(1 nil nil)))
+  (should (equal (agent-ui--glyph-measure ?日 'bold nil) '(2 nil nil))))
+
+(ert-deftest agent-ui-core/a-symbol-raised-to-the-text-s-middle ()
+  "In the GUI, a symbol of another font than the text's sits where its font
+puts it: the pixels it's raised by, for its middle to be the text's
+capitals' (their ink 0 to 10 over the baseline, middle 5); none for a
+symbol of the text's font, a letter, or one drawn to its cell's edges."
+  (let ((ink '((?H . (10 . 0))
+               ;; A nerd icon's circle: 3 under the baseline to 11 over.
+               (#xF05E1 . (11 . 3)) (?⏵ . (8 . -1)) (?✎ . (9 . -1)) (?⬆ . (14 . -4))
+               (?▶ . (9 . 0)) (?日 . (11 . 1)) (?│ . (13 . 4)) (?▁ . (0 . 4)) (?⠋ . (9 . -1))))
+        (graphic t))
+    (cl-letf (((symbol-function 'display-graphic-p) (lambda (&optional _) graphic))
+              ;; A font: the text's for H and ▶, another for the rest.
+              ((symbol-function 'font-at)
+               (lambda (_pos _window string) (if (memq (aref string 0) '(?H ?▶)) 'text 'other)))
+              ((symbol-function 'font-get) (lambda (font _key) font))
+              ((symbol-function 'font-get-glyphs)
+               (lambda (_font _from _to string)
+                 (let ((char (aref string 0)))
+                   (vector (vector 0 0 char char 8 0 8 (car (alist-get char ink)) (cdr (alist-get char ink)) nil))))))
+      (should (= (agent-ui--glyph-offset #xF05E1 nil nil) 1))
+      ;; Drawn at 0.7 of its size: its ink 0.7 as far from the baseline.
+      (should (= (agent-ui--glyph-offset ?⏵ nil 0.7) 2))
+      ;; Higher than the text's: lowered.
+      (should (= (agent-ui--glyph-offset ?⬆ nil nil) -4))
+      ;; Its middle the capitals' already.
+      (should-not (agent-ui--glyph-offset ?✎ nil nil))
+      (should-not (agent-ui--glyph-offset ?▶ nil nil))
+      (should-not (agent-ui--glyph-offset ?日 nil nil))
+      (should-not (agent-ui--glyph-offset ?│ nil nil))
+      (should-not (agent-ui--glyph-offset ?▁ nil nil))
+      (should-not (agent-ui--glyph-offset ?⠋ nil nil))
+      (setq graphic nil)
+      (should-not (agent-ui--glyph-offset #xF05E1 nil nil)))))
 
 (ert-deftest agent-ui-core/an-action-s-help-names-its-prompt ()
   "An action's hover: its help and its prompt (what the agent gets); its help

@@ -1621,13 +1621,17 @@ SIZE, or less if TEXT is wider at it than WIDTH pixels (see
 ;; a row's children a few pixels out of line, with a gap in it on that line.
 ;; Text going into a buffer is evened out: such a glyph drawn as large as a
 ;; line holds (its line as high as the others), the space beside it as much
-;; narrower or wider as it is, what follows it at its column again.
+;; narrower or wider as it is, what follows it at its column again.  A symbol
+;; sits where its own font puts it, often a pixel or two lower than the
+;; text's middle (a nerd icon's circle under the digits' baseline): it's
+;; raised to the middle of the text's capitals.
 
 (defvar agent-ui--glyphs (make-hash-table :test #'equal)
   "Cache of how glyphs are shown, measured.
 
-How glyphs are shown, measured: (CHAR FACE) to (WIDTH . HEIGHT), its
-width in pixels at HEIGHT, the size it's drawn at (nil: its own).")
+How glyphs are shown, measured: (CHAR FACE) to (WIDTH HEIGHT RAISE), its
+width in pixels at HEIGHT, the size it's drawn at (nil: its own), RAISE
+the factor raising it (nil: none).")
 
 (defvar agent-ui--glyphs-font nil
   "The font the glyphs in `agent-ui--glyphs' were measured with.")
@@ -1635,36 +1639,77 @@ width in pixels at HEIGHT, the size it's drawn at (nil: its own).")
 (defconst agent-ui--glyph-heights '(0.95 0.9 0.85 0.8 0.75 0.7 0.65 0.6 0.55 0.5)
   "The sizes a glyph taller than a line is tried at, the largest first.")
 
+(defun agent-ui--glyph-offset (char face height)
+  "Pixels CHAR with FACE at HEIGHT is raised by to sit with the text.
+
+Pixels CHAR with FACE, drawn at HEIGHT (nil: its own size), is raised by
+for its middle to be the text's capitals' (the default font's), or nil:
+none.  Only a symbol of another font than the text's: a nerd icon's ink
+from 3 pixels under the baseline to 11 over it, its middle 4, beside
+capitals 10 high, their middle 5, is raised by 1.  Not one drawn to its
+cell's edges, its place there its meaning (box drawing, blocks, braille):
+a line of them would no longer join."
+  (when-let* (((display-graphic-p))
+              ((memq (get-char-code-property char 'general-category) '(So Sm Co)))
+              ((not (or (<= #x2500 char #x259f) (<= #x2800 char #x28ff) (<= #x1fb00 char #x1fbff))))
+              (text (font-at 0 nil "H"))
+              (glyph (propertize (string char) 'face face))
+              (font (font-at 0 nil glyph))
+              ((not (equal (font-get font :family) (font-get text :family))))
+              (ink (aref (font-get-glyphs font 0 1 glyph) 0))
+              (capital (aref (font-get-glyphs text 0 1 "H") 0))
+              ;; A glyph's ascent and descent (7 and 8): its ink's, around
+              ;; the baseline; a smaller size scales them.
+              (pixels (round (- (- (aref capital 7) (aref capital 8))
+                                (* (or height 1) (- (aref ink 7) (aref ink 8))))
+                             2))
+              ((/= pixels 0)))
+    pixels))
+
 (defun agent-ui--glyph-measure (char face buffer)
-  "How CHAR with FACE is shown in BUFFER (its face remappings): (WIDTH .
-HEIGHT), HEIGHT the largest of `agent-ui--glyph-heights' drawing it no
-taller than a line of the default font, nil if it is no taller (or none
-does), WIDTH in pixels at that size."
+  "How CHAR with FACE is shown in BUFFER (its face remappings).
+
+How CHAR with FACE is shown in BUFFER (its face remappings): (WIDTH
+HEIGHT RAISE), HEIGHT the largest of `agent-ui--glyph-heights' drawing it
+no taller than a line of the default font, nil if it is no taller (or
+none does), WIDTH in pixels at that size, RAISE the factor of a `raise'
+display moving it by `agent-ui--glyph-offset''s pixels, nil if none (or
+its line would be higher then).  (14 0.8 0.08): 14 pixels wide at 0.8 of
+its size, raised a pixel."
   (let ((remapping (and (buffer-live-p buffer) (buffer-local-value 'face-remapping-alist buffer))))
     (with-current-buffer (get-buffer-create " *agent-ui-glyphs*")
       (setq-local face-remapping-alist remapping)
-      (cl-flet ((size (&optional glyph height)
+      (cl-flet ((size (&optional glyph height raise)
                   ;; Beside a character of the default font: the line's
                   ;; height is the taller of both.
                   (erase-buffer)
                   (insert "x")
                   (when glyph
-                    (insert (propertize (string glyph) 'face face 'display (and height `(height ,height)))))
+                    (insert (propertize (string glyph) 'face face
+                                        'display (delq nil (list (and height `(height ,height))
+                                                                 (and raise `(raise ,raise)))))))
                   (buffer-text-pixel-size nil nil t)))
         (let* ((x (size))
                (line (cdr x))
-               (own (size char)))
-          (if (<= (cdr own) line)
-              (cons (- (car own) (car x)) nil)
-            (or (cl-loop for height in agent-ui--glyph-heights
-                         for (width . high) = (size char height)
-                         when (<= high line) return (cons (- width (car x)) height))
-                (cons (- (car own) (car x)) nil))))))))
+               (own (size char))
+               (height (and (> (cdr own) line)
+                            (cl-loop for height in agent-ui--glyph-heights
+                                     when (<= (cdr (size char height)) line) return height)))
+               (pixels (agent-ui--glyph-offset char face height))
+               ;; A `raise''s unit (the height of FACE's font, at HEIGHT):
+               ;; how much higher the line gets with the glyph raised far
+               ;; above it by one more.
+               (unit (and pixels (- (cdr (size char height 3)) (cdr (size char height 2)))))
+               ;; Half a pixel more: Emacs drops a raise's fraction of a pixel.
+               (raise (and pixels (> unit 0) (/ (+ pixels (if (> pixels 0) 0.5 -0.5)) unit))))
+          (list (- (car (if height (size char height) own)) (car x))
+                height
+                (and raise (<= (cdr (size char height raise)) line) raise)))))))
 
 (defun agent-ui--glyph (char face buffer)
   "Return how CHAR with FACE is shown in BUFFER.
 
-How CHAR with FACE is shown in BUFFER: (WIDTH . HEIGHT), as
+How CHAR with FACE is shown in BUFFER: (WIDTH HEIGHT RAISE), as
 `agent-ui--glyph-measure' says, measured once a font."
   (let ((font (list (frame-char-width) (frame-char-height) (face-font 'default))))
     (unless (equal font agent-ui--glyphs-font)
@@ -1682,11 +1727,13 @@ How CHAR with FACE is shown in BUFFER: (WIDTH . HEIGHT), as
 
 (defun agent-ui-even-glyphs (text &optional buffer)
   "TEXT, going into BUFFER (default: the current one), evened out in the GUI:
-a glyph taller than a line drawn smaller, as large as a line holds; what
-follows a glyph of another width than its columns at its column again, the
-space after it (else before it) as much narrower or wider; a narrower one
-with no space beside it padded to its columns.  A copy; TEXT itself in a
-terminal, where a glyph is its cell."
+a glyph taller than a line drawn smaller, as large as a line holds; a
+symbol of another font raised (or lowered) to the middle of the text's
+capitals (`agent-ui--glyph-offset'); what follows a glyph of another width
+than its columns at its column again, the space after it (else before it)
+as much narrower or wider; a narrower one with no space beside it padded
+to its columns.  A copy; TEXT itself in a terminal, where a glyph is its
+cell."
   (if (not (display-graphic-p))
       text
     (let ((text (copy-sequence text))
@@ -1698,13 +1745,14 @@ terminal, where a glyph is its cell."
         (let ((char (aref text pos)))
           (unless (get-text-property pos 'display text)
             (pcase-let* ((columns (* cw (char-width char)))
-                         (`(,width . ,height) (agent-ui--glyph char (get-text-property pos 'face text) buffer))
+                         (`(,width ,height ,raise) (agent-ui--glyph char (get-text-property pos 'face text) buffer))
                          (delta (- columns width))
                          (space (and (/= delta 0)
                                      (cond ((agent-ui--plain-space-p text (1+ pos)) (1+ pos))
                                            ((agent-ui--plain-space-p text (1- pos)) (1- pos)))))
                          (display
                           (delq nil (list (and height `(height ,height))
+                                          (and raise `(raise ,raise))
                                           ;; Its own list: `min-width' tells
                                           ;; its ranges apart by it.
                                           (and (not space) (> delta 0)
