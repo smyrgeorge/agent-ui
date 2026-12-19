@@ -82,6 +82,18 @@
 ;; No test sees the user's Agent UI session.
 (setenv "AGENT_UI_SESSION" nil)
 
+;; A test's server leaves nothing to stop as this Emacs exits.
+;; `server-start' puts `server-force-stop' on `kill-emacs-hook', and
+;; nothing takes it off: run once the test's `let' of `server-name' and
+;; `server-socket-dir' is over, it stops the server their global values
+;; name, and deletes its socket when it doesn't answer at once (an Emacs
+;; busy): the user's, were this Emacs's socket folder theirs.  A test
+;; stops its server itself.
+(require 'server)
+(advice-add 'server-start :after
+            (lambda (&rest _) (remove-hook 'kill-emacs-hook #'server-force-stop))
+            '((name . agent-ui-test-server-start)))
+
 (add-to-list 'load-path agent-ui-test-root)
 (require 'agent-ui)
 ;; Its parts, loaded with agent-shell or when first used otherwise.

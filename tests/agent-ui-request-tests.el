@@ -517,6 +517,16 @@ its reply with the report (agent-ui-bug.el, the filing stood in for)."
         (should (string-match-p "agent-ui show \\[JSON\\]" (cdr run))))
       (should (= (car (agent-ui-test-aur-run nil)) 2)))))
 
+(ert-deftest agent-ui-request/a-test-s-server-leaves-nothing-for-exit ()
+  "A test's server stopped, nothing is left to stop as this Emacs exits:
+`server-force-stop' run then would stop the server the global
+`server-name' names in the global `server-socket-dir', deleting its
+socket when it doesn't answer at once."
+  (agent-ui-test-aur-with-server
+    (should server-process))
+  (should-not server-process)
+  (should-not (memq #'server-force-stop kill-emacs-hook)))
+
 (ert-deftest agent-ui-request/the-script-without-emacs ()
   (let ((process-environment (cons "EMACS_SOCKET_NAME=/tmp/no-such-agent-ui-server"
                                    process-environment)))
