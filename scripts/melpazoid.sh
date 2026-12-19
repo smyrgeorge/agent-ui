@@ -26,6 +26,10 @@ command -v python3 >/dev/null || { echo "melpazoid.sh: needs python3" >&2; exit 
 
 # PYTHONHASHSEED: melpazoid writes Package-Requires into its image's setup
 # (_requirements.el) from a set, in another order each run otherwise, and
-# Docker would install MELPA's packages again each time.
+# Docker would install MELPA's packages again each time. Its Docker through
+# scripts/melpazoid-docker.sh: a failing build of its image shows Docker's
+# output and is tried again (a DOCKER given, podman, is the one it runs).
+docker=${DOCKER:-docker}
 LOCAL_REPO="$ROOT" RECIPE="$RECIPE" EXIST_OK=${EXIST_OK:-false} WARN_IS_ERROR=${WARN_IS_ERROR:-true} \
+  MELPAZOID_DOCKER="$docker" DOCKER="$ROOT/scripts/melpazoid-docker.sh" \
   PYTHONHASHSEED=0 make -C "$MELPAZOID"
