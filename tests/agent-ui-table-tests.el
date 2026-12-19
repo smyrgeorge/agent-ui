@@ -867,7 +867,9 @@ text."
     ;; No property of the cell's own string carried into the drawing.
     (should-not (text-property-not-all 0 (length text) 'agent-ui-table-button nil text))
     (let ((at (string-search "⏵" text)))
-      (should (eq (get-text-property at 'face text) 'agent-ui-action))
+      ;; Its icon not underlined, its label underlined.
+      (should (eq (get-text-property at 'face text) 'agent-ui-action-icon))
+      (should (eq (get-text-property (+ at 2) 'face text) 'agent-ui-action))
       (should (eq (get-text-property (+ at 8) 'face text) 'agent-ui-action))
       (should-not (get-text-property (1- at) 'face text))
       (should (equal (get-text-property at 'help-echo text)
@@ -972,7 +974,10 @@ without them."
     (let ((show (string-search "⏵ Show" text))
           (comment (string-search "⏵ ✎" text))
           (dismiss (string-search "⏵ ✕" text)))
-      (dolist (at (list show (+ show 5) comment (1+ comment) dismiss))
+      ;; Each its icon not underlined, its label underlined.
+      (dolist (at (list show (1+ show) comment (1+ comment) dismiss))
+        (should (eq (get-text-property at 'face text) 'agent-ui-action-icon)))
+      (dolist (at (list (+ show 2) (+ show 5) (+ comment 2) (+ dismiss 2)))
         (should (eq (get-text-property at 'face text) 'agent-ui-action)))
       ;; Between them: no button.
       (dolist (at (list (+ show 6) (+ show 7)))
@@ -1057,5 +1062,60 @@ the width; in a still picture their labels alone."
   ;; A list of text isn't a cell.
   (should (string-match-p "a cell is text, a number, true, false, null, a button .* or a list of buttons"
                           (agent-ui-test-aue-error '(:type "table" :columns ("A") :rows ((("a" "b"))))))))
+
+(ert-deftest agent-ui-components/table-button-icon-not-underlined ()
+  "A table's button, a row action or a cell (of several too, wrapped): its
+icon and the space after it not underlined (`agent-ui-action-icon'), its
+label underlined (`agent-ui-action'), a click on either pressing it.  All
+underlined, the icon's line was thinner: it was from another font than
+the label's (⏵ from STIX Two Math, beside JetBrains Mono)."
+  (let* ((component '(:type "table" :columns ("Name" "Plan" "Do")
+                      :rows (("alpha" (:button "Plan it" :prompt "Plan {Name}")
+                              ((:button "Show" :prompt "Show {Name}") (:button "Edit" :prompt "Edit {Name}")
+                               (:button "Drop" :prompt "Drop {Name}"))))
+                      :row-actions ((:label "Fix it" :prompt "Fix {Name}"))))
+         (text (agent-ui-render component (agent-ui-context :width 38)))
+         (plain (substring-no-properties text))
+         (pressed nil)
+         (agent-ui-action-function (lambda (prompt _submit) (push prompt pressed))))
+    ;; The cell of three wrapped, its last button on a line of its own.
+    (should (string-match-p "⏵ Show  ⏵ Edit\n.*│ ⏵ Drop" plain))
+    (dolist (label '("Plan it" "Show" "Edit" "Drop" "Fix it"))
+      (let ((at (string-search (concat "⏵ " label) plain)))
+        (should (eq (get-text-property at 'face text) 'agent-ui-action-icon))
+        (should (eq (get-text-property (1+ at) 'face text) 'agent-ui-action-icon))
+        (should (eq (get-text-property (+ at 2) 'face text) 'agent-ui-action))
+        (should (eq (get-text-property (+ at 1 (length label)) 'face text) 'agent-ui-action))
+        (funcall (get-text-property at 'agent-ui-action text))
+        (funcall (get-text-property (+ at 2) 'agent-ui-action text))))
+    (should (equal (reverse pressed)
+                   '("Plan alpha" "Plan alpha" "Show alpha" "Show alpha" "Edit alpha" "Edit alpha"
+                     "Drop alpha" "Drop alpha" "Fix alpha" "Fix alpha")))))
+
+(ert-deftest agent-ui-components/table-button-icon-from-the-frame-s-font ()
+  "In a graphical frame, a table button's icon is a glyph its font has: ▶
+in one with it (JetBrains Mono, whose ⏵ came from another font), ⏵ in one
+without.  A still picture's buttons are their labels alone, as before."
+  (let ((agent-ui--button-icon (make-hash-table :test #'eq :weakness 'key))
+        (component '(:type "table" :columns ("Name" "Plan")
+                     :rows (("alpha" (:button "Plan it" :prompt "Plan {Name}")))
+                     :row-actions ((:label "Fix it" :prompt "Fix {Name}"))))
+        (font 'jetbrains-mono)
+        (face-attribute (symbol-function 'face-attribute)))
+    (cl-letf (((symbol-function 'display-graphic-p) (lambda (&optional _) t))
+              ((symbol-function 'face-attribute)
+               (lambda (face attribute &rest args)
+                 (if (and (eq face 'default) (eq attribute :font))
+                     font
+                   (apply face-attribute face attribute args))))
+              ((symbol-function 'fontp) (lambda (object &optional _) (and (memq object '(jetbrains-mono stix)) t)))
+              ((symbol-function 'font-has-char-p)
+               (lambda (font char &optional _) (or (eq char ?⏵) (eq font 'jetbrains-mono)))))
+      (let ((text (agent-ui-render component (agent-ui-context :width 60 :graphic t))))
+        (should (string-match-p "^ alpha │ ▶ Plan it  ▶ Fix it$" (substring-no-properties text)))
+        (should (eq (get-text-property (string-search "▶" text) 'face text) 'agent-ui-action-icon)))
+      (setq font 'stix)
+      (should (string-match-p "^ alpha │ ⏵ Plan it  ⏵ Fix it$" (agent-ui-test-aue-draw component :graphic t)))
+      (should (string-match-p "^ alpha │ Plan it$" (agent-ui-test-aue-draw component :graphic t :still t))))))
 
 ;;; agent-ui-table-tests.el ends here

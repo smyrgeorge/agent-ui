@@ -835,6 +835,12 @@ above it cut."
 (defface agent-ui-action '((t :inherit link))
   "A component's action: a button putting text into the session's prompt.")
 
+;; Emacs draws an underline as thick as its font says: under an icon of
+;; another font than its label's (⏵ in STIX Two Math, beside JetBrains
+;; Mono), it was thinner.
+(defface agent-ui-action-icon '((t :inherit agent-ui-action :underline nil))
+  "An action's icon, before its label: its colour, not underlined.")
+
 (declare-function agent-ui--act "agent-ui-agent" (prompt submit))
 
 (defvar agent-ui-action-function #'agent-ui--act
@@ -1392,6 +1398,42 @@ argument); HELP said in the echo area."
               'keymap agent-ui-button-map
               'mouse-face 'highlight
               'help-echo (or help "RET: open")))
+
+(defconst agent-ui--button-icons '(?▶ ?⏵)
+  "A button's icons: the first its frame's font has, else the last.")
+
+(defvar agent-ui--button-icon (make-hash-table :test #'eq :weakness 'key)
+  "The icon of each frame's buttons, by frame: (FONT . ICON).
+FONT the frame's default font it was found with.")
+
+(defun agent-ui-button-icon ()
+  "Return the icon before a button's label in the selected frame.
+
+In a graphical frame, the first of `agent-ui--button-icons' its default
+font has, else the last: \"▶\" in JetBrains Mono, \"⏵\" (from another
+font) in one without ▶.  Found once a frame, again when its font changes.
+In a terminal, whose font isn't known, \"⏵\"."
+  (if (not (display-graphic-p))
+      "⏵"
+    (let ((font (face-attribute 'default :font))
+          (found (gethash (selected-frame) agent-ui--button-icon)))
+      (if (and found (equal (car found) font))
+          (cdr found)
+        (cdr (puthash (selected-frame)
+                      (cons font (string (or (and (fontp font)
+                                                  (seq-find (lambda (icon) (font-has-char-p font icon))
+                                                            agent-ui--button-icons))
+                                             (car (last agent-ui--button-icons)))))
+                      agent-ui--button-icon))))))
+
+(defun agent-ui-button-label (label)
+  "Return LABEL after a button's icon, each in its face.
+
+The icon (`agent-ui-button-icon') and the space after it in
+`agent-ui-action-icon', not underlined; LABEL in `agent-ui-action':
+\"⏵ Fix it\", \"Fix it\" underlined.  Made a button with `agent-ui-button'."
+  (concat (propertize (concat (agent-ui-button-icon) " ") 'face 'agent-ui-action-icon)
+          (propertize label 'face 'agent-ui-action)))
 
 (defun agent-ui-button-row (buttons width &optional indent)
   "Lay out BUTTONS as a row of lines.

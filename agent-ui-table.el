@@ -508,7 +508,7 @@ Their prompts filled with its cells (COLUMNS name them)."
    (lambda (action)
      (let ((prompt (agent-ui-table--fill (plist-get action :prompt) columns row))
            (submit (eq (plist-get action :submit) t)))
-       (agent-ui-button (propertize (concat "⏵ " (plist-get action :label)) 'face 'agent-ui-action)
+       (agent-ui-button (agent-ui-button-label (plist-get action :label))
                         (lambda () (funcall agent-ui-action-function prompt submit))
                         (format "RET: %s \"%s\"" (if submit "send" "put into the prompt")
                                 (truncate-string-to-width prompt 60 nil nil "…")))))
@@ -520,16 +520,17 @@ A line break shown as ⏎, a tab as a
 space (they broke the table's lines and its border).  Most have neither: as
 they are (a copy for each, a table's drawing was most of its time in
 collecting garbage).  A button ({\"button\": \"Plan it\", \"prompt\": ...}):
-\"⏵ Plan it\", the button on it (`agent-ui-table--button'); STILL (a still
-picture's, where it does nothing): \"Plan it\".  A list of buttons: theirs,
+\"⏵ Plan it\" (`agent-ui-button-label': its icon not underlined), the
+button on it (`agent-ui-table--button'); STILL (a still picture's, where
+it does nothing): \"Plan it\".  A list of buttons: theirs,
 two spaces apart, each its own on it (`agent-ui-table--buttons'):
 \"⏵ Show  ⏵ ✎\"."
   (cond
    ((agent-ui-table--buttons-p value)
     (mapconcat (lambda (button) (agent-ui-table--cell button still)) value "  "))
    ((and (consp value) (plist-get value :button))
-    (propertize (concat (if still "" "⏵ ") (agent-ui-table--cell (plist-get value :button)))
-                'agent-ui-table-button value))
+    (let ((label (agent-ui-table--cell (plist-get value :button))))
+      (propertize (if still label (agent-ui-button-label label)) 'agent-ui-table-button value)))
    (t (let ((text (agent-ui-cell value)))
         (if (not (string-match-p "[\t\n\r]" text))
             text
@@ -592,7 +593,9 @@ widths, alignments, buttons beside or under)."
          ;; Its rows' buttons: not in a still picture (a snapshot).
          (actions (and (not (plist-get ctx :still)) (plist-get props :row-actions)))
          (actions-width (if actions
-                            (+ 2 (apply #'+ (mapcar (lambda (a) (+ 4 (string-width (plist-get a :label)))) actions)))
+                            (+ 2 (apply #'+ (mapcar (lambda (a) (+ 3 (string-width (agent-ui-button-icon))
+                                                                   (string-width (plist-get a :label))))
+                                                    actions)))
                           0))
          ;; Each cell measured once.
          (measured (mapcar (lambda (row) (mapcar #'string-width row)) rows))
@@ -775,7 +778,16 @@ the whole table, its header, \"no rows yet\" and what's left out too."
                                                for (run-start run-end each) in (agent-ui-table--buttons text)
                                                do (let ((start (+ from 1 left run-start))
                                                         (end (+ from 1 left run-end)))
-                                                    (push (list start end 'face 'agent-ui-action) marks)
+                                                    ;; Its faces, as on its text: its
+                                                    ;; icon's (not underlined), its label's.
+                                                    (let ((pos run-start))
+                                                      (while (< pos run-end)
+                                                        (let ((next (next-single-property-change
+                                                                     pos 'face text run-end)))
+                                                          (push (list (+ from 1 left pos) (+ from 1 left next)
+                                                                      'face (get-text-property pos 'face text))
+                                                                marks)
+                                                          (setq pos next))))
                                                     (dolist (prop (agent-ui-table--button-props
                                                                    (agent-ui-table--fill (plist-get each :prompt) columns cells)
                                                                    (eq (plist-get each :submit) t)

@@ -909,4 +909,52 @@ time it's looked up; undefined, it's forgotten."
                             (agent-ui-error-message
                              (should-error (agent-ui-type "lazy-x") :type 'agent-ui-error))))))
 
+(ert-deftest agent-ui-core/button-icon-from-the-frame-s-font ()
+  "A button's icon: in a graphical frame, the first of ▶ and ⏵ its default
+font has, ⏵ if it has neither; found once a frame, again when its font
+changes.  In a terminal, ⏵.  ⏵ alone was from another font than the label's
+in JetBrains Mono (STIX Two Math), which has ▶."
+  (let ((agent-ui--button-icon (make-hash-table :test #'eq :weakness 'key))
+        (fonts '((jetbrains-mono ?▶ ?⏵) (stix ?⏵) (neither)))
+        (font 'jetbrains-mono)
+        (graphic t)
+        (asked 0)
+        (face-attribute (symbol-function 'face-attribute)))
+    (cl-letf (((symbol-function 'display-graphic-p) (lambda (&optional _) graphic))
+              ((symbol-function 'face-attribute)
+               (lambda (face attribute &rest args)
+                 (if (and (eq face 'default) (eq attribute :font))
+                     font
+                   (apply face-attribute face attribute args))))
+              ((symbol-function 'fontp) (lambda (object &optional _) (and (assq object fonts) t)))
+              ((symbol-function 'font-has-char-p)
+               (lambda (font char &optional _)
+                 (cl-incf asked)
+                 (and (memq char (alist-get font fonts)) t))))
+      (should (equal (agent-ui-button-icon) "▶"))
+      (should (equal (agent-ui-button-icon) "▶"))
+      (should (= asked 1))
+      (setq font 'stix)
+      (should (equal (agent-ui-button-icon) "⏵"))
+      (setq font 'neither)
+      (should (equal (agent-ui-button-icon) "⏵"))
+      (setq font 'jetbrains-mono graphic nil)
+      (should (equal (agent-ui-button-icon) "⏵")))))
+
+(ert-deftest agent-ui-core/button-label-its-icon-not-underlined ()
+  "A button's label after its icon: the icon and the space after it in
+`agent-ui-action-icon', the action's colour without its underline; the
+label in `agent-ui-action', underlined.  Under an icon of another font
+than the label's, the underline was thinner."
+  (let ((label (agent-ui-button-label "Fix it")))
+    (should (equal label "⏵ Fix it"))
+    (should (eq (get-text-property 0 'face label) 'agent-ui-action-icon))
+    (should (eq (get-text-property 1 'face label) 'agent-ui-action-icon))
+    (should (eq (get-text-property 2 'face label) 'agent-ui-action))
+    (should (eq (get-text-property 7 'face label) 'agent-ui-action)))
+  ;; The action's colour (its face's, inherited), its underline not.
+  (should (eq (face-attribute 'agent-ui-action-icon :inherit) 'agent-ui-action))
+  (should (face-attribute 'agent-ui-action :underline nil t))
+  (should-not (face-attribute 'agent-ui-action-icon :underline nil t)))
+
 ;;; agent-ui-core-tests.el ends here
