@@ -55,11 +55,10 @@ melpazoid:
 checkdoc:
 	$(BATCH) -l scripts/checkdoc-batch.el $(ELS)
 
+# The tests, out of reach of the user's Emacs server: in a socket folder
+# of their own, the user's watched (scripts/test.sh).
 test:
-	$(BATCH) -L tests $(addprefix -L ,$(wildcard $(TEST_DEPS))) \
-	  --eval '(setq ert-load-file-name "test-results")' \
-	  $(addprefix --load ,$(TEST_FILES)) \
-	  -f ert-run-tests-batch-and-exit
+	scripts/test.sh $(BATCH) -L tests $(addprefix -L ,$(wildcard $(TEST_DEPS))) -- $(TEST_FILES)
 
 # The built-in types' entries in the catalog, written to agent-ui-catalog.el
 # (scripts/catalog.el): run after changing a type; a test checks it.

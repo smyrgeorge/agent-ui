@@ -283,8 +283,15 @@ make test   # every test, in emacs -Q --batch
 make test TEST_FILES="tests/agent-ui-test-helper.el tests/agent-ui-table-tests.el"   # one file's
 ```
 
+`make test` runs `scripts/test.sh`, which keeps the tests out of reach of your Emacs server. Their Emacs gets an
+`XDG_RUNTIME_DIR` and a `TMPDIR` of its own (where Emacs puts its server's socket and `emacsclient` looks for it), and
+no `EMACS_SOCKET_NAME`. A test that starts a server binds `server-socket-dir` to a temp folder of its own too. If your
+socket (`server`, in `$TMPDIR/emacsUID/` or `$XDG_RUNTIME_DIR/emacs/`) was deleted or made anew during the run, the run
+fails and says so: `M-x server-start` makes it again.
+
 Run the tests in batch, not in your own Emacs: the test helper points `user-emacs-directory` and
-`temporary-file-directory` at a temp folder and advises image functions, which you don't want in your session.
+`temporary-file-directory` at a temp folder and advises image functions and `server-start`, which you don't want in
+your session.
 
 ## Documentation
 
