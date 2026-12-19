@@ -161,4 +161,12 @@ now (doom-ht6.111)."
     (should (equal (agent-ui-test-aue-draw back) (agent-ui-test-aue-draw component)))
     (should (equal (plist-get (agent-ui-check "todo" back) :changes) (plist-get component :changes)))))
 
+(ert-deftest agent-ui-components/todo-button-icon-not-underlined ()
+  "Send your changes: its icon not underlined, its label underlined, a
+click on either pressing it (`agent-ui-test-button')."
+  (agent-ui-test-button (agent-ui-render '(:type "todo" :items ("Fix the parser")
+                                           :changes ((:label "Fix the parser" :change "done")))
+                                         (agent-ui-context :width 60))
+                        "Send your changes (1)"))
+
 ;;; agent-ui-todo-tests.el ends here

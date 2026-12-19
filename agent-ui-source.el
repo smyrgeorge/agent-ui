@@ -841,13 +841,13 @@ What it runs (or reads) whole, then Allow, Allow all here and Deny
        (propertize (if width (agent-ui-wrap question width) question) 'face 'agent-ui-warning)
        "\n"
        (agent-ui-button-row
-        (list (agent-ui-button (propertize "⏵ Allow" 'face 'agent-ui-action)
+        (list (agent-ui-button (agent-ui-button-label "Allow")
                                (lambda () (agent-ui-source--answer canvas id state 'one))
                                "RET: run it, and the same again in this canvas, unasked")
-              (agent-ui-button (propertize "⏵ Allow all here" 'face 'agent-ui-action)
+              (agent-ui-button (agent-ui-button-label "Allow all here")
                                (lambda () (agent-ui-source--answer canvas id state 'all))
                                "RET: run it, and every source the agent gives this canvas, unasked")
-              (agent-ui-button (propertize "⏵ Deny" 'face 'agent-ui-action)
+              (agent-ui-button (agent-ui-button-label "Deny")
                                (lambda () (agent-ui-source--answer canvas id state nil))
                                "RET: don't run it (the agent sees it in its source's error)"))
         width)))))

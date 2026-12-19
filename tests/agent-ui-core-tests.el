@@ -602,7 +602,9 @@ time killing them.  The same image as `svg-image' makes."
                                               (:label "Log" :prompt "Show me the log" :submit t)))
                                   (agent-ui-context))))
       (should (equal (substring-no-properties text) "T\nbody\n⏵ Retry   ⏵ Log"))
-      (should (eq (get-text-property (string-search "⏵ Retry" text) 'face text) 'agent-ui-action))
+      ;; Each its icon not underlined, its label underlined.
+      (agent-ui-test-button text "Retry")
+      (agent-ui-test-button text "Log")
       (should (string-match-p "put into the prompt \"Run the failing"
                               (get-text-property (string-search "⏵ Retry" text) 'help-echo text)))
       ;; Pressed: its prompt, sent or not, in the button's buffer.
@@ -956,5 +958,15 @@ than the label's, the underline was thinner."
   (should (eq (face-attribute 'agent-ui-action-icon :inherit) 'agent-ui-action))
   (should (face-attribute 'agent-ui-action :underline nil t))
   (should-not (face-attribute 'agent-ui-action-icon :underline nil t)))
+
+(ert-deftest agent-ui-core/button-label-in-a-face-of-its-own ()
+  "A button's label in a face of its own (a risky confirm's, in
+`agent-ui-error'): the label in it, the icon in it too, not underlined."
+  (let ((label (agent-ui-button-label "Delete" 'agent-ui-error)))
+    (should (equal label "⏵ Delete"))
+    (should (equal (get-text-property 0 'face label) '((:underline nil) agent-ui-error)))
+    (should (equal (get-text-property 1 'face label) '((:underline nil) agent-ui-error)))
+    (should (eq (get-text-property 2 'face label) 'agent-ui-error))
+    (should (eq (get-text-property 7 'face label) 'agent-ui-error))))
 
 ;;; agent-ui-core-tests.el ends here

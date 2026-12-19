@@ -271,7 +271,7 @@ It was waiting.  One of `agent-ui--removed-handlers'."
                  (unless (plist-get props :live)
                    (list (agent-ui-button-row
                           (list (agent-ui-button
-                                 (propertize "⏵ Set" 'face 'agent-ui-action)
+                                 (agent-ui-button-label "Set")
                                  (lambda ()
                                    (funcall agent-ui-action-function
                                             (format "Answer to slider %s (%s): %s" (plist-get ctx :id)

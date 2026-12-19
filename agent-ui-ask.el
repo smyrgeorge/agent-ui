@@ -190,10 +190,10 @@ PROPS is the component's props, CTX its context."
 (defun agent-ui-ask-all-none-buttons (ctx items)
   "Return the All and None buttons, a list, in context CTX.
 All picks every one of ITEMS, None picks none."
-  (list (agent-ui-button (propertize "⏵ All" 'face 'agent-ui-action)
+  (list (agent-ui-button (agent-ui-button-label "All")
                          (lambda () (agent-ui-ask-change ctx (list :selected items)))
                          "RET: pick them all")
-        (agent-ui-button (propertize "⏵ None" 'face 'agent-ui-action)
+        (agent-ui-button (agent-ui-button-label "None")
                          (lambda () (agent-ui-ask-change ctx (list :selected nil)))
                          "RET: pick none")))
 
@@ -234,12 +234,14 @@ each picked item answers)."
             "")))
 
 (cl-defun agent-ui-ask-answer-button (props ctx &key what question (answers (plist-get props :selected))
-                                            (label "⏵ Answer"))
+                                            (label "Answer"))
   "Return the Answer button (LABEL) for PROPS in context CTX.
-Nothing picked nor noted, said; else the answer \(`agent-ui-ask-answer-text'
-of WHAT, QUESTION, ANSWERS and the note) into the session's prompt, sent
-at once (an answer goes straight to the agent); then the component answered
-\(locked).  The component's actions after it, on its row \(CTX's :actions:
+LABEL after a button's icon (`agent-ui-button-label'): \"Answer\" is drawn
+\"⏵ Answer\".  Nothing picked nor noted, said; else the answer
+\(`agent-ui-ask-answer-text' of WHAT, QUESTION, ANSWERS and the note)
+into the session's prompt, sent at once (an answer goes straight to the
+agent); then the component answered \(locked).  The component's actions
+after it, on its row \(CTX's :actions:
 `agent-ui--actions-beside-answer-p')."
   (agent-ui-footer
    (concat
@@ -252,7 +254,7 @@ at once (an answer goes straight to the agent); then the component answered
   "Return the Answer button alone (see `agent-ui-ask-answer-button').
 PROPS, CTX, WHAT, QUESTION, ANSWERS and LABEL are as there."
   (agent-ui-button
-   (propertize label 'face 'agent-ui-action)
+   (agent-ui-button-label label)
    (lambda ()
      (unless (or answers (plist-get props :note-text))
        (user-error "Choose an option first"))
@@ -315,7 +317,7 @@ order (what's picked answered so)."
                   (cons (agent-ui-ask-answer-button props ctx
                                                     :what (plist-get ctx :id) :question (plist-get select :question)
                                                     :answers answers
-                                                    :label (format "⏵ Answer (%d chosen)" (length answers)))
+                                                    :label (format "Answer (%d chosen)" (length answers)))
                         (and (agent-ui-ask-multiple-p select) (agent-ui-ask-all-none-buttons ctx all)))
                   width " "))))))))
 
@@ -479,13 +481,12 @@ picture); once sent, saying so.  Led by a newline."
      (t (concat "\n"
                 (agent-ui-button-row
                  (list (agent-ui-button
-                        (propertize (format "⏵ Send the review (%s)" (funcall count (length comments)))
-                                    'face 'agent-ui-action)
+                        (agent-ui-button-label (format "Send the review (%s)" (funcall count (length comments))))
                         (lambda ()
                           (funcall agent-ui-action-function (agent-ui-review-text (plist-get ctx :id) comments) t)
                           (agent-ui-ask-change ctx (list :answered (funcall count (length comments)))))
                         "RET: send the review to the agent")
-                       (agent-ui-button (propertize "⏵ Discard" 'face 'agent-ui-action)
+                       (agent-ui-button (agent-ui-button-label "Discard")
                                         (lambda () (agent-ui-ask-change ctx (list :comments nil)))
                                         "RET: drop its comments"))
                  (plist-get ctx :width) " ")))))))

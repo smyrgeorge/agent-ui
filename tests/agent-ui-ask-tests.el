@@ -375,4 +375,20 @@ button."
       (should (get-text-property (1- (length cut)) 'agent-ui-action cut)))
     (should (equal (agent-ui-button-row nil 10) ""))))
 
+(ert-deftest agent-ui-ask/button-icons-not-underlined ()
+  "Answer, All, None (a select's), Answer (a choice's), Send the review and
+Discard: each its icon not underlined, its label underlined, a click on
+either pressing it (`agent-ui-test-button')."
+  (let ((ctx (agent-ui-context :width 60 :id "x")))
+    (dolist (case '(((:type "table" :columns ("Name") :rows (("a") ("b"))
+                      :select (:question "Which?" :multiple t))
+                     "Answer (0 chosen)" "All" "None")
+                    ((:type "choice" :question "Which?" :options ("A" "B"))
+                     "Answer")
+                    ((:type "code" :code "int x;" :comments ((:line 1 :text "why?")))
+                     "Send the review (1 comment)" "Discard")))
+      (let ((text (agent-ui-render (car case) ctx)))
+        (dolist (label (cdr case))
+          (agent-ui-test-button text label))))))
+
 ;;; agent-ui-ask-tests.el ends here

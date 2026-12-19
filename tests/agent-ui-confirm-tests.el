@@ -140,4 +140,17 @@ on: c there says so, writing nothing to the confirm (doom-ht6.67)."
       (search-forward "x = 1")
       (should-not (get-text-property (1- (point)) 'agent-ui-line)))))
 
+(ert-deftest agent-ui-components/confirm-button-icons-not-underlined ()
+  "A confirm's buttons: each icon not underlined, its label underlined, a
+click on either pressing it (`agent-ui-test-button').  A risky one's
+Proceed in red, its icon too, not underlined."
+  (let ((text (agent-ui-render '(:type "confirm" :question "Deploy?" :proceed "Deploy" :cancel "Not now")
+                               (agent-ui-context :width 60))))
+    (agent-ui-test-button text "Deploy")
+    (agent-ui-test-button text "Not now"))
+  (let ((text (agent-ui-render '(:type "confirm" :question "Push?" :danger "high" :word "main")
+                               (agent-ui-context :width 60))))
+    (agent-ui-test-button text "Proceed" 'agent-ui-error)
+    (agent-ui-test-button text "Cancel")))
+
 ;;; agent-ui-confirm-tests.el ends here

@@ -623,10 +623,10 @@ text's colour until it's answered."
                                   'face 'agent-ui-muted)
                       (agent-ui-ask-note-button props ctx)
                       (agent-ui-button-row
-                       (list (agent-ui-button (propertize "⏵ Approve" 'face 'agent-ui-action)
+                       (list (agent-ui-button (agent-ui-button-label "Approve")
                                               (lambda () (agent-ui-steps--approved props ctx))
                                               "RET: approve the plan as it is now")
-                             (agent-ui-button (propertize "⏵ Reject" 'face 'agent-ui-action)
+                             (agent-ui-button (agent-ui-button-label "Reject")
                                               (lambda () (agent-ui-steps--rejected props ctx))
                                               "RET: reject it, saying why"))
                        width))))))

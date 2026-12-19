@@ -110,11 +110,10 @@ word to type: asked first, a wrong one refused."
                 (let ((buttons
                        ;; Broken between them to the width (`agent-ui-button-row').
                        (agent-ui-button-row
-                        (list (agent-ui-button (propertize (concat "⏵ " (plist-get props :proceed))
-                                                           'face (if high 'agent-ui-error 'agent-ui-action))
+                        (list (agent-ui-button (agent-ui-button-label (plist-get props :proceed) (and high 'agent-ui-error))
                                                (lambda () (agent-ui-confirm--answer props ctx "proceed"))
                                                (if word (format "RET: type %s, then proceed" word) "RET: proceed"))
-                              (agent-ui-button (propertize (concat "⏵ " (plist-get props :cancel)) 'face 'agent-ui-action)
+                              (agent-ui-button (agent-ui-button-label (plist-get props :cancel))
                                                (lambda () (agent-ui-confirm--answer props ctx "cancel"))
                                                "RET: cancel"))
                         width))

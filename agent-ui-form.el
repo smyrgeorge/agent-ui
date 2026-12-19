@@ -231,7 +231,7 @@ as true / false, an empty one null)."
        (t
         (let ((canvas (current-buffer))
               (id (plist-get ctx :id)))
-          (list (concat " " (agent-ui-button (propertize "⏵ Fill in" 'face 'agent-ui-action)
+          (list (concat " " (agent-ui-button (agent-ui-button-label "Fill in")
                                              (lambda () (agent-ui-form-open canvas id))
                                              "RET: fill the form in, in a buffer of its own")))))))
      "\n")))

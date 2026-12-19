@@ -493,4 +493,12 @@ not each frame; the steps drawn as they would be whole (doom-ht6.113)."
       (should (agent-ui-test-aue--same-drawing-p (agent-ui-test-aue--region "s")
                                                  (agent-ui-test-aue--drawn-whole "s"))))))
 
+(ert-deftest agent-ui-components/steps-button-icons-not-underlined ()
+  "A plan to approve: Approve and Reject, each its icon not underlined, its
+label underlined, a click on either pressing it (`agent-ui-test-button')."
+  (let ((text (agent-ui-render '(:type "steps" :steps ("Fix the parser") :approve t)
+                               (agent-ui-context :width 60))))
+    (agent-ui-test-button text "Approve")
+    (agent-ui-test-button text "Reject")))
+
 ;;; agent-ui-steps-tests.el ends here

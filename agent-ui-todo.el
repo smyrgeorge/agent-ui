@@ -231,8 +231,7 @@ Sent at once, as CTX says; then cleared."
                                                     "RET: add an item")))
                  (when changes
                    (list (concat " " (agent-ui-button
-                                      (propertize (format "⏵ Send your changes (%d)" (length changes))
-                                                  'face 'agent-ui-action)
+                                      (agent-ui-button-label (format "Send your changes (%d)" (length changes)))
                                       (lambda () (agent-ui-todo--send props ctx))
                                       "RET: tell the agent what you changed"))))))))
      "\n")))

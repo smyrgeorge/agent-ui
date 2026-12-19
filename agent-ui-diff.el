@@ -349,16 +349,16 @@ by a newline.  SHOWN: the hunks drawn (or t, all)."
               "\n"
               (agent-ui-button-row
                (list
-                (agent-ui-button (propertize (format "⏵ Send (%s)" (agent-ui-diff--counted accepted rejected
-                                                                                           (plist-get props :comments)
-                                                                                           unseen))
-                                             'face 'agent-ui-action)
+                (agent-ui-button (agent-ui-button-label
+                                  (format "Send (%s)" (agent-ui-diff--counted accepted rejected
+                                                                              (plist-get props :comments)
+                                                                              unseen)))
                                  (lambda () (agent-ui-diff--send props ctx files shown))
                                  "RET: tell the agent which hunks to apply")
-                (agent-ui-button (propertize "⏵ Accept all" 'face 'agent-ui-action)
+                (agent-ui-button (agent-ui-button-label "Accept all")
                                  (lambda () (agent-ui-ask-change ctx (list :rejected nil)))
                                  "RET: accept every hunk")
-                (agent-ui-button (propertize "⏵ Reject all" 'face 'agent-ui-action)
+                (agent-ui-button (agent-ui-button-label "Reject all")
                                  (lambda ()
                                    (agent-ui-ask-change
                                     ctx (list :rejected (mapcar (lambda (h) (list :file (car h) :hunk (cadr h)))

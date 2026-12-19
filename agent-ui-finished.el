@@ -187,7 +187,7 @@ canvas staying (`agent-ui-footer-functions')."
         (setq said (format "%s in %ds" (capitalize verb) (cdr counting))))
       (agent-ui-button-row
        (list (concat (propertize "✓ " 'face 'agent-ui-success) (propertize said 'face 'agent-ui-muted))
-             (agent-ui-button (propertize "⏵ Keep" 'face 'agent-ui-action)
+             (agent-ui-button (agent-ui-button-label "Keep")
                               (lambda () (agent-ui-keep-finished id))
                               "RET: keep it, not closed"))
        width))))

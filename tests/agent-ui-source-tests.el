@@ -816,6 +816,10 @@ refused; t: run.  Lisp's own, unasked."
             (should (string-search "⏸ The agent asks Emacs to run, in" text))
             (should (string-search marker (string-replace "\n" "" text)))
             (should (string-match-p "⏵ Allow +⏵ Allow all here +⏵ Deny" text)))
+          ;; Each its icon not underlined, its label underlined.
+          (let ((text (with-current-buffer canvas (buffer-string))))
+            (dolist (label '("Allow" "Allow all here" "Deny"))
+              (agent-ui-test-button text label)))
           (accept-process-output nil 0.2)
           (should-not (file-exists-p marker))
           ;; Allowed: run, the question gone.

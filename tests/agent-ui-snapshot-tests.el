@@ -338,6 +338,21 @@ value t)."
   ;; Plain text: as it is.
   (should (equal (agent-ui-ansi "plain\nlines") "plain\nlines")))
 
+(ert-deftest agent-ui-snapshot/ansi-a-button-s-icon-in-its-face-s-colour ()
+  "A button in a face of its own (a risky confirm's, `agent-ui-error'): its
+icon in that face's colour too, not underlined.  A plist inheriting the
+face would have lost it: a plist's own colours are read, not what it
+inherits."
+  (let ((face-attribute (symbol-function 'face-attribute)))
+    (cl-letf (((symbol-function 'face-attribute)
+               (lambda (face attribute &rest args)
+                 (cond ((and (eq face 'agent-ui-error) (eq attribute :foreground)) "#ff6c6b")
+                       ((and (eq face 'agent-ui-error) (eq attribute :weight)) 'normal)
+                       ((and (eq face 'default) (memq attribute '(:foreground :background))) "unspecified")
+                       (t (apply face-attribute face attribute args))))))
+      (should (equal (agent-ui-ansi (agent-ui-button-label "Delete" 'agent-ui-error))
+                     "\e[38;2;255;108;107m⏵ \e[0m\e[38;2;255;108;107mDelete\e[0m")))))
+
 (ert-deftest agent-ui-snapshot/render-ansi ()
   (agent-ui-test-aush
     (let ((component '(:type "chart" :kind "bar" :labels ("a") :values (3) :title "T")))

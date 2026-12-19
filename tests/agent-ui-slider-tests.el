@@ -152,4 +152,11 @@ point's; no label: value); removed before it rests, nothing sent
   (should (string-match-p "step must be above 0" (agent-ui-test-aue-error '(:type "slider" :min 0 :max 1 :step 0))))
   (should (string-match-p "value 12 is outside 0 to 10" (agent-ui-test-aue-error '(:type "slider" :min 0 :max 10 :value 12)))))
 
+(ert-deftest agent-ui-components/slider-button-icon-not-underlined ()
+  "Set: its icon not underlined, its label underlined, a click on either
+pressing it (`agent-ui-test-button')."
+  (agent-ui-test-button (agent-ui-render '(:type "slider" :label "Timeout" :min 0 :max 120 :value 30)
+                                         (agent-ui-context :width 40))
+                        "Set"))
+
 ;;; agent-ui-slider-tests.el ends here

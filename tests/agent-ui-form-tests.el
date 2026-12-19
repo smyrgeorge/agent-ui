@@ -295,4 +295,9 @@ its name, unless it fits whole beside it."
     (should (equal (agent-ui-test-aue-draw '(:type "image" :file "/tmp/aui-0ej/missing.png" :alt "After the fix"))
                    "▣ /tmp/aui-0ej/missing.png  After the fix  (not found)"))))
 
+(ert-deftest agent-ui-components/form-button-icon-not-underlined ()
+  "Fill in: its icon not underlined, its label underlined, a click on
+either pressing it (`agent-ui-test-button')."
+  (agent-ui-test-button (agent-ui-render agent-ui-test-aue-ticket (agent-ui-context :width 60)) "Fill in"))
+
 ;;; agent-ui-form-tests.el ends here

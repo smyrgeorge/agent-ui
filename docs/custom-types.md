@@ -94,9 +94,9 @@ when a dial is first used:
   SECONDS otherwise, counting up or down: what an `:animated` function returns for a time it shows.
 - Faces: `agent-ui-accent`, `agent-ui-muted`, `agent-ui-success`, `agent-ui-warning`, `agent-ui-error`, and `bold`.
 - Buttons: `(agent-ui-button TEXT ACTION [HELP])` makes text a button that `RET` or a click presses,
-  `(agent-ui-button-label LABEL)` is its text, LABEL after a button's icon (`▶` in a graphical frame whose font has
-  it, else `⏵`) and only LABEL underlined, and `(agent-ui-button-row BUTTONS WIDTH)` lays buttons out on lines no
-  wider than WIDTH.
+  `(agent-ui-button-label LABEL [FACE])` is its text, LABEL after a button's icon (`▶` in a graphical frame whose
+  font has it, else `⏵`) and only LABEL underlined (FACE, a colour of its own such as `agent-ui-error`, for both),
+  and `(agent-ui-button-row BUTTONS WIDTH)` lays buttons out on lines no wider than WIDTH.
 - Badges: `(agent-ui-pill LABEL CTX :face F :filled t :count N)` is a rounded tag, and
   `(agent-ui-pie FRACTION CTX FACE)` shows a fraction as a pie. In a terminal they're text (`[bug 3]`, `◑`); in a
   graphical frame, an SVG of the same width shows over that text, in the theme's colours.

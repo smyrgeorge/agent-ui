@@ -247,6 +247,7 @@ own if need be, never wider than the width (35 columns at 24: Keep cut off)."
     (dolist (width '(24 39 60))
       (let ((line (agent-ui--closing-footer "p" width)))
         (should (cl-every (lambda (l) (<= (string-width l) width)) (split-string line "\n")))
-        (should (get-text-property (string-search "⏵ Keep" line) 'agent-ui-action line))))))
+        ;; Its icon not underlined, its label underlined.
+        (agent-ui-test-button line "Keep")))))
 
 ;;; agent-ui-finished-tests.el ends here

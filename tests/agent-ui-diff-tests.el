@@ -427,4 +427,13 @@ so.  It sent them as accepted, the agent applying changes nobody saw."
   (should (string-match-p "rejected is"
                           (agent-ui-test-aue-error '(:type "diff" :diff "" :accept t :rejected ((:file "a")))))))
 
+(ert-deftest agent-ui-components/diff-button-icons-not-underlined ()
+  "A diff to accept: Send, Accept all and Reject all, each its icon not
+underlined, its label underlined, a click on either pressing it
+\(`agent-ui-test-button')."
+  (let ((text (agent-ui-render (list :type "diff" :accept t :diff agent-ui-test-aue-two-hunks)
+                               (agent-ui-context :width 80))))
+    (dolist (label '("Send (2 accepted, 0 rejected)" "Accept all" "Reject all"))
+      (agent-ui-test-button text label))))
+
 ;;; agent-ui-diff-tests.el ends here

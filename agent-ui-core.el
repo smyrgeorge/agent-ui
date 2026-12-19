@@ -907,7 +907,7 @@ or sends, after its own :help."
       (lambda (action)
         (let ((prompt (plist-get action :prompt))
               (submit (eq (plist-get action :submit) t)))
-          (agent-ui-button (propertize (concat "⏵ " (plist-get action :label)) 'face 'agent-ui-action)
+          (agent-ui-button (agent-ui-button-label (plist-get action :label))
                            (lambda () (funcall agent-ui-action-function prompt submit))
                            (agent-ui-action-help prompt submit (plist-get action :help)))))
       actions)
@@ -1426,14 +1426,20 @@ In a terminal, whose font isn't known, \"⏵\"."
                                              (car (last agent-ui--button-icons)))))
                       agent-ui--button-icon))))))
 
-(defun agent-ui-button-label (label)
+(defun agent-ui-button-label (label &optional face)
   "Return LABEL after a button's icon, each in its face.
 
 The icon (`agent-ui-button-icon') and the space after it in
 `agent-ui-action-icon', not underlined; LABEL in `agent-ui-action':
-\"⏵ Fix it\", \"Fix it\" underlined.  Made a button with `agent-ui-button'."
-  (concat (propertize (concat (agent-ui-button-icon) " ") 'face 'agent-ui-action-icon)
-          (propertize label 'face 'agent-ui-action)))
+\"⏵ Fix it\", \"Fix it\" underlined.  FACE, a button's own colour
+\(`agent-ui-error': a risky one's), for both: LABEL in FACE, the icon in
+FACE not underlined.  Made a button with `agent-ui-button'."
+  (concat (propertize (concat (agent-ui-button-icon) " ")
+                      ;; A face list, not (:inherit FACE ...): a snapshot
+                      ;; and --ansi read a plist's own colours, not what it
+                      ;; inherits.
+                      'face (if face (list '(:underline nil) face) 'agent-ui-action-icon))
+          (propertize label 'face (or face 'agent-ui-action))))
 
 (defun agent-ui-button-row (buttons width &optional indent)
   "Lay out BUTTONS as a row of lines.

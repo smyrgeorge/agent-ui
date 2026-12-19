@@ -216,6 +216,28 @@ Else all of it as one, its SKILL.md then its references (by name)."
         (insert-file-contents f))
       (buffer-string))))
 
+(defun agent-ui-test-button (text label &optional face)
+  "Check the button LABEL on TEXT (a drawing, or a canvas's text).
+Its icon and the space after it in `agent-ui-action-icon', not underlined,
+LABEL in `agent-ui-action' (FACE, a button's own colour: LABEL in it, the
+icon in it not underlined); the icon, the space and LABEL one button, a
+click on any pressing it.  Return its action.  All underlined, the line
+under the icon was thinner: ⏵ is from another font than the label's."
+  (let* ((at (or (string-search (concat (agent-ui-button-icon) " " label) text)
+                 (ert-fail (list "No button" label (substring-no-properties text)))))
+         (action (get-text-property at 'agent-ui-action text))
+         (end (+ at 1 (length label))))
+    (should (functionp action))
+    (dolist (i (list at (1+ at)))
+      (should (equal (list label i (get-text-property i 'face text))
+                     (list label i (if face (list '(:underline nil) face) 'agent-ui-action-icon)))))
+    (dolist (i (list (+ at 2) end))
+      (should (equal (list label i (get-text-property i 'face text))
+                     (list label i (or face 'agent-ui-action)))))
+    (dolist (i (list (1+ at) (+ at 2) end))
+      (should (eq (get-text-property i 'agent-ui-action text) action)))
+    action))
+
 (defun agent-ui-test-fresh (form)
   "FORM's value, read, from a fresh Emacs (batch, this one's load path).
 Agent UI loaded, its mode on, before FORM: as at Emacs's start."
