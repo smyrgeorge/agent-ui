@@ -101,6 +101,17 @@ most; more than 500 nodes or 5000 edges refused).
 agent-ui show '{"id":"deps","type":"graph","title":"Modules","nodes":["lexer","parser",{"id":"checker","status":"error"},"codegen"],"edges":[["lexer","parser"],["parser","checker"],["parser","codegen"],["checker","codegen"]]}'
 ```
 
+**Groups**, for a graph with sub-graphs (a project's flows, modules by layer): `groups` are `{"id", "label", "status",
+"count", "nodes", "groups"}`, up to 4 deep, each a titled border around its nodes. An edge's end is a node, in a group
+or not, or a group's id; no two share an id. The user folds a group to one box (`RET`, a click), its `count` in it, its
+nodes' edges going to the box. `folded` lists those folded at the start: leave it out of an `update`, and what the user
+folded stays. Append a group or a node whose id is there to change its status, label or count.
+
+```sh
+agent-ui show '{"id":"flows","type":"graph","title":"Flows","direction":"down","folded":["docs"],"groups":[{"id":"ticket","nodes":["build","review","publish"]},{"id":"docs","count":3,"nodes":["write","check"]}],"edges":[["build","review"],{"from":"review","to":"build","label":"changes"},["review","publish"],["write","check"],["publish","docs"]]}'
+agent-ui append flows '{"nodes":[{"id":"review","status":"active"}],"groups":[{"id":"docs","count":4}]}'
+```
+
 ### `tags`
 
 A row of chips: a project's labels, a run's statuses, the filters in use, the versions involved. `tags` are labels,

@@ -42,7 +42,7 @@ To show:
 - `heatmap`: a grid coloured by value or state
 - `timeline`: tasks as bars on a time axis
 - `countdown`: time elapsed or left, ticking
-- `graph`: nodes and edges, laid out for you
+- `graph`: nodes and edges, laid out for you, in groups that fold
 - `mermaid`: a Mermaid diagram
 - `diff`: changes, by file and hunk
 - `code`: a snippet, with notes on marked lines

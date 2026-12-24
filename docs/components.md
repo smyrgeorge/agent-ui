@@ -23,7 +23,7 @@ component shows something that can be opened (a file, an image, a page), `RET` o
 | [`files`](#files) | Files with their state and counts, flat or as a tree. |
 | [`form`](#form) | Several fields you fill in together. |
 | [`gauge`](#gauge) | One value against its range, thresholds and target. |
-| [`graph`](#graph) | Nodes and edges, laid out by Agent UI itself. |
+| [`graph`](#graph) | Nodes and edges, in groups that fold, laid out by Agent UI itself. |
 | [`heatmap`](#heatmap) | A grid of cells coloured by value or state. |
 | [`html`](#html) | A web page as a card: its title and the start of its text. |
 | [`image`](#image) | An image file, or one from a URL. |
@@ -279,12 +279,28 @@ Nodes and edges, laid out in layers by Agent UI itself (no Graphviz needed). Nod
 "status"}`, with `status` `ok`, `error`, `warning` or `active` colouring a node; edges are `[from, to]` or `{"from",
 "to", "label"}`. In a graphical frame, boxes and curved arrows, left to right or, with `"direction": "down"`,
 downwards, shrunk to fit; in a pane too narrow, laid out downwards, or as text. As text, each node lists its arrows.
-At most `agent-ui-max-rows` nodes (500) and ten times as many edges.
+At most `agent-ui-max-rows` nodes (500), groups counted, and ten times as many edges.
 
 ```json
 {"id": "modules", "type": "graph", "title": "Modules",
  "nodes": ["lexer", "parser", {"id": "checker", "status": "error"}, "codegen"],
  "edges": [["lexer", "parser"], ["parser", "checker"], ["parser", "codegen"], ["checker", "codegen"]]}
+```
+
+`groups` hold nodes, and other groups, up to 4 deep: `{"id", "label", "status", "count", "nodes", "groups"}`. A group is
+a titled border around its nodes. As text, they're listed under its label, and a target in another group is named with
+it (`ticket › build`). An edge goes to or from a node in a group, or the group itself, by its `id`: a node's and a
+group's ids are all different. `RET` or a click on a group folds it to one box, with its `count` if it has one, and the
+edges of its nodes go to that box. Again, it unfolds. In a graphical frame, click its title or its folded box, or press
+`RET` on its button under the image. `folded` lists the ids of the groups folded: how they start, then the user's. An
+update without `folded` keeps it.
+
+```json
+{"id": "flows", "type": "graph", "title": "Flows", "direction": "down", "folded": ["docs"],
+ "groups": [{"id": "ticket", "nodes": ["build", {"id": "review", "status": "active"}, "publish"]},
+            {"id": "docs", "count": 3, "nodes": ["write", "check"]}],
+ "edges": [["build", "review"], {"from": "review", "to": "build", "label": "changes"}, ["review", "publish"],
+           ["write", "check"], ["publish", "docs"]]}
 ```
 
 ### mermaid

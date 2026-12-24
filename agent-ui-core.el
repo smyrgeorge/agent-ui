@@ -1557,6 +1557,46 @@ A click: the region its press left (see `agent-ui-button-map') dropped first."
             (funcall action)))
       (user-error "Nothing to do here"))))
 
+;; An image is one character: what's clicked in it is told by where.
+
+(defvar-keymap agent-ui--spot-map
+  :doc "Keys of an image with spots to click (`agent-ui--spots')."
+  "<mouse-1>" #'agent-ui--spot-press)
+
+(defun agent-ui--spots (image spots help)
+  "IMAGE (text showing one) with SPOTS to click, HELP said over it.
+A spot is (X Y WIDTH HEIGHT ACTION), in the image's pixels: a click in it
+calls ACTION, a function of no argument; where two overlap, the first's."
+  (propertize image 'agent-ui-spots spots 'keymap agent-ui--spot-map 'help-echo help))
+
+(defun agent-ui--spots-slice (text top height spots help)
+  "TEXT, showing a slice of an image with SPOTS, with those in the slice.
+The slice's TOP is in the image's pixels, HEIGHT its own; HELP as in
+`agent-ui--spots'.  TEXT itself if none is there."
+  (if-let* ((there (cl-loop for (x y w h action) in spots
+                            when (and (< y (+ top height)) (> (+ y h) top))
+                            collect (list x (- y top) w h action))))
+      (agent-ui--spots text there help)
+    text))
+
+(defun agent-ui--spot-press (event)
+  "Call the action of the spot EVENT clicked in an image.
+Outside them, a click as any other: point goes there."
+  (interactive "e")
+  (pcase-let* ((end (event-end event))
+               (buffer (window-buffer (posn-window end)))
+               (`(,x . ,y) (posn-object-x-y end))
+               (spot (seq-find (pcase-lambda (`(,left ,top ,width ,height . ,_))
+                                 (and x y (<= left x (+ left width)) (<= top y (+ top height))))
+                               (get-text-property (posn-point end) 'agent-ui-spots buffer))))
+    (if (not spot)
+        (mouse-set-point event)
+      (with-current-buffer buffer
+        (deactivate-mark)
+        (let ((agent-ui-pressed (agent-ui--key-at (posn-point end))))
+          (agent-ui--run-hook '(agent-ui--flush-before-press) 'agent-ui-before-press-hook)
+          (funcall (nth 4 spot)))))))
+
 (defun agent-ui-cell (value)
   "Format VALUE (a JSON scalar) as text.
 

@@ -322,10 +322,15 @@ alone if it has none, or more than one, or another kind."
                                        'svg t :scale 1 :ascent 'center)))
                 (before (substring line 0 start))
                 (after (substring line end))
-                (text (substring-no-properties line start end)))
+                (text (substring-no-properties line start end))
+                ;; What a click in it does: each slice its part.
+                (spots (get-text-property start 'agent-ui-spots line))
+                (help (get-text-property start 'help-echo line)))
            (cl-loop for k below rows
                     collect (concat (if (= k 0) before (make-string (string-width before) ?\s))
-                                    (propertize text 'display (list (list 'slice 0 (* k lh) w lh) padded))
+                                    (agent-ui--spots-slice
+                                     (propertize text 'display (list (list 'slice 0 (* k lh) w lh) padded))
+                                     (- (* k lh) (/ (- (* rows lh) h) 2)) lh spots help)
                                     ;; What's after it: as it is if blank (a
                                     ;; filler to its column's end, spaces).
                                     (if (or (= k 0) (string-blank-p (substring-no-properties after)))

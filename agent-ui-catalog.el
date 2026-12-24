@@ -302,12 +302,16 @@
                [(:at 0 :face "error") (:at 70 :face "warning")
                 (:at 80 :face "success")]))
  (graph :name "graph" :doc
-        "A graph: nodes and the edges between them, laid out by itself.\nNODES (names, or {\"id\", \"label\", \"status\"}) and EDGES ([from, to], or\n{\"from\", \"to\", \"label\"}); a node only an edge names is one too.  Laid\nout in layers: boxes and arrows in the GUI (left to right, or DIRECTION\n\"down\"), each node's arrows as text.  STATUS ok, error, warning, active\ncolours a node.  For module dependencies, a state machine, a call graph."
+        "A graph: nodes and the edges between them, laid out by itself.\nNODES (names, or {\"id\", \"label\", \"status\"}) and EDGES ([from, to], or\n{\"from\", \"to\", \"label\"}); a node only an edge names is one too.  Laid\nout in layers: boxes and arrows in the GUI (left to right, or DIRECTION\n\"down\"), each node's arrows as text.  STATUS ok, error, warning, active\ncolours a node.  GROUPS hold nodes, and other groups: a titled border round\nthem; an edge may go to a group, or to a node in one.  The user folds one to\na box with its COUNT (RET, a click).  For module dependencies, a state\nmachine, a call graph, a flow with sub-flows."
         :props
         [(:name "nodes" :kind "list" :doc
                 "The nodes: names, or {\"id\", \"label\", \"status\"}")
          (:name "edges" :kind "list" :doc
-                "The edges: [from, to], or {\"from\", \"to\", \"label\"}")
+                "The edges: [from, to], or {\"from\", \"to\", \"label\"}; a group's id is an end too")
+         (:name "groups" :kind "list" :doc
+                "The groups: {\"id\", \"label\", \"status\", \"count\", \"nodes\", \"groups\"}, nodes as in nodes, groups up to 4 deep; count is said when it's folded")
+         (:name "folded" :kind "list" :doc
+                "The groups folded, their ids: how they start, then the user's (leave it out of an update)")
          (:name "direction" :kind "one of: right, down" :doc
                 "The way it goes: right (default) or down" :default
                 "right")]

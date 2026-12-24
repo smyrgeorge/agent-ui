@@ -343,4 +343,247 @@ once each: more refused, saying so (any number were laid out and drawn)."
   (should (string-match-p "status is ok, error" (agent-ui-test-aue-error '(:type "graph" :nodes ((:id "a" :status "red"))))))
   (should (string-match-p "direction must be" (agent-ui-test-aue-error '(:type "graph" :direction "up")))))
 
+;; ====== GROUPS ======
+
+(defconst agent-ui-test-graph-flows
+  '(:type "graph"
+    :groups ((:id "alert" :label "alert" :nodes ((:id "a1" :label "investigate")))
+             (:id "verify" :label "verify" :nodes ((:id "v1" :label "reproduce")))
+             (:id "ticket" :label "ticket" :count 3
+              :nodes ((:id "t0" :label "user: open it" :status "warning") (:id "t1" :label "build") (:id "t2" :label "review")
+                      (:id "t3" :label "user: approve") (:id "t4" :label "publish") (:id "t5" :label "user: check")
+                      (:id "t6" :label "ready")))
+             (:id "change" :label "change"
+              :nodes ((:id "w1" :label "build") (:id "w2" :label "review") (:id "w3" :label "user: decide") (:id "w4" :label "merge")))
+             (:id "reading" :label "reading"
+              :nodes ((:id "r1" :label "gather") (:id "r2" :label "read") (:id "r3" :label "report")
+                      (:id "r4" :label "with the user") (:id "r5" :label "publish")))
+             (:id "update" :label "update"
+              :nodes ((:id "n1" :label "gather") (:id "n2" :label "check, fix") (:id "n3" :label "user: approve") (:id "n4" :label "close"))))
+    :edges (("t0" "t1") ("t1" "t2") ("t2" "t3") (:from "t3" :to "t1" :label "changes") ("t3" "t4")
+            (:from "t4" :to "t1" :label "conflict") ("t5" "t6")
+            ("w1" "w2") (:from "w2" :to "w4" :label "all OK") (:from "w2" :to "w3" :label "anything else") ("w3" "w4")
+            (:from "w3" :to "w1" :label "changes")
+            ("r1" "r2") ("r2" "r3") ("r3" "r4") (:from "r4" :to "r1" :label "deeper") ("r4" "r5")
+            ("n1" "n2") ("n2" "n3") ("n3" "n4")
+            (:from "a1" :to "t0" :label "fix") (:from "a1" :to "v1" :label "verify") (:from "t4" :to "t5" :label "published")))
+  "Six flows, a group each, with arrows between them.")
+
+(defun agent-ui-test-graph-drawn (component width)
+  "COMPONENT's SVG at WIDTH columns, read: (NODES GROUPS PATHS).
+NODES and GROUPS: their boxes, (X Y W H).  PATHS: each edge's points."
+  (let ((dom (agent-ui-test-aue-svg-dom component width)) (nodes nil) (groups nil))
+    (dolist (rect (dom-by-tag dom 'rect))
+      (let ((box (mapcar (lambda (k) (string-to-number (dom-attr rect k))) '(x y width height))))
+        (pcase (dom-attr rect 'rx) ("6" (push box nodes)) ("8" (push box groups)))))
+    (list (nreverse nodes) (nreverse groups)
+          (cl-loop for path in (dom-by-tag dom 'path)
+                   when (dom-attr path 'marker-end)
+                   collect (agent-ui-test-graph-points (dom-attr path 'd))))))
+
+(defun agent-ui-test-graph-texts (component)
+  "The texts in COMPONENT's SVG."
+  (mapcar (lambda (text) (car (dom-children text)))
+          (dom-by-tag (agent-ui-test-aue-svg-dom component 400) 'text)))
+
+(defun agent-ui-test-graph-points (d)
+  "Points along path D (M, L and C, any mix of them)."
+  (let ((at nil) (points nil) (start 0))
+    (while (string-match "\\([MLC]\\)\\([-0-9., ]+\\)" d start)
+      (setq start (match-end 0))
+      (let* ((command (match-string 1 d))
+             (ps (cl-loop for (x y) on (mapcar #'string-to-number (split-string (match-string 2 d) "[ ,]+" t)) by #'cddr
+                          collect (cons x y)))
+             (ps (pcase command ("C" ps) (_ (list (or at (car ps)) (car ps) (car ps)))))
+             (from (or at (car ps))))
+        (dotimes (i 41)
+          (let* ((u (/ i 40.0)) (v (- 1 u)))
+            (cl-flet ((mix (k) (+ (* v v v (funcall k from)) (* 3 v v u (funcall k (nth 0 ps)))
+                                  (* 3 v u u (funcall k (nth 1 ps))) (* u u u (funcall k (nth 2 ps))))))
+              (push (cons (mix #'car) (mix #'cdr)) points))))
+        (setq at (car (last ps)))))
+    (nreverse points)))
+
+(defun agent-ui-test-graph-in-p (point box)
+  "Whether POINT is in BOX, its border (2 px) aside."
+  (pcase-let ((`(,x ,y ,w ,h) box))
+    (and (< (+ x 2) (car point) (- (+ x w) 2)) (< (+ y 2) (cdr point) (- (+ y h) 2)))))
+
+(ert-deftest agent-ui-components/graph-groups-six-flows ()
+  "Six flows in one graph: six titled borders, each node in one, an arrow for
+each edge, crossing no node; right or down."
+  (dolist (direction '("right" "down"))
+    (pcase-let* ((component (append agent-ui-test-graph-flows (list :direction direction)))
+                 (`(,nodes ,groups ,paths) (agent-ui-test-graph-drawn component 400)))
+      (should (= (length nodes) 22))
+      (should (= (length groups) 6))
+      (should (= (length paths) (length (plist-get component :edges))))
+      (dolist (node nodes)
+        (should (= 1 (cl-count-if (lambda (group) (and (agent-ui-test-graph-in-p (cons (nth 0 node) (nth 1 node)) group)
+                                                       (agent-ui-test-graph-in-p (cons (+ (nth 0 node) (nth 2 node))
+                                                                                       (+ (nth 1 node) (nth 3 node)))
+                                                                                 group)))
+                                  groups))))
+      (dolist (path paths)
+        (dolist (node nodes)
+          (should-not (seq-some (lambda (p) (agent-ui-test-graph-in-p p node)) path))))
+      (let ((texts (agent-ui-test-graph-texts component)))
+        (dolist (title '("▾ alert" "▾ ticket" "▾ update")) (should (member title texts)))))))
+
+(ert-deftest agent-ui-components/graph-groups-any-graph ()
+  "Graphs at random, their groups nested, some folded, edges between any two
+nodes or groups: each edge drawn, crossing no node's box, starting and
+ending at one or at a group's border; no two nodes on each other."
+  (let ((seed 3))
+    (cl-flet ((rnd (n) (setq seed (mod (+ (* seed 1103515245) 12345) 2147483648)) (mod (ash seed -8) n)))
+      (dotimes (_ 40)
+        (let* ((ids (cl-loop for k below 12 collect (format "n%d" k)))
+               (names (append ids '("g0" "g1" "g2" "g3" "g4")))
+               (component
+                (list :type "graph" :direction (nth (rnd 2) '("right" "down"))
+                      :nodes (seq-take ids 3)
+                      :groups `((:id "g0" :nodes ,(seq-subseq ids 3 6)
+                                 :groups ((:id "g1" :nodes ,(seq-subseq ids 6 8) :groups ((:id "g2" :nodes ("n8"))))))
+                                (:id "g3" :nodes ,(seq-subseq ids 9 12)) (:id "g4"))
+                      :folded (cl-loop for g in '("g0" "g1" "g2" "g3" "g4") when (= 0 (rnd 4)) collect g)
+                      :edges (cl-loop repeat (rnd 18) collect (list (nth (rnd 17) names) (nth (rnd 17) names)))))
+               (view (agent-ui-graph--see (agent-ui-check "graph" component))))
+          (pcase-let ((`(,nodes ,groups ,paths) (agent-ui-test-graph-drawn component 2000)))
+            (should (= (length paths) (length (agent-ui-graph--view-edges view))))
+            (should (= (+ (length nodes) (length groups)) (hash-table-count (agent-ui-graph--view-items view))))
+            (dolist (path paths)
+              (dolist (node nodes)
+                (should-not (seq-some (lambda (p) (agent-ui-test-graph-in-p p node)) path)))
+              (dolist (end (list (car path) (car (last path))))
+                (should (seq-some (pcase-lambda (`(,x ,y ,w ,h))
+                                    ;; Its head's length from it at most.
+                                    (and (<= (- x 10) (car end) (+ x w 10)) (<= (- y 10) (cdr end) (+ y h 10))))
+                                  (append nodes groups)))))
+            (cl-loop for (a . others) on nodes do
+                     (pcase-let ((`(,ax ,ay ,aw ,ah) a))
+                       (dolist (b others)
+                         (pcase-let ((`(,bx ,by ,bw ,bh) b))
+                           (should (or (<= (+ ax aw) bx) (<= (+ bx bw) ax) (<= (+ ay ah) by) (<= (+ by bh) ay)))))))))))))
+
+(ert-deftest agent-ui-components/graph-groups-folded ()
+  "A folded group is one box, its count in it; its nodes' edges go to it, the
+same ones once, those inside it gone; in a folded group, a group isn't seen."
+  (let ((component '(:type "graph" :nodes ("x" "y")
+                     :groups ((:id "g" :label "flow" :count 4 :nodes ("a" "b") :groups ((:id "h" :nodes ("c")))))
+                     :edges (("x" "a") ("x" "b") ("a" "b") ("c" "y") (:from "b" :to "y" :label "ok") ("g" "g")))))
+    (should (equal (agent-ui-test-aue-draw (append component '(:folded ("g" "h"))))
+                   "x         ─▶ flow\n▸ flow  4 ─▶ y, y (ok), flow\ny"))
+    (pcase-let ((`(,nodes ,groups ,paths) (agent-ui-test-graph-drawn (append component '(:folded ("g"))) 200)))
+      (should (= (length nodes) 3))
+      (should-not groups)
+      (should (= (length paths) 4)))
+    (should (member "▸ flow  4" (agent-ui-test-graph-texts (append component '(:folded ("g"))))))
+    ;; The one inside alone; one that's gone is no error (an update left it out).
+    (should (equal (agent-ui-test-aue-draw (append component '(:folded ("h" "gone"))))
+                   (concat "x      ─▶ flow › a, flow › b\n"
+                           "▾ flow ─▶ flow\n"
+                           "  a   ─▶ b\n  ▸ h ─▶ y\n  b   ─▶ y (ok)\n"
+                           "y")))))
+
+(ert-deftest agent-ui-components/graph-groups-fold-in-a-canvas ()
+  "RET on a group folds it, and again unfolds it; an update keeps it so."
+  (agent-ui-test-aue-canvas
+    (agent-ui-show '(:id "g" :type "graph" :nodes ("x")
+                     :groups ((:id "flow" :label "ticket" :nodes ("a" "b"))) :edges (("a" "b") ("x" "b"))))
+    (with-current-buffer canvas
+      (agent-ui-test-aue-press "▾ ticket")
+      (agent-ui--flush)
+      (should (equal (plist-get (agent-ui-get "g") :folded) '("flow")))
+      (should (string-search "x        ─▶ ticket\n▸ ticket" (buffer-string)))
+      (agent-ui-update "g" '(:groups ((:id "flow" :label "ticket" :count 2 :nodes ("a" "b" "c")))
+                             :edges (("a" "b") ("x" "c"))))
+      (agent-ui--flush)
+      (should (string-search "─▶ ticket\n▸ ticket  2" (buffer-string)))
+      (agent-ui-test-aue-press "▸ ticket")
+      (agent-ui--flush)
+      (should-not (plist-get (agent-ui-get "g") :folded))
+      (should (string-search "▾ ticket\n  a ─▶ b" (buffer-string))))))
+
+(ert-deftest agent-ui-components/graph-groups-buttons-in-the-gui ()
+  "Under the image, a button for each group seen; none in a still picture, nor
+without groups (the image alone, as before)."
+  (cl-flet ((drawn (component &rest ctx)
+              (agent-ui-render component (apply #'agent-ui-context :width 200 :graphic t :char-width 8 :line-height 16 ctx))))
+    (let* ((component '(:type "graph" :folded ("in")
+                        :groups ((:id "out" :nodes ("a") :groups ((:id "in" :count 2 :nodes ("b")))) (:id "empty"))))
+           (text (drawn component)))
+      (should (equal (substring-no-properties text) "chart\n▾ out   ▸ in  2"))
+      (should (get-text-property (string-search "in" text) 'agent-ui-action text))
+      (should (= (length (get-text-property 0 'agent-ui-spots text)) 2))
+      (should (equal (substring-no-properties (drawn component :still t)) "chart"))
+      (should-not (get-text-property 0 'agent-ui-spots (drawn component :still t))))
+    (let ((plain (drawn '(:type "graph" :nodes ("a") :edges (("a" "b"))))))
+      (should (equal (substring-no-properties plain) "chart"))
+      (should-not (get-text-property 0 'keymap plain)))))
+
+(ert-deftest agent-ui-components/graph-groups-clicked ()
+  "A click in the image on a folded group's box unfolds it, on an open one's
+title folds it; elsewhere it's any click.  In a panel, whose image is cut in
+slices a line high, each slice has its part of them."
+  (agent-ui-test-aue-canvas
+    (save-window-excursion
+      (set-window-buffer nil canvas)
+      (with-current-buffer canvas
+        (let ((inhibit-read-only t))
+          (goto-char (point-min))
+          (insert (agent-ui--spots "x" (list (list 10 20 30 15 (lambda () 'pressed))) "help")))
+        (cl-letf* (((symbol-function 'mouse-set-point) (lambda (&rest _) 'elsewhere))
+                   (click (lambda (x y)
+                            (agent-ui--spot-press
+                             (list 'mouse-1 (list (selected-window) (point-min) '(0 . 0) 0 nil (point-min) '(0 . 0)
+                                                  nil (cons x y) '(80 . 40)))))))
+          (should (eq (funcall click 12 30) 'pressed))
+          (should (eq (funcall click 12 40) 'elsewhere))
+          (should (eq (funcall click 50 30) 'elsewhere))))))
+  (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t))
+            ((symbol-function 'imagep) #'always)
+            ((symbol-function 'image-size) (lambda (&rest _) (cons 80 16))))
+    (let* ((ctx (agent-ui-context :width 100 :graphic t :char-width 8 :line-height 16))
+           (line (agent-ui--spots (agent-ui-chart--image (svg-create 80 40)) '((0 10 80 12 fold)) "help"))
+           (slices (agent-ui-panel--sliced line ctx)))
+      ;; 40 px in 3 lines, 4 above it: the spot from 14 to 26, on two of them.
+      (should (= (length slices) 3))
+      (should (equal (mapcar (lambda (s) (get-text-property 0 'agent-ui-spots s)) slices)
+                     '(((0 14 80 12 fold)) ((0 -2 80 12 fold)) nil))))))
+
+(ert-deftest agent-ui-components/graph-groups-appended ()
+  "A group, or a node in one, appended again changes it, in its group still."
+  (agent-ui-test-aue-canvas
+    (agent-ui-show '(:id "g" :type "graph" :groups ((:id "flow" :nodes ((:id "a" :status "active")) :groups ((:id "sub" :nodes ("b")))))))
+    (agent-ui-append "g" '(:nodes ((:id "a" :status "ok")) :groups ((:id "flow" :count 5 :nodes ("c")) (:id "sub" :status "error"))))
+    (let ((props (agent-ui-check "graph" (agent-ui-get "g" :canvas canvas))))
+      (should (equal (mapcar (lambda (n) (list (plist-get n :id) (plist-get n :status) (plist-get n :in))) (plist-get props :nodes))
+                     '(("a" ok "flow") ("b" none "sub") ("c" none "flow"))))
+      (should (equal (mapcar (lambda (g) (list (plist-get g :id) (plist-get g :count) (plist-get g :status) (plist-get g :in)))
+                             (plist-get props :groups))
+                     '(("flow" 5 none nil) ("sub" nil error "flow")))))))
+
+(ert-deftest agent-ui-components/graph-groups-fit-the-width ()
+  "As text, every line within the width, whatever its depth."
+  (dolist (width '(16 24 40 80))
+    (dolist (line (split-string (agent-ui-test-aue-draw agent-ui-test-graph-flows :width width) "\n"))
+      (should (<= (string-width line) width)))))
+
+(ert-deftest agent-ui-components/graph-groups-wrong ()
+  (cl-flet ((wrong (pattern &rest props)
+              (should (string-match-p pattern (agent-ui-test-aue-error (append '(:type "graph") props))))))
+    (wrong "group 1 must be" :groups '("a"))
+    (wrong "group 1\\.1 must be" :groups '((:id "a" :groups ((:label "x")))))
+    (wrong "group 1 has \"color\": a group has id, label, status, count, nodes, groups" :groups '((:id "a" :color "red")))
+    (wrong "group 1's node 2 must be a name" :groups '((:id "a" :nodes ("x" 3))))
+    (wrong "group 1's count is a number" :groups '((:id "a" :count "3")))
+    (wrong "group 1's nodes must be a list" :groups '((:id "a" :nodes "x")))
+    (wrong "group 1's status is ok" :groups '((:id "a" :status "red")))
+    (wrong "x is in two groups, a and b" :groups '((:id "a" :nodes ("x")) (:id "b" :nodes ("x"))))
+    (wrong "a is both a node and a group" :nodes '("a") :groups '((:id "a")))
+    (wrong "group a is in itself" :groups '((:id "a" :groups ((:id "a")))))
+    (wrong "groups 5 deep: 4 at most"
+           :groups '((:id "a" :groups ((:id "b" :groups ((:id "c" :groups ((:id "d" :groups ((:id "e")))))))))))
+    (wrong "folded must be a list of groups' ids" :folded '(3))))
+
 ;;; agent-ui-graph-tests.el ends here
