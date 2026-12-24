@@ -323,14 +323,14 @@ alone if it has none, or more than one, or another kind."
                 (before (substring line 0 start))
                 (after (substring line end))
                 (text (substring-no-properties line start end))
-                ;; What a click in it does: each slice its part.
-                (spots (get-text-property start 'agent-ui-spots line))
-                (help (get-text-property start 'help-echo line)))
+                ;; What a click in it does, by where in it: moved down with
+                ;; it, the same on each slice.
+                (spots (mapcar (pcase-lambda (`(,x ,y . ,rest)) (cons x (cons (+ y (/ (- (* rows lh) h) 2)) rest)))
+                               (get-text-property start 'agent-ui-spots line)))
+                (text (if spots (agent-ui--spots text spots (get-text-property start 'help-echo line)) text)))
            (cl-loop for k below rows
                     collect (concat (if (= k 0) before (make-string (string-width before) ?\s))
-                                    (agent-ui--spots-slice
-                                     (propertize text 'display (list (list 'slice 0 (* k lh) w lh) padded))
-                                     (- (* k lh) (/ (- (* rows lh) h) 2)) lh spots help)
+                                    (propertize text 'display (list (list 'slice 0 (* k lh) w lh) padded))
                                     ;; What's after it: as it is if blank (a
                                     ;; filler to its column's end, spaces).
                                     (if (or (= k 0) (string-blank-p (substring-no-properties after)))

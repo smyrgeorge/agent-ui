@@ -524,7 +524,9 @@ without groups (the image alone, as before)."
 (ert-deftest agent-ui-components/graph-groups-clicked ()
   "A click in the image on a folded group's box unfolds it, on an open one's
 title folds it; elsewhere it's any click.  In a panel, whose image is cut in
-slices a line high, each slice has its part of them."
+slices a line high, each slice has them all, moved down with the image: Emacs
+says where a click in a slice is in the whole image (taken from the slice's
+top, a click low in it was on a spot of its top)."
   (agent-ui-test-aue-canvas
     (save-window-excursion
       (set-window-buffer nil canvas)
@@ -546,10 +548,10 @@ slices a line high, each slice has its part of them."
     (let* ((ctx (agent-ui-context :width 100 :graphic t :char-width 8 :line-height 16))
            (line (agent-ui--spots (agent-ui-chart--image (svg-create 80 40)) '((0 10 80 12 fold)) "help"))
            (slices (agent-ui-panel--sliced line ctx)))
-      ;; 40 px in 3 lines, 4 above it: the spot from 14 to 26, on two of them.
+      ;; 40 px in 3 lines, 4 above it.
       (should (= (length slices) 3))
       (should (equal (mapcar (lambda (s) (get-text-property 0 'agent-ui-spots s)) slices)
-                     '(((0 14 80 12 fold)) ((0 -2 80 12 fold)) nil))))))
+                     '(((0 14 80 12 fold)) ((0 14 80 12 fold)) ((0 14 80 12 fold))))))))
 
 (ert-deftest agent-ui-components/graph-groups-appended ()
   "A group, or a node in one, appended again changes it, in its group still."

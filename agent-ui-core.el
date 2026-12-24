@@ -1566,18 +1566,10 @@ A click: the region its press left (see `agent-ui-button-map') dropped first."
 (defun agent-ui--spots (image spots help)
   "IMAGE (text showing one) with SPOTS to click, HELP said over it.
 A spot is (X Y WIDTH HEIGHT ACTION), in the image's pixels: a click in it
-calls ACTION, a function of no argument; where two overlap, the first's."
+calls ACTION, a function of no argument; where two overlap, the first's.
+A slice of the image has them all: Emacs says where a click in it is in the
+whole image."
   (propertize image 'agent-ui-spots spots 'keymap agent-ui--spot-map 'help-echo help))
-
-(defun agent-ui--spots-slice (text top height spots help)
-  "TEXT, showing a slice of an image with SPOTS, with those in the slice.
-The slice's TOP is in the image's pixels, HEIGHT its own; HELP as in
-`agent-ui--spots'.  TEXT itself if none is there."
-  (if-let* ((there (cl-loop for (x y w h action) in spots
-                            when (and (< y (+ top height)) (> (+ y h) top))
-                            collect (list x (- y top) w h action))))
-      (agent-ui--spots text there help)
-    text))
 
 (defun agent-ui--spot-press (event)
   "Call the action of the spot EVENT clicked in an image.
