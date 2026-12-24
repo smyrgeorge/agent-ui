@@ -278,7 +278,9 @@ Times under 1.5 seconds are shown in milliseconds (`agent-ui-milliseconds-below`
 Nodes and edges, laid out in layers by Agent UI itself (no Graphviz needed). Nodes are names or `{"id", "label",
 "status"}`, with `status` `ok`, `error`, `warning` or `active` colouring a node; edges are `[from, to]` or `{"from",
 "to", "label"}`. In a graphical frame, boxes and curved arrows, left to right or, with `"direction": "down"`,
-downwards, shrunk to fit; in a pane too narrow, laid out downwards, or as text. As text, each node lists its arrows.
+downwards, shrunk to fit; in a pane too narrow, laid out downwards, or as text. A label is beside its own arrow, or on
+it when other arrows share both its ends; arrows between the same two nodes, and a node's arrows to itself, share one
+label (`x, y`). As text, each node lists its arrows.
 At most `agent-ui-max-rows` nodes (500), groups counted, and ten times as many edges.
 
 ```json

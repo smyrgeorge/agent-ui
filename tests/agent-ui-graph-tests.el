@@ -20,33 +20,12 @@ each line and curve; a box's own edge (2 px) not counted."
       (setq start (match-end 0)))
     (setq start 0)
     (while (string-match "<path d=\"\\([^\"]+\\)\"[^>]*marker-end" svg start)
-      ;; Where it ended, first: split-string below changes the match data.
-      (let* ((end (match-end 0))
-             (d (match-string 1 svg))
-             (numbers (mapcar #'string-to-number (split-string d "[^-0-9.]+" t)))
-             (points (cl-loop for (x y) on numbers by #'cddr collect (cons x y)))
-             (samples nil))
-        (setq start end)
-        (if (string-search "C" d)
-            ;; A cubic: M p0 C p1 p2 p3.
-            (pcase-let ((`(,p0 ,p1 ,p2 ,p3) points))
-              (dotimes (i 41)
-                (let* ((u (/ i 40.0)) (v (- 1 u))
-                       (f (lambda (a b c e) (+ (* v v v a) (* 3 v v u b) (* 3 v u u c) (* u u u e)))))
-                  (push (cons (funcall f (car p0) (car p1) (car p2) (car p3))
-                              (funcall f (cdr p0) (cdr p1) (cdr p2) (cdr p3)))
-                        samples))))
-          ;; Lines: M p0 L p1 L p2 ...
-          (cl-loop for (a b) on points while b
-                   do (dotimes (i 31)
-                        (let ((u (/ i 30.0)))
-                          (push (cons (+ (car a) (* u (- (car b) (car a)))) (+ (cdr a) (* u (- (cdr b) (cdr a)))))
-                                samples)))))
+      ;; Where it ended, first: reading the path changes the match data.
+      (let ((d (match-string 1 svg)))
+        (setq start (match-end 0))
         (dolist (box boxes)
-          (pcase-let ((`(,x ,y ,w ,h) box))
-            (when (seq-some (lambda (p) (and (< (+ x 2) (car p) (- (+ x w) 2)) (< (+ y 2) (cdr p) (- (+ y h) 2))))
-                            samples)
-              (push (cons d box) crossings))))))
+          (when (seq-some (lambda (p) (agent-ui-test-graph-in-p p box)) (agent-ui-test-graph-points d))
+            (push (cons d box) crossings)))))
     crossings))
 
 (ert-deftest agent-ui-components/graph-a-long-chain ()
@@ -333,7 +312,8 @@ once each: more refused, saying so (any number were laid out and drawn)."
                           :data)))
       (should (= 4 (cl-count ?\n (replace-regexp-in-string "<rect" "\n" svg))))
       (should (= 3 (cl-count ?\n (replace-regexp-in-string "marker-end" "\n" svg))))
-      (should (string-match-p "<svg width=\"160\"" svg))
+      (should (string-match "<svg width=\"\\([0-9]+\\)\"" svg))
+      (should (<= (string-to-number (match-string 1 svg)) 160))
       (should (string-match-p "viewBox=\"0 0 [0-9]+ [0-9]+\"" svg))))
   (should (equal (agent-ui-test-aue-draw '(:type "graph")) "no nodes")))
 
@@ -587,5 +567,170 @@ top, a click low in it was on a spot of its top)."
     (wrong "groups 5 deep: 4 at most"
            :groups '((:id "a" :groups ((:id "b" :groups ((:id "c" :groups ((:id "d" :groups ((:id "e")))))))))))
     (wrong "folded must be a list of groups' ids" :folded '(3))))
+
+;; ====== ITS EDGES' LABELS ======
+
+(defun agent-ui-test-graph-labels (component width)
+  "COMPONENT's SVG at WIDTH columns, its edges' labels read.
+As (LABELS PATHS BOXES SIZE).  LABELS: each
+\(TEXT BOX FILL), BOX the text's (X Y W H), from its anchor and 8 px a
+character.  PATHS: each edge's points.  BOXES: its nodes'.  SIZE: the
+image's (W . H), not shrunk."
+  (let* ((dom (agent-ui-test-aue-svg-dom component width))
+         (labels nil) (plate nil))
+    ;; Each label's text comes right after its plate.
+    (dolist (child (dom-children dom))
+      (cond ((equal (dom-attr child 'class) "plate") (setq plate t))
+            (plate
+             (let* ((text (car (dom-children child))) (w (* 8.0 (length text)))
+                    (x (string-to-number (dom-attr child 'x))) (y (string-to-number (dom-attr child 'y))))
+               (setq plate nil)
+               (push (list text
+                           (list (pcase (dom-attr child 'text-anchor) ("middle" (- x (/ w 2))) ("end" (- x w)) (_ x))
+                                 (- y 10) w 12)
+                           (dom-attr child 'fill))
+                     labels)))))
+    (pcase-let ((`(,nodes ,_ ,paths) (agent-ui-test-graph-drawn component width))
+                (`(,_ ,_ ,w ,h) (mapcar #'string-to-number (split-string (or (dom-attr dom 'viewBox) (dom-attr dom 'viewbox))))))
+      (list (nreverse labels) paths nodes (cons w h)))))
+
+(defun agent-ui-test-graph-gap (point box)
+  "How far POINT is from BOX, in pixels (0: in it)."
+  (pcase-let ((`(,x ,y ,w ,h) box))
+    (max 0 (- x (car point)) (- (car point) (+ x w)) (- y (cdr point)) (- (cdr point) (+ y h)))))
+
+(defun agent-ui-test-graph-apart-p (a b)
+  "Whether boxes A and B don't meet."
+  (pcase-let ((`(,ax ,ay ,aw ,ah) a) (`(,bx ,by ,bw ,bh) b))
+    (or (<= (+ ax aw) bx) (<= (+ bx bw) ax) (<= (+ ay ah) by) (<= (+ by bh) ay))))
+
+(defun agent-ui-test-graph-check-labels (component width)
+  "Check COMPONENT's edges' labels in its image at WIDTH columns.
+Each whole in the image, on no box, no other label and no line, an edge's
+line right beside it: its own the nearest."
+  (pcase-let* ((`(,labels ,paths ,boxes (,w . ,h)) (agent-ui-test-graph-labels component width))
+               (edges (plist-get component :edges))
+               (named (cl-remove-if-not (lambda (e) (and (agent-ui--plist-p e) (plist-get e :label))) edges)))
+    (should (equal (sort (mapcar #'car labels) #'string<)
+                   (sort (mapcar (lambda (e) (plist-get e :label)) named) #'string<)))
+    (should (= (length paths) (length edges)))
+    (cl-loop
+     for ((text box) . others) on labels do
+     (pcase-let ((`(,bx ,by ,bw ,bh) box))
+       (ert-info ((format "%S at %d columns, %s" text width (plist-get component :direction)))
+         (should (and (>= bx 0) (>= by 0) (<= (+ bx bw) w) (<= (+ by bh) h)))
+         (dolist (other (append boxes (mapcar #'cadr others)))
+           (should (agent-ui-test-graph-apart-p box other)))
+         (let ((gaps (mapcar (lambda (path) (apply #'min (mapcar (lambda (p) (agent-ui-test-graph-gap p box)) path))) paths))
+               ;; Another edge may have the same label.
+               (own (cl-loop for e in edges for i from 0
+                             when (and (agent-ui--plist-p e) (equal (plist-get e :label) text)) collect i)))
+           (should (> (apply #'min gaps) 0))
+           (should (<= (apply #'min gaps) 12))
+           (should (= (apply #'min gaps) (apply #'min (mapcar (lambda (i) (nth i gaps)) own))))))))))
+
+(defconst agent-ui-test-graph-back
+  '(:type "graph" :nodes ("builder" "reviewer" "you" "publish")
+    :edges (("builder" "reviewer") ("reviewer" "you") (:from "you" :to "publish" :label "approved")
+            (:from "you" :to "builder" :label "changes asked") (:from "publish" :to "builder" :label "conflict, red")))
+  "Labelled edges out of one node, and back to an earlier one.")
+
+(defconst agent-ui-test-graph-fan
+  '(:type "graph" :nodes ("review" "merge" "decide" "build" "a longer one")
+    :edges ((:from "review" :to "merge" :label "all OK") (:from "review" :to "decide" :label "anything else")
+            (:from "review" :to "build" :label "changes asked") (:from "review" :to "a longer one" :label "x")
+            (:from "decide" :to "merge" :label "go on") (:from "decide" :to "decide" :label "again")
+            (:from "build" :to "review" :label "sent back")))
+  "A node with labelled edges to several, a loop, one past a layer, one back.")
+
+(ert-deftest agent-ui-components/graph-edge-labels-clear ()
+  "Each edge's label is whole in the image, beside its own arrow, with no line
+through it, on no box: right, down, and in a narrow pane (those of edges back
+to an earlier node were over other arrows, and cut at the left edge)."
+  (dolist (direction '("right" "down"))
+    (dolist (width '(120 36))
+      (agent-ui-test-graph-check-labels (append agent-ui-test-graph-back (list :direction direction)) width))
+    (agent-ui-test-graph-check-labels (append agent-ui-test-graph-fan (list :direction direction)) 120)
+    ;; Two into one node: beside their starts.
+    (agent-ui-test-graph-check-labels
+     (list :type "graph" :direction direction
+           :edges '((:from "a" :to "c" :label "from the first") (:from "b" :to "c" :label "from the second"))) 120)))
+
+(ert-deftest agent-ui-components/graph-edge-labels-back-many ()
+  "Many labelled edges back, or past layers: each label on a lane of its own."
+  (dolist (direction '("right" "down"))
+    (agent-ui-test-graph-check-labels
+     (list :type "graph" :direction direction
+           :edges '(("a" "b") ("b" "c") ("c" "d") ("d" "e")
+                    (:from "c" :to "a" :label "back one") (:from "d" :to "b" :label "back two") (:from "e" :to "a" :label "back three")
+                    (:from "a" :to "e" :label "ahead")))
+     400)))
+
+(ert-deftest agent-ui-components/graph-edge-labels-both-ends-shared ()
+  "Edges sharing both their ends with others: each label on its edge's middle,
+at a place of its own along, a plate under it."
+  (dolist (direction '("right" "down"))
+    (pcase-let* ((component (list :type "graph" :direction direction
+                                  :edges (cl-loop for from in '("a" "b") append
+                                                  (cl-loop for to in '("c" "d")
+                                                           collect (list :from from :to to :label (format "%s to %s" from to))))))
+                 (`(,labels ,paths ,boxes (,w . ,h)) (agent-ui-test-graph-labels component 200)))
+      (should (= (length labels) 4))
+      (cl-loop for ((_ box) . others) on labels for path in paths do
+               (pcase-let ((`(,bx ,by ,bw ,bh) box))
+                 (should (and (>= bx 0) (>= by 0) (<= (+ bx bw) w) (<= (+ by bh) h))))
+               (dolist (other (append boxes (mapcar #'cadr others)))
+                 (should (agent-ui-test-graph-apart-p box other)))
+               (should (seq-some (lambda (p) (agent-ui-test-graph-in-p p box)) path))))))
+
+(ert-deftest agent-ui-components/graph-edge-labels-same-line ()
+  "Two edges between the same nodes are one line: their labels together."
+  (pcase-let ((`(,labels ,paths . ,_)
+               (agent-ui-test-graph-labels
+                '(:type "graph" :edges ((:from "a" :to "b" :label "x") (:from "a" :to "b" :label "y") ("a" "b"))) 120)))
+    (should (equal (mapcar #'car labels) '("x, y")))
+    (should (= (length paths) 3)))
+  ;; A node's loops too.
+  (should (equal (mapcar #'car (car (agent-ui-test-graph-labels
+                                     '(:type "graph" :edges ((:from "a" :to "a" :label "x") (:from "a" :to "a" :label "y"))) 120)))
+                 '("x, y"))))
+
+(ert-deftest agent-ui-components/graph-edge-labels-readable ()
+  "An edge's label contrasts with the background, more than its line does (it
+was in the lines' colour, faint)."
+  (cl-letf (((symbol-function 'agent-ui-chart--color) (lambda (face) (if (eq face 'default) "#ffffff" "#555555")))
+            ((symbol-function 'face-background) (lambda (&rest _) "#000000")))
+    (dolist (label (car (agent-ui-test-graph-labels agent-ui-test-graph-back 120)))
+      (should (> (apply #'min (color-name-to-rgb (nth 2 label))) 0.7)))))
+
+(ert-deftest agent-ui-components/graph-edge-labels-in-the-image ()
+  "Down, a label of an edge into a nested group's node, by the image's right
+edge, is before its line: whole."
+  (pcase-let ((`(,labels ,_ ,_ (,w . ,_))
+               (agent-ui-test-graph-labels
+                '(:type "graph" :direction "down" :nodes ("n0" "n1" "n2")
+                  :groups ((:id "g0" :nodes ("n3" "n4" "n5") :groups ((:id "g1" :nodes ("n6" "n7") :groups ((:id "g2" :nodes ("n8"))))))
+                           (:id "g3" :nodes ("n9" "n10" "n11")))
+                  :edges ((:from "n11" :to "g1" :label "anything else") (:from "n6" :to "n7" :label "anything else")
+                          (:from "n1" :to "g0" :label "red")))
+                400)))
+    (should (= (length labels) 3))
+    (pcase-dolist (`(,_ (,x ,_ ,width ,_) ,_) labels)
+      (should (and (>= x 0) (<= (+ x width) w))))))
+
+(ert-deftest agent-ui-components/graph-edge-labels-in-groups ()
+  "In and between groups, and from a group to what it holds and back: right
+and down, each label whole, beside or on its own arrow, on no node."
+  (dolist (direction '("right" "down"))
+    (agent-ui-test-graph-check-labels (append agent-ui-test-graph-flows (list :direction direction)) 400)
+    (pcase-let* ((component (list :type "graph" :direction direction :groups '((:id "g" :nodes ("a" "b")))
+                                  :edges '(("a" "b") (:from "g" :to "a" :label "starts") (:from "b" :to "g" :label "is done"))))
+                 (`(,labels ,paths ,boxes (,w . ,h)) (agent-ui-test-graph-labels component 200)))
+      (should (= (length labels) 2))
+      (cl-loop for (_ box) in labels for path in (cdr paths) do
+               (pcase-let ((`(,bx ,by ,bw ,bh) box))
+                 (should (and (>= bx 0) (>= by 0) (<= (+ bx bw) w) (<= (+ by bh) h))))
+               (dolist (node boxes) (should (agent-ui-test-graph-apart-p box node)))
+               (should (seq-some (lambda (p) (agent-ui-test-graph-in-p p box)) path))))))
 
 ;;; agent-ui-graph-tests.el ends here

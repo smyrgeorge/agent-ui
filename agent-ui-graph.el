@@ -30,8 +30,11 @@
 ;; by itself (no Graphviz): in layers by the longest path to each node (a
 ;; cycle's edge back ignored for that), each layer's nodes ordered by their
 ;; parents' places.  In the GUI, an SVG: boxes, curved arrows, left to right
-;; (or down); shrunk to the pane's width.  As text, each node's arrows, layer
-;; by layer.  STATUS ok, error, warning, active colours a node.
+;; (or down); shrunk to the pane's width.  An edge's label is beside its own
+;; line, in room kept for it (`agent-ui-graph--corridor',
+;; `agent-ui-graph--lane'), or on it if it has none to itself.  As text, each
+;; node's arrows, layer by layer.  STATUS ok, error, warning, active colours a
+;; node.
 ;;
 ;;   lexer   ─▶ parser
 ;;   parser  ─▶ checker, codegen
@@ -229,8 +232,10 @@ ITEMS: the nodes and groups seen, by id.  EDGES: the edges between them.
 By group (nil: outside any): HELD, the ids it holds itself, in order;
 WITHIN, the edges between two of those; CROSSING, those going through its
 border, each (ID . out) or (ID . in), ID the one it holds that the edge
-leaves or enters.  GROUPED: whether there are groups."
-  items edges held within crossing grouped)
+leaves or enters; BORDERING, the edges between it and something in it, each
+\(EDGE . out) or (EDGE . in).  One of WITHIN has the edge of EDGES it's a
+part of, :edge, if it isn't one itself.  GROUPED: whether there are groups."
+  items edges held within crossing bordering grouped)
 
 (defun agent-ui-graph--open-p (item)
   "Whether ITEM is a group drawn round what it holds."
@@ -294,9 +299,11 @@ isn't seen; two the same then, once."
           (puthash nil (mapcar (lambda (n) (plist-get n :id)) nodes) held)
           (puthash nil edges within)
           (agent-ui-graph--make-view :items all :edges edges :held held :within within
-                                     :crossing (make-hash-table :test #'equal)))
+                                     :crossing (make-hash-table :test #'equal)
+                                     :bordering (make-hash-table :test #'equal)))
       (let ((items (make-hash-table :test #'equal))
             (crossing (make-hash-table :test #'equal))
+            (bordering (make-hash-table :test #'equal))
             (full (make-hash-table :test #'equal)))
         (dolist (item groups) (puthash (plist-get item :id) item all))
         (dolist (item (append nodes groups)) (puthash (plist-get item :in) t full))
@@ -330,15 +337,17 @@ isn't seen; two the same then, once."
                                 collect (list :from from :to to :label (plist-get e :label))))))
         (dolist (e edges)
           (pcase-let ((`(,group ,from ,to ,out ,in) (agent-ui-graph--way e items)))
-            (cond ((not from) (push (cons to 'in) (gethash group crossing)))
-                  ((not to) (push (cons from 'out) (gethash group crossing)))
-                  (t (push (list :from from :to to :label (plist-get e :label)) (gethash group within))))
+            (cond ((not from) (push (cons to 'in) (gethash group crossing))
+                   (push (cons e 'in) (gethash group bordering)))
+                  ((not to) (push (cons from 'out) (gethash group crossing))
+                   (push (cons e 'out) (gethash group bordering)))
+                  (t (push (list :from from :to to :label (plist-get e :label) :edge e) (gethash group within))))
             (pcase-dolist (`(,left . ,own) out) (push (cons own 'out) (gethash left crossing)))
             (pcase-dolist (`(,entered . ,own) in) (push (cons own 'in) (gethash entered crossing)))))
-        (dolist (table (list held within))
+        (dolist (table (list held within bordering))
           (maphash (lambda (group its) (puthash group (reverse its) table)) table))
         (agent-ui-graph--make-view :items items :edges edges :held held :within within
-                                   :crossing crossing :grouped t)))))
+                                   :crossing crossing :bordering bordering :grouped t)))))
 
 (defun agent-ui-graph--toggle (ctx id folded)
   "Return a command folding group ID in the component of CTX, or unfolding it.
@@ -524,18 +533,231 @@ columns), it's laid out downwards, or drawn as text.")
 An edge ends at its head's base, along its axis, the head drawn on to the
 target (a line to the tip bent inside the head, out of its side).")
 
+(cl-defstruct (agent-ui-graph--corridor (:constructor agent-ui-graph--make-corridor))
+  "The room between two layers, along, cut in zones one after the other.
+Each has one thing in it, so that no line crosses a label: OUT, the turns of
+the edges leaving for a lane, and loops; SOURCE, the labels beside their
+edge's start; MIDDLE, the curves, and the labels on them; TARGET, the labels
+beside their edge's end; IN, the turns of the edges coming from a lane; then
+the arrowheads.  While it's laid out each is what the zone needs (OUT and IN
+how many turns, the others pixels); then where it starts, HEADS where IN
+ends.  LOOPS: whether there are any.  LEFT and ENTERED: the turns taken."
+  (out 0) (source 0) (middle 0) (target 0) (in 0) heads loops slots (left -1) (entered -1))
+
+(cl-defstruct (agent-ui-graph--lane (:constructor agent-ui-graph--make-lane))
+  "A line's room beside the layers, for the edges going round them.
+FIRST: whether it's before them, across.  WIDTH: its labels' room; TAKEN:
+the stretches along it that are, each (FROM . TO); AT: its place across."
+  first (width 0) taken at)
+
+(cl-defstruct (agent-ui-graph--mark (:constructor agent-ui-graph--make-mark))
+  "Where an edge's label goes, and the lane it takes.
+TEXT: the label (nil: none).  KIND: source or target, beside that end of the
+edge; middle, on it; loop; lane, beside its run on LANE.  AT: a middle one's
+place in its zone, a lane's place along."
+  text kind at lane)
+
 (cl-defstruct (agent-ui-graph--frame (:constructor agent-ui-graph--make-frame))
   "What a group holds itself (or the graph, outside any group), laid out.
 ALONG is the way the graph goes, ACROSS the other.  LAST: its last layer;
 DEPTH: each item's layer, by id; BOXES: each item's (ID ALONG ACROSS WIDTH
-HEIGHT), from the frame's corner; EXTENTS: each layer's (START . END) along;
-GAPS: the corridor after each; LEAD: the one before the first; LANE: the
-unit the lanes beside the layers are placed by, ARC their room on each side,
-TRACKS how many there are, ROUTED the last one taken; START and TOP: where
-its layers' room starts, along and across (a group's title and padding
-before it), BREADTH that room across; WIDTH and HEIGHT: all of it; X and Y:
-its corner, once placed."
-  last depth boxes extents gaps lead lane arc tracks (routed -1) start top breadth width height (x 0) (y 0))
+HEIGHT), from the frame's corner; CORRIDORS: the one before the first layer,
+then the one after each; MARKS: each edge's `agent-ui-graph--mark', by the
+edge; STACK: where its layers start and end across, (START . END), the lanes
+on both sides; THROUGH: the last lane taken by an edge through its border;
+WIDTH and HEIGHT: all of it; X and Y: its corner, once placed."
+  last depth boxes corridors marks stack (through -1) width height (x 0) (y 0))
+
+(defconst agent-ui-graph--turns 5
+  "How many turns side by side in a corridor; more take the same places.")
+
+(defconst agent-ui-graph--through 6
+  "How many lanes, on a side, for the edges through a group's border.")
+
+(defconst agent-ui-graph--lanes 8
+  "How many lanes, on a side, for the edges going round the layers.")
+
+(defun agent-ui-graph--label-width (text ctx)
+  "The width of TEXT, an edge's label, in pixels, for CTX.
+About half a line a character."
+  (* 0.5 (plist-get ctx :line-height) (string-width text)))
+
+(defun agent-ui-graph--label-length (text ctx down)
+  "The room along for TEXT, an edge's label, for CTX, downwards if DOWN."
+  (if down (+ (plist-get ctx :line-height) 4) (+ (agent-ui-graph--label-width text ctx) 12)))
+
+(defun agent-ui-graph--mark-edges (group view depth last ctx down)
+  "What the edges of GROUP in VIEW need: (CORRIDORS . MARKS).
+DEPTH: each item's layer, LAST the last one, for CTX, downwards if DOWN.  As
+`agent-ui-graph--frame' has them, but the corridors' zones not placed.
+A label is beside the end of its edge no other edge between the same layers
+shares; if both are shared, on the edge's middle, a place along of its own.
+Edges with the same ends are one line: their labels are one."
+  (let ((corridors (cl-map 'vector (lambda (_) (agent-ui-graph--make-corridor)) (make-vector (+ last 2) nil)))
+        (marks (make-hash-table :test #'eq))
+        (leaving (make-hash-table :test #'equal))
+        (entering (make-hash-table :test #'equal))
+        (lines (make-hash-table :test #'equal))
+        (loops (make-hash-table :test #'equal))
+        (order nil))
+    (cl-flet* ((corridor (d) (aref corridors (1+ d)))
+               (needs (text) (agent-ui-graph--label-length text ctx down))
+               (in-middle (edge text corridor)
+                 (puthash edge (agent-ui-graph--make-mark :text text :kind 'middle
+                                                          :at (+ (agent-ui-graph--corridor-middle corridor) (/ (needs text) 2.0)))
+                          marks)
+                 (cl-incf (agent-ui-graph--corridor-middle corridor) (needs text))))
+      (dolist (e (gethash group (agent-ui-graph--view-within view)))
+        (let* ((edge (or (plist-get e :edge) e)) (text (plist-get e :label))
+               (from (plist-get e :from)) (to (plist-get e :to))
+               (d1 (gethash from depth)) (d2 (gethash to depth))
+               (after (corridor d1)))
+          (cond
+           ((equal from to)
+            (setf (agent-ui-graph--corridor-loops after) t)
+            (when text
+              (if-let* ((mark (gethash from loops)))
+                  (cl-callf concat (agent-ui-graph--mark-text mark) ", " text)
+                (puthash edge (puthash from (agent-ui-graph--make-mark :text text :kind 'loop) loops) marks))
+              (cl-callf max (agent-ui-graph--corridor-source after)
+                (needs (agent-ui-graph--mark-text (gethash from loops))))))
+           ((= d2 (1+ d1))
+            (let* ((ends (list from to (plist-get edge :from) (plist-get edge :to)))
+                   (line (gethash ends lines)))
+              (unless line
+                (cl-incf (gethash from leaving 0))
+                (cl-incf (gethash to entering 0))
+                (push (setq line (list edge from to d1)) order)
+                (puthash ends line lines))
+              (when text (nconc line (list text)))))
+           (t (cl-incf (agent-ui-graph--corridor-out after))
+              (cl-incf (agent-ui-graph--corridor-in (corridor (1- d2))))
+              (puthash edge (agent-ui-graph--make-mark :text text :kind 'lane) marks)))))
+      (pcase-dolist (`(,edge ,from ,to ,d . ,texts) (nreverse order))
+        (when texts
+          (let ((text (string-join texts ", ")) (corridor (corridor d)))
+            (cond ((= 1 (gethash to entering))
+                   (puthash edge (agent-ui-graph--make-mark :text text :kind 'target) marks)
+                   (cl-callf max (agent-ui-graph--corridor-target corridor) (needs text)))
+                  ((= 1 (gethash from leaving))
+                   (puthash edge (agent-ui-graph--make-mark :text text :kind 'source) marks)
+                   (cl-callf max (agent-ui-graph--corridor-source corridor) (needs text)))
+                  (t (in-middle edge text corridor))))))
+      ;; Those through its border, to or from a layer not beside it: by a lane.
+      (pcase-dolist (`(,id . ,way) (gethash group (agent-ui-graph--view-crossing view)))
+        (let ((d (gethash id depth)))
+          (cond ((and (eq way 'in) (/= d 0)) (cl-incf (agent-ui-graph--corridor-in (corridor (1- d)))))
+                ((and (eq way 'out) (/= d last)) (cl-incf (agent-ui-graph--corridor-out (corridor d)))))))
+      (pcase-dolist (`(,edge . ,way) (gethash group (agent-ui-graph--view-bordering view)))
+        (when (plist-get edge :label)
+          (in-middle edge (plist-get edge :label) (corridor (if (eq way 'in) -1 last))))))
+    (cons corridors marks)))
+
+(defun agent-ui-graph--place-corridor (corridor at least bend)
+  "Put CORRIDOR's zones at AT, along, and return where it ends.
+LEAST: the shortest it is; BEND: the room its curves need at least."
+  (pcase-let (((cl-struct agent-ui-graph--corridor out source middle target in loops) corridor))
+    (let* ((out (max (if (> out 0) (+ 4 (* 5 (min out agent-ui-graph--turns))) 0) (if loops 20 0)))
+           (in (if (> in 0) (+ 4 (* 5 (min in agent-ui-graph--turns))) 0))
+           (curves (+ middle (max bend (- least out source middle target in agent-ui-graph--head)))))
+      (setf (agent-ui-graph--corridor-out corridor) at
+            (agent-ui-graph--corridor-source corridor) (cl-incf at out)
+            (agent-ui-graph--corridor-middle corridor) (cl-incf at source)
+            ;; The labels on the curves, in the middle of them.
+            (agent-ui-graph--corridor-slots corridor) (+ at (/ (- curves middle) 2.0))
+            (agent-ui-graph--corridor-target corridor) (cl-incf at curves)
+            (agent-ui-graph--corridor-in corridor) (cl-incf at target)
+            (agent-ui-graph--corridor-heads corridor) (cl-incf at in))
+      (+ at agent-ui-graph--head))))
+
+(defun agent-ui-graph--place-lanes (routed corridors marks breadth inner ctx down)
+  "Give each of ROUTED, edges going round the layers, a lane.
+Each is (EDGE D1 C1 D2 C2): its ends' layers, and their places across.
+Written in MARKS, their labels' places with them; two on a lane only if
+they're apart along it, labels and all, the shorter nearer to the layers.
+CORRIDORS are placed, the layers BREADTH across; INNER: the room beside them
+taken by others.  For CTX, downwards if DOWN.  Return (BEFORE AFTER END):
+the room the lanes take on each side, and where their labels end along."
+  (let ((sides (list nil nil)) (used (list 0 0)) (end 0) (busy nil) (n 0)
+        (lh (plist-get ctx :line-height)))
+    (cl-flet ((corridor (d) (aref corridors (1+ d)))
+              (apart (from to stretches)
+                (cl-loop for (a . b) in stretches never (and (< from b) (> to a)))))
+      (setq routed
+            (cl-loop for (edge d1 c1 d2 c2) in routed
+                     for out = (corridor d1) for in = (corridor (1- d2))
+                     for k1 = (agent-ui-graph--corridor-out out)
+                     for k2 = (agent-ui-graph--corridor-heads in)
+                     ;; Where they cross the lanes nearer to the layers.
+                     do (cl-pushnew (cons k1 (agent-ui-graph--corridor-source out)) busy :test #'equal)
+                     (cl-pushnew (cons (agent-ui-graph--corridor-in in) k2) busy :test #'equal)
+                     collect (list edge (min k1 k2) (max k1 k2) (/ (+ c1 c2) 2.0))))
+      (pcase-dolist (`(,edge ,from ,to ,mid) (cl-stable-sort routed #'< :key (lambda (r) (- (nth 2 r) (nth 1 r)))))
+        (let* ((mark (gethash edge marks))
+               (text (agent-ui-graph--mark-text mark))
+               (half (if text (/ (agent-ui-graph--label-length text ctx down) 2.0) 0))
+               (near (if (< mid (/ breadth 2.0)) 0 1))
+               ;; The other side once this one is much the wider.
+               (side (if (> (nth near used) (+ (nth (- 1 near) used) 40)) (- 1 near) near)))
+          (when text
+            (let ((places (mapcar (lambda (part) (max half (+ from (* part (- to from))))) '(0.5 0.35 0.65 0.2 0.8))))
+              (setf (agent-ui-graph--mark-at mark)
+                    (or (seq-find (lambda (at) (apart (- at half) (+ at half) busy)) places) (car places)))
+              (setq from (min from (- (agent-ui-graph--mark-at mark) half))
+                    to (max to (+ (agent-ui-graph--mark-at mark) half))
+                    end (max end to))))
+          (let* ((lanes (nth side sides))
+                 ;; Looked for among a few hundred at most.
+                 (lane (and (< (cl-incf n) 300)
+                            (seq-find (lambda (l) (apart from to (agent-ui-graph--lane-taken l))) lanes))))
+            (unless lane
+              (if (< (length lanes) agent-ui-graph--lanes)
+                  (setf lane (agent-ui-graph--make-lane :first (= side 0))
+                        (nth side sides) (append lanes (list lane))
+                        (nth side used) (+ (nth side used) 8))
+                (setq lane (nth (mod n agent-ui-graph--lanes) lanes))))
+            (push (cons from to) (agent-ui-graph--lane-taken lane))
+            (setf (agent-ui-graph--mark-lane mark) lane)
+            (when text
+              (let ((width (if down (+ 10 (agent-ui-graph--label-width text ctx)) (+ lh 4))))
+                (cl-incf (nth side used) (max 0 (- width (agent-ui-graph--lane-width lane))))
+                (cl-callf max (agent-ui-graph--lane-width lane) width)))))))
+    ;; Each lane's labels on its far side: the next lane past them.
+    (append (cl-loop for lanes in sides
+                     collect (let ((at inner))
+                               (dolist (lane lanes)
+                                 (cl-incf at 8)
+                                 (setf (agent-ui-graph--lane-at lane)
+                                       (if (agent-ui-graph--lane-first lane) (- at) (+ breadth at)))
+                                 (cl-incf at (agent-ui-graph--lane-width lane)))
+                               (if (> at 0) (+ at 4) 0)))
+            (list end))))
+
+(defun agent-ui-graph--reach (edges bordering marks ctx down)
+  "How far from its middle, across, each item's edges' labels go.
+Of EDGES, and of BORDERING, those between its group and one, each (EDGE .
+ID); MARKS theirs; for CTX, downwards if DOWN.  A table of (BEFORE . AFTER)
+by id; the labels of its loops are on the other side of its line than
+its arrows'."
+  (let ((reach (make-hash-table :test #'equal)))
+    (cl-labels ((reaches (id before after)
+                  (let ((old (gethash id reach '(0 . 0))))
+                    (puthash id (cons (max before (car old)) (max after (cdr old))) reach)))
+                (width (text) (if down (agent-ui-graph--label-width text ctx) (plist-get ctx :line-height)))
+                (on (id text) (let ((half (+ 2 (/ (width text) 2.0)))) (reaches id half half))))
+      (dolist (e edges)
+        (when-let* ((mark (gethash (or (plist-get e :edge) e) marks))
+                    (text (agent-ui-graph--mark-text mark)))
+          (pcase (agent-ui-graph--mark-kind mark)
+            ('loop (let ((past (+ 14 (width text)))) (reaches (plist-get e :from) (if down past 0) (if down 0 past))))
+            ('middle (on (plist-get e :from) text)
+                     (on (plist-get e :to) text))
+            ((and (or 'source 'target) kind)
+             (let ((past (+ 8 (width text))))
+               (reaches (plist-get e (if (eq kind 'source) :from :to)) (if down 0 past) (if down past 0)))))))
+      (pcase-dolist (`(,edge . ,id) bordering)
+        (when (plist-get edge :label) (on id (plist-get edge :label)))))
+    reach))
 
 (defun agent-ui-graph--frame (group view ctx down frames)
   "Lay out what GROUP holds in VIEW (nil: the graph), each group in it first.
@@ -544,23 +766,18 @@ table by group, and is returned."
   (let* ((cw (plist-get ctx :char-width)) (lh (plist-get ctx :line-height))
          (items (agent-ui-graph--view-items view))
          (edges (gethash group (agent-ui-graph--view-within view)))
-         (crossing (gethash group (agent-ui-graph--view-crossing view)))
          (layers (agent-ui-graph--layers view group))
          (last (1- (length layers)))
          (head agent-ui-graph--head)
-         (box-h (* 2 lh))
-         ;; Down, each corridor a head's length longer: its 2 lines' room
-         ;; kept for the edges' turns (across, 6 columns hold both; longer,
-         ;; a graph that fitted was laid out downwards).
-         (gap-a (* 6 cw)) (gap-b (round (* 0.8 lh)))
+         ;; Between two boxes across, and two layers (across, 6 columns;
+         ;; longer, a graph that fitted was laid out downwards).
+         (gap (if down (* 6 cw) (round (* 0.8 lh))))
+         (least (if down (+ (* 2 (round (* 0.8 lh))) head) (* 6 cw)))
          (title (and group (agent-ui-graph--name (gethash group items))))
          (sizes (make-hash-table :test #'equal))
          (depth (make-hash-table :test #'equal))
-         (boxes nil) (extents nil) (gaps nil)
-         ;; Each layer's widest label on an edge from it, to the next
-         ;; layer or a loop.
-         (room (make-vector (length layers) 0))
-         (along 0) (across-max 0))
+         (middles (make-hash-table :test #'equal))
+         (boxes nil) (stack 0))
     (cl-loop for layer in layers for d from 0 do
              (dolist (id layer)
                (puthash id d depth)
@@ -568,90 +785,72 @@ table by group, and is returned."
                  (puthash id (if (agent-ui-graph--open-p item)
                                  (let ((frame (agent-ui-graph--frame id view ctx down frames)))
                                    (cons (agent-ui-graph--frame-width frame) (agent-ui-graph--frame-height frame)))
-                               (cons (* cw (+ 2 (string-width (agent-ui-graph--name item)))) box-h))
+                               (cons (* cw (+ 2 (string-width (agent-ui-graph--name item)))) (* 2 lh)))
                           sizes))))
-    (dolist (e edges)
-      (let ((d (gethash (plist-get e :from) depth)))
-        (when (and (plist-get e :label) (memq (gethash (plist-get e :to) depth) (list d (1+ d))))
-          (aset room d (max (aref room d) (* 0.5 lh (string-width (plist-get e :label))))))))
-    ;; Each layer a column (or a row, down); its items stacked across it.
-    ;; Its extent along noted: the corridors between layers hold no box.
-    (cl-loop
-     for layer in layers for d from 0 do
-     (let ((size (apply #'max (mapcar (lambda (id) (let ((size (gethash id sizes))) (if down (cdr size) (car size)))) layer)))
-           (across 0))
-       (dolist (id layer)
-         (pcase-let ((`(,w . ,h) (gethash id sizes)))
-           (push (list id along across w h) boxes)
-           (setq across (+ across (if down w h) (if down gap-a gap-b)))))
-       ;; The corridor after it as wide as its widest label from it (to
-       ;; the next layer, or a loop; ~0.5 of a line a character) and 2
-       ;; columns: 6 columns hid a longer label under the boxes.
-       (let ((gap (if down (+ (* 2 gap-b) head) (max gap-a (+ (* 2 cw) (aref room d))))))
-         (push (cons along (+ along size)) extents)
-         (push gap gaps)
-         (setq across-max (max across-max across)
-               along (+ along size gap)))))
-    (let* ((back-p (lambda (e) (agent-ui-graph--back-p e depth)))
-           (routed-p (lambda (e) (or (agent-ui-graph--skip-p e depth) (funcall back-p e))))
-           (routed (cl-count-if routed-p edges))
-           ;; Those through its border, to or from a layer not beside it: on
-           ;; a lane too, past the layers between.
-           (through (cl-count-if (pcase-lambda (`(,id . ,way)) (/= (gethash id depth) (if (eq way 'in) 0 last))) crossing))
-           ;; Lanes beside the stacks (above and below the rows; left and
-           ;; right of the columns, down), for edges skipping a layer or
-           ;; going back.
-           ;; (A line more for labels on them.)
-           (lane (if (> (+ routed through) 0)
-                     (+ (round (* 0.9 box-h))
-                        (if (seq-some (lambda (e) (and (plist-get e :label) (funcall routed-p e))) edges)
-                            lh 0))
-                   0))
-           ;; Four lanes, shared; with groups, more edges come by: more.
-           (tracks (if (agent-ui-graph--view-grouped view) (max 4 (min 12 (+ routed through))) 4))
-           (arc (+ lane (round (* 0.18 lane (- tracks 4)))))
-           ;; A corridor before the first layer, for edges going back to it.
-           (lead (if (seq-some back-p edges) (if down (+ (* 2 gap-b) head) gap-a) 0))
-           ;; A group's title above what it holds, and its padding: room for
-           ;; an arrow's head between its border and its first layer.
-           (title-h (if group (agent-ui-graph--title-height ctx) 0))
-           (pad (if group (round (* 0.6 lh)) 0))
-           (start (cond ((not group) 0) (down (+ title-h head 4)) (t (* 2 head))))
-           (top (cond ((not group) 0) (down pad) (t title-h)))
-           (breadth (+ (if group (- across-max (if down gap-a gap-b)) across-max) (* 2 arc)))
-           ;; The corridor after a group's last layer: only for its edges
-           ;; going back, or loops.
-           (length (+ start lead along
-                      (if (and group
-                               (not (seq-some (lambda (e) (and (= (gethash (plist-get e :from) depth) last)
-                                                               (<= (gethash (plist-get e :to) depth) last)))
-                                              edges)))
-                          (- (car gaps)) 0)
-                      pad))
-           (title-w (if title (* cw (+ 2 (string-width title))) 0))
-           (width (ceiling (max title-w (if down (+ top breadth pad) length))))
-           (height (ceiling (if down length (+ top breadth pad)))))
-      (puthash group
-               (agent-ui-graph--make-frame
-                :last last :depth depth
-                :boxes (mapcar (pcase-lambda (`(,id ,a ,c ,w ,h)) (list id (+ start lead a) (+ top arc c) w h)) boxes)
-                :extents (cl-map 'vector (pcase-lambda (`(,from . ,to)) (cons (+ start lead from) (+ start lead to)))
-                                 (nreverse extents))
-                :gaps (vconcat (nreverse gaps))
-                :lead lead :lane lane :arc arc :tracks tracks :start start :top top :breadth breadth
-                :width (if group width (if down breadth (+ lead along)))
-                :height (if group height (if down (+ lead along) breadth)))
-               frames))))
-
-(defun agent-ui-graph--skip-p (edge depth)
-  "Whether EDGE skips a layer, DEPTH each item's."
-  (> (- (gethash (plist-get edge :to) depth) (gethash (plist-get edge :from) depth)) 1))
-
-(defun agent-ui-graph--back-p (edge depth)
-  "Whether EDGE goes back (a cycle's), DEPTH each item's layer.
-To its own layer or an earlier one; not a loop."
-  (and (not (equal (plist-get edge :from) (plist-get edge :to)))
-       (<= (gethash (plist-get edge :to) depth) (gethash (plist-get edge :from) depth))))
+    (pcase-let* ((`(,corridors . ,marks) (agent-ui-graph--mark-edges group view depth last ctx down))
+                 (reach (agent-ui-graph--reach
+                         edges
+                         (cl-loop for (e . _) in (gethash group (agent-ui-graph--view-bordering view))
+                                  for (_ from to . _) = (agent-ui-graph--way e items)
+                                  collect (cons e (or from to)))
+                         marks ctx down))
+                 ;; A group's title above what it holds, and its padding: room for
+                 ;; an arrow's head between its border and its first layer.
+                 (title-h (if group (agent-ui-graph--title-height ctx) 0))
+                 (pad (if group (round (* 0.6 lh)) 0))
+                 (start (cond ((not group) 0) (down (+ title-h head 4)) (t (* 2 head))))
+                 (top (cond ((not group) 0) (down pad) (t title-h)))
+                 (used-p (lambda (c) (or (agent-ui-graph--corridor-loops c)
+                                         (> (+ (agent-ui-graph--corridor-out c) (agent-ui-graph--corridor-middle c)
+                                               (agent-ui-graph--corridor-in c))
+                                            0))))
+                 (along (if (funcall used-p (aref corridors 0))
+                            (agent-ui-graph--place-corridor (aref corridors 0) start 0 4)
+                          start)))
+      ;; Each layer a column (or a row, down); its items stacked across it,
+      ;; apart enough for their edges' labels.
+      (cl-loop
+       for layer in layers for d from 0 do
+       (let ((size 0) (across 0) (clear nil))
+         (dolist (id layer)
+           (pcase-let* ((`(,w . ,h) (gethash id sizes))
+                        (breadth (if down w h))
+                        (`(,before . ,after) (gethash id reach '(0 . 0)))
+                        ;; Past the labels of the one before it.
+                        (mid (max (+ across (/ breadth 2.0)) (if clear (+ clear before 6) (if down before 0)))))
+             (push (list id along (- mid (/ breadth 2.0)) w h) boxes)
+             (puthash id mid middles)
+             (setq size (max size (if down h w))
+                   across (+ mid (/ breadth 2.0) gap)
+                   clear (+ mid after)
+                   stack (max stack (- across gap) clear))))
+         (cl-incf along size)
+         (let ((corridor (aref corridors (1+ d))))
+           ;; The corridor after a group's last layer: only if it's used.
+           (when (or (not group) (< d last) (funcall used-p corridor))
+             (setq along (agent-ui-graph--place-corridor corridor along (if (and group (= d last)) 0 least)
+                                                         (if (< d last) 18 0)))))))
+      (pcase-let* ((through (cl-count-if (pcase-lambda (`(,id . ,way)) (/= (gethash id depth) (if (eq way 'in) 0 last)))
+                                         (gethash group (agent-ui-graph--view-crossing view))))
+                   (`(,before ,after ,end)
+                    (agent-ui-graph--place-lanes
+                     (cl-loop for e in edges for from = (plist-get e :from) for to = (plist-get e :to)
+                              for mark = (gethash (or (plist-get e :edge) e) marks)
+                              when (and mark (eq (agent-ui-graph--mark-kind mark) 'lane))
+                              collect (list (or (plist-get e :edge) e) (gethash from depth) (gethash from middles)
+                                            (gethash to depth) (gethash to middles)))
+                     corridors marks stack (if (> through 0) (+ 2 (* 6 (min through agent-ui-graph--through))) 0) ctx down))
+                   (length (+ (max along end) pad))
+                   (breadth (+ top before stack after pad))
+                   (title-w (if title (* cw (+ 2 (string-width title))) 0)))
+        (puthash group
+                 (agent-ui-graph--make-frame
+                  :last last :depth depth :corridors corridors :marks marks
+                  :boxes (mapcar (pcase-lambda (`(,id ,a ,c ,w ,h)) (list id a (+ top before c) w h)) boxes)
+                  :stack (cons (+ top before) (+ top before stack))
+                  :width (ceiling (max title-w (if down breadth length)))
+                  :height (ceiling (if down length breadth)))
+                 frames)))))
 
 (defun agent-ui-graph--title-height (ctx)
   "The height of a group's title for CTX, in pixels."
@@ -672,18 +871,21 @@ graph goes downwards."
 
 ;; ====== IN THE GUI: ITS EDGES ======
 
-(defun agent-ui-graph--edge-path (edge view frames where down)
-  "EDGE's path in VIEW, laid out in FRAMES, the boxes in WHERE: (D X Y ANCHOR).
-D is the path's, X, Y and ANCHOR its label's place.  DOWN: the graph goes
-downwards.  An edge between two items a group holds itself is a curve
-through the corridor between their layers; skipping a layer or going back,
-it goes round, through the corridors and a lane, never a box.  One through
-groups' borders goes straight to the border from the layer beside it, else
-by a lane, and between the outermost two as if they were its ends."
+(defun agent-ui-graph--edge-path (edge view frames where ctx down)
+  "EDGE's path in VIEW, laid out in FRAMES, the boxes in WHERE: (D . LABEL).
+D is the path's, LABEL its label's (X Y ANCHOR TEXT), or nil; for CTX.  DOWN:
+the graph goes downwards.  An edge between two items a group holds itself is
+a curve through the corridor between their layers; skipping a layer or going
+back, it goes round, through the corridors and a lane, never a box.  One
+through groups' borders goes straight to the border from the layer beside
+it, else by a lane, and between the outermost two as if they were its ends."
   (pcase-let* ((`(,group ,own-from ,own-to ,out ,in) (agent-ui-graph--way edge (agent-ui-graph--view-items view)))
                (from (plist-get edge :from)) (to (plist-get edge :to))
                (head agent-ui-graph--head)
-               (frame (gethash group frames)))
+               (lh (plist-get ctx :line-height))
+               (frame (gethash group frames))
+               (mark (gethash edge (agent-ui-graph--frame-marks frame)))
+               (text (and mark (agent-ui-graph--mark-text mark))))
     (cl-labels
         ((box (id) (gethash id where))
          ;; A box's start and end along, its middle across.
@@ -693,70 +895,68 @@ by a lane, and between the outermost two as if they were its ends."
                        (+ (nth 1 (box id)) (/ (nth 3 (box id)) 2.0))))
          ;; A frame's corner, along and across.
          (a0 (f) (if down (agent-ui-graph--frame-y f) (agent-ui-graph--frame-x f)))
-         (c0 (f) (+ (if down (agent-ui-graph--frame-x f) (agent-ui-graph--frame-y f)) (agent-ui-graph--frame-top f)))
+         (c0 (f) (if down (agent-ui-graph--frame-x f) (agent-ui-graph--frame-y f)))
          (depth (f id) (gethash id (agent-ui-graph--frame-depth f)))
-         (layer-end (f d) (+ (a0 f) (cdr (aref (agent-ui-graph--frame-extents f) d))))
-         ;; The middle of the corridor after layer D of F (past the
-         ;; last, its trailing gap's), short of the arrowheads
-         ;; at its end: a routed edge's last turn before its
-         ;; head, not in it.
-         (after (f d)
-           (+ (a0 f)
-              (if (< d 0)
-                  (+ (agent-ui-graph--frame-start f) (/ (- (agent-ui-graph--frame-lead f) head) 2.0))
-                (let* ((extents (agent-ui-graph--frame-extents f))
-                       (this (aref extents d))
-                       (next (and (< (1+ d) (length extents)) (aref extents (1+ d)))))
-                  (/ (+ (cdr this) (- (if next (car next) (+ (cdr this) (aref (agent-ui-graph--frame-gaps f) d))) head))
-                     2.0)))))
-         ;; Each routed edge its own track, a few pixels from the
-         ;; others' (on one line, two read as one).
-         (track (f) (mod (cl-incf (agent-ui-graph--frame-routed f)) (agent-ui-graph--frame-tracks f)))
-         (turn (track) (nth (mod track 4) '(-8 8 -3 3)))
-         ;; The side of F's lanes nearer to C, and one's place there.
-         (first-side (f c) (< (- c (c0 f)) (/ (agent-ui-graph--frame-breadth f) 2.0)))
-         (lane (f first track)
-           (let ((in (* (agent-ui-graph--frame-lane f) (+ 0.2 (* 0.18 track)))))
-             (+ (c0 f) (if first in (- (agent-ui-graph--frame-breadth f) in)))))
+         (corridor (f d) (aref (agent-ui-graph--frame-corridors f) (1+ d)))
+         ;; Where a zone (its accessor) of the corridor after layer D of F starts.
+         (zone (f d which) (+ (a0 f) (funcall which (corridor f d))))
+         ;; Each edge going round turns a few pixels from the others (on
+         ;; one line, two read as one).
+         (turn (n) (* 5 (mod n agent-ui-graph--turns)))
+         (turn-out (f d)
+           (+ (zone f d #'agent-ui-graph--corridor-out) 5
+              (turn (cl-incf (agent-ui-graph--corridor-left (corridor f d))))))
+         (turn-in (f d)
+           (+ (zone f (1- d) #'agent-ui-graph--corridor-in) 2
+              (turn (cl-incf (agent-ui-graph--corridor-entered (corridor f (1- d)))))))
+         ;; A lane of F for an edge through its border, on the side nearer to C.
+         (through (f c)
+           (let ((past (* 6 (1+ (mod (cl-incf (agent-ui-graph--frame-through f)) agent-ui-graph--through)))))
+             (pcase-let ((`(,start . ,end) (agent-ui-graph--frame-stack f)))
+               (+ (c0 f) (if (< (- c (c0 f)) (/ (+ start end) 2.0)) (- start past) (+ end past))))))
          ;; A point at ALONG, ACROSS on the screen.
          (pt (a c) (if down (format "%.1f,%.1f" c a) (format "%.1f,%.1f" a c)))
          (curve (a1 c1 a2 c2)
            (let ((bend (* 0.5 (- a2 a1))))
              (format " C%s %s %s" (pt (+ a1 bend) c1) (pt (- a2 bend) c2) (pt a2 c2))))
+         ;; Where that curve is, across, at A along.
+         (curve-at (a a1 c1 a2 c2)
+           (let ((low 0.0) (high 1.0) (part (/ (- a a1) (float (- a2 a1)))))
+             (dotimes (_ 12)
+               (let ((u (/ (+ low high) 2)))
+                 (if (< (+ (* 1.5 u (- 1 u)) (* u u u)) part) (setq low u) (setq high u))))
+             (+ c1 (* (- c2 c1) low low (- 3 (* 2 low))))))
          (lines (points) (mapconcat (pcase-lambda (`(,a ,c)) (concat " L" (pt a c))) points ""))
-         ;; A label at the middle of the way between two points.
-         (midway (a1 c1 a2 c2)
-           (let ((a (/ (+ a1 a2) 2)) (c (/ (+ c1 c2) 2)))
-             (if down (list c (- a 4) "middle") (list a (- c 4) "middle"))))
-         ;; On a lane's run from K1 to K2, beside the line (toward
-         ;; the boxes on the first lane, away on the other), where no
-         ;; box is.
-         (beside (first lane k1 k2)
-           (if down
-               (list (if first (+ lane 3) (- lane 3)) (/ (+ k1 k2) 2.0) (if first "start" "end"))
-             (list (/ (+ k1 k2) 2.0) (if first (+ lane 11) (- lane 3)) "middle")))
-         ;; From C across in layer D1's end to C2 in layer D2's start: round
-         ;; by a lane of F.  (POINTS . LABEL-AT).
-         (round-by (f d1 c1 d2 c2)
-           (let* ((track (track f))
-                  (first (first-side f (/ (+ c1 c2) 2)))
-                  (lane (lane f first track))
-                  (k1 (+ (after f d1) (turn track)))
-                  (k2 (+ (after f (1- d2)) (turn track))))
-             (cons (list (list k1 c1) (list k1 lane) (list k2 lane) (list k2 c2))
-                   (beside first lane k1 k2))))
+         ;; The label with its middle at A along, SIDE of the line at C:
+         ;; before it (above, or left of it), after it, or on it.
+         (label (a c side)
+           ;; Down, kept in its group: an edge from a group in it may leave
+           ;; right by the border.
+           (when down
+             (let ((width (agent-ui-graph--label-width text ctx))
+                   (end (+ (c0 frame) (agent-ui-graph--frame-width frame) -2)))
+               (pcase side
+                 ('on (setq c (max (+ (c0 frame) 2 (/ width 2.0)) (min c (- end (/ width 2.0))))))
+                 ('after (when (> (+ c 5 width) end) (setq side 'before))))))
+           (pcase side
+             ('on (if down (list c (+ a (* 0.28 lh)) "middle" text) (list a (+ c (* 0.28 lh)) "middle" text)))
+             ('before (if down (list (- c 5) (+ a (* 0.28 lh)) "end" text) (list a (- c 5) "middle" text)))
+             ('after (if down (list (+ c 5) (+ a (* 0.28 lh)) "start" text) (list a (+ c 4 (* 0.62 lh)) "middle" text)))))
+         (label-in (d start end c)
+           (label (/ (+ (zone frame d start) (zone frame d end)) 2.0) c (if down 'after 'before)))
+         (slot (d) (+ (zone frame d #'agent-ui-graph--corridor-slots) (agent-ui-graph--mark-at mark)))
          ;; Out through the borders of CROSSED, each (GROUP . OWN),
          ;; innermost first, from C across: (POINTS . C).
          (leave (c crossed)
            (let ((points nil))
              (pcase-dolist (`(,id . ,own) crossed)
-               (let* ((f (gethash id frames)) (d (depth f own)) (end (a-end id)))
+               (let* ((f (gethash id frames)) (d (depth f own)))
                  (unless (= d (agent-ui-graph--frame-last f))
-                   (let* ((track (track f)) (k (+ (after f d) (turn track))))
+                   (let ((k (turn-out f d)))
                      (push (list k c) points)
-                     (setq c (lane f (first-side f c) track))
+                     (setq c (through f c))
                      (push (list k c) points)))
-                 (push (list end c) points)))
+                 (push (list (a-end id) c) points)))
              (cons (nreverse points) c)))
          ;; In through them, to C: the same, the points from the outside in.
          (enter (c crossed)
@@ -764,67 +964,84 @@ by a lane, and between the outermost two as if they were its ends."
              (pcase-dolist (`(,id . ,own) crossed)
                (let* ((f (gethash id frames)) (d (depth f own)))
                  (unless (= d 0)
-                   (let* ((track (track f)) (k (+ (after f (1- d)) (turn track))))
+                   (let ((k (turn-in f d)))
                      (push (list k c) points)
-                     (setq c (lane f (first-side f c) track))
+                     (setq c (through f c))
                      (push (list k c) points)))
                  (push (list (a-start id) c) points)))
              (cons points c))))
       (cond
        ((equal from to)
-        ;; A loop out into the corridor after its box,
-        ;; back into it (it was a line under the box).
-        (let* ((c (c-mid from)) (end (a-end from))
+        ;; A loop out into the corridor after its box, back into it (it was a
+        ;; line under the box), short of the labels.
+        (let* ((c (c-mid from)) (end (a-end from)) (d (depth frame own-from))
                (size (if down (nth 2 (box from)) (nth 3 (box from))))
                ;; A group's no wider than a node's.
                (size (if (gethash from frames) (min size (nth 3 (box from)) 32) size))
                (q (* 0.25 size)) (o (* 0.35 size))
-               (reach (+ end (* 1.3 (- (after frame (depth frame from)) end))))
-               ;; Its head's base: from its tip (on the
-               ;; box's end) toward its last control
-               ;; point, the curve's way in there.
+               (reach (+ end (/ (- (zone frame d #'agent-ui-graph--corridor-source) end 2) 0.75)))
+               ;; Its head's base: from its tip (on the box's end) toward its
+               ;; last control point, the curve's way in there.
                (n (sqrt (+ (expt (- reach end) 2) (expt o 2)))))
           (cons (format "M%s C%s %s %s" (pt end (- c q)) (pt reach (- c q o)) (pt reach (+ c q o))
                         (pt (+ end (* head (/ (- reach end) n))) (+ c q (* head (/ o n)))))
-                (if down
-                    (list (+ c q o 3) (+ end (* 0.75 (- reach end))) "start")
-                  (list (+ end (* 0.75 (- reach end)) 3) (+ c 4) "start")))))
+                (and text
+                     (let ((a (+ (zone frame d #'agent-ui-graph--corridor-source)
+                                 (/ (agent-ui-graph--label-length text ctx down) 2.0))))
+                       ;; On the other side of the line out of the box than its label.
+                       (if down (label a (- c 9) 'before) (label a (+ c 10) 'after)))))))
        ((not own-from)
         ;; From a group to something in it: from its border, inside.
-        (pcase-let* ((c (c-mid to)) (end (- (a-start to) head))
+        (pcase-let* ((c (c-mid to))
                      (`(,points . ,_) (enter c (append in (list (cons group own-to)))))
                      (`(,a1 ,c1) (car points)))
-          (cons (concat "M" (pt a1 c1) (lines (cdr points)) (lines (list (list end c))))
-                (midway a1 c1 end c))))
+          (cons (concat "M" (pt a1 c1) (lines (cdr points)) (lines (list (list (- (a-start to) head) c))))
+                (and text (label (slot -1) c1 'on)))))
        ((not own-to)
         ;; To the group it's in: to its border, inside.
-        (pcase-let* ((c (c-mid from)) (a1 (a-end from))
-                     (`(,points . ,c2) (leave c (append out (list (cons group own-from)))))
-                     (end (- (a-end group) head)))
-          (cons (concat "M" (pt a1 c) (lines (butlast points)) (lines (list (list end c2))))
-                (midway a1 c end c2))))
+        (pcase-let* ((c (c-mid from))
+                     (`(,points . ,c2) (leave c (append out (list (cons group own-from))))))
+          (cons (concat "M" (pt (a-end from) c) (lines (butlast points)) (lines (list (list (- (a-end group) head) c2))))
+                (and text (label (slot (agent-ui-graph--frame-last frame)) c2 'on)))))
        (t
         (pcase-let* ((d1 (depth frame own-from)) (d2 (depth frame own-to))
                      (`(,before . ,c1) (leave (c-mid from) out))
-                     ;; Into its target's middle, as every
-                     ;; edge into it: their tips one over
-                     ;; the other (beside it, they read as
-                     ;; arrows to different places).
+                     ;; Into its target's middle, as every edge into it: their
+                     ;; tips one over the other (beside it, they read as arrows
+                     ;; to different places).
                      (`(,after . ,c2) (enter (c-mid to) in))
                      (start (concat "M" (pt (a-end from) (c-mid from)) (lines before)))
                      ;; Its last points: its target's groups' borders and
                      ;; lanes, then its head's base, along its axis.
                      (after (append after (list (list (- (a-start to) head) (c-mid to))))))
           (if (= d2 (1+ d1))
-              ;; With groups, curved through the corridor only, past the end
-              ;; of its layer first: a group beside it may be much longer.
-              (let* ((a1 (if (agent-ui-graph--view-grouped view) (layer-end frame d1) (a-end own-from)))
-                     (a2 (caar after)))
-                (cons (concat start (if (= a1 (a-end own-from)) "" (lines (list (list a1 c1))))
-                              (curve a1 c1 a2 c2) (lines (cdr after)))
-                      (midway a1 c1 (if in a2 (a-start to)) c2)))
-            (pcase-let ((`(,points . ,label-at) (round-by frame d1 c1 d2 c2)))
-              (cons (concat start (lines points) (lines after)) label-at)))))))))
+              ;; Curved between the corridor's labels only, straight beside them.
+              (let ((a1 (zone frame d1 #'agent-ui-graph--corridor-middle))
+                    (a2 (zone frame d1 #'agent-ui-graph--corridor-target)))
+                ;; No line from a point to itself: a head on one has no way to go.
+                (cons (concat start (if (and (null out) (< (- a1 (a-end from)) 0.1)) "" (lines (list (list a1 c1))))
+                              (curve a1 c1 a2 c2)
+                              (lines (if (< (- (caar after) a2) 0.1) (cdr after) after)))
+                      (and text
+                           (pcase (agent-ui-graph--mark-kind mark)
+                             ('source (label-in d1 #'agent-ui-graph--corridor-source #'agent-ui-graph--corridor-middle c1))
+                             ('target (label-in d1 #'agent-ui-graph--corridor-target #'agent-ui-graph--corridor-in c2))
+                             (_ (label (slot d1) (curve-at (slot d1) a1 c1 a2 c2) 'on))))))
+            (let* ((lane (agent-ui-graph--mark-lane mark))
+                   (c (+ (c0 frame) (car (agent-ui-graph--frame-stack frame)) (agent-ui-graph--lane-at lane)))
+                   (k1 (turn-out frame d1)) (k2 (turn-in frame d2)))
+              (cons (concat start (lines (list (list k1 c1) (list k1 c) (list k2 c) (list k2 c2))) (lines after))
+                    (and text (label (+ (a0 frame) (agent-ui-graph--mark-at mark)) c
+                                     (if (agent-ui-graph--lane-first lane) 'before 'after))))))))))))
+
+(defun agent-ui-graph--plate (label ctx)
+  "The rectangle LABEL, an edge's (X Y ANCHOR TEXT), is in, for CTX.
+As (X Y WIDTH HEIGHT)."
+  (pcase-let* ((`(,x ,y ,anchor ,text) label)
+               (width (agent-ui-graph--label-width text ctx))
+               (lh (plist-get ctx :line-height)))
+    (list (- x (pcase anchor ("middle" (/ width 2.0)) ("end" width) (_ 0))) (- y (* 0.62 lh)) width (* 0.8 lh))))
+
 
 ;; ====== IN THE GUI: ALL OF IT ======
 
@@ -868,16 +1085,16 @@ character); none in CTX's still picture, or without groups."
 
 (defun agent-ui-graph--svg (props view ctx down &optional max-height)
   "PROPS' graph, seen as VIEW, as an image shrunk to CTX's width.
-DOWN: laid out downwards.  Nil if it would be shrunk under
-`agent-ui-graph--min-scale', or be taller than MAX-HEIGHT pixels.  A click
+And to MAX-HEIGHT pixels, if given.  DOWN: laid out downwards.  Nil if it
+would be shrunk under `agent-ui-graph--min-scale'.  A click
 on a folded group's box, or on an open one's title, folds or unfolds it."
   (let* ((frames (make-hash-table :test #'equal))
          (frame (agent-ui-graph--frame nil view ctx down frames))
          (natural-w (agent-ui-graph--frame-width frame))
          (natural-h (agent-ui-graph--frame-height frame))
-         (scale (min 1.0 (/ (float (* (plist-get ctx :char-width) (plist-get ctx :width))) (max 1 natural-w)))))
-    (when (and (>= scale agent-ui-graph--min-scale)
-               (or (null max-height) (<= (* scale natural-h) max-height)))
+         (scale (min 1.0 (/ (float (* (plist-get ctx :char-width) (plist-get ctx :width))) (max 1 natural-w))
+                     (if max-height (/ (float max-height) (max 1 natural-h)) 1.0))))
+    (when (>= scale agent-ui-graph--min-scale)
       (let* ((cw (plist-get ctx :char-width)) (lh (plist-get ctx :line-height))
              (svg (svg-create (round (* scale natural-w)) (round (* scale natural-h))
                               :viewBox (format "0 0 %d %d" natural-w natural-h)))
@@ -899,7 +1116,8 @@ on a folded group's box, or on an open one's title, folds or unfolds it."
              ;; Where a click folds or unfolds a group.
              (spots nil)
              ;; Edges' labels, drawn last, over everything (under the boxes,
-             ;; a label wider than its corridor was hidden).
+             ;; a label wider than its corridor was hidden), each on a plate
+             ;; of what's behind it: a line it's on stops round it.
              (labels nil))
         ;; 10 px long, its base 1 px over its line's end (no seam
         ;; between them): HEAD past it.
@@ -915,11 +1133,15 @@ on a folded group's box, or on an open one's title, folds or unfolds it."
             (svg-rectangle svg x y w h :rx 8 :fill (funcall group-shade group)
                            :stroke (funcall color group muted) :stroke-width (funcall stroke group))))
         (dolist (e (agent-ui-graph--view-edges view))
-          (pcase-let ((`(,d . ,label-at) (agent-ui-graph--edge-path e view frames where down)))
+          (pcase-let ((`(,d . ,label) (agent-ui-graph--edge-path e view frames where ctx down)))
             (svg--append svg (dom-node 'path `((d . ,d) (fill . "none") (stroke . ,muted) (stroke-width . "1.5")
                                                (stroke-linejoin . "round") (marker-end . "url(#arrow)"))))
-            (when (plist-get e :label)
-              (push (append label-at (list (plist-get e :label))) labels))))
+            (when label
+              (push (cons (if-let* ((group (car (agent-ui-graph--way e items))))
+                              (funcall group-shade (gethash group items))
+                            (funcall shade 0))
+                          label)
+                    labels))))
         (cl-flet ((spot (item x y w h)
                     (push (list (* scale x) (* scale y) (* scale w) (* scale h)
                                 (agent-ui-graph--toggle ctx (plist-get item :id) (plist-get props :folded)))
@@ -944,8 +1166,12 @@ on a folded group's box, or on an open one's title, folds or unfolds it."
               (spot group x y w title-h)
               (agent-ui-chart--svg-text svg ctx name (+ x cw) (+ y lh)
                                         :fill (funcall color group fg) :text-anchor "start"))))
-        (pcase-dolist (`(,x ,y ,anchor ,text) (nreverse labels))
-          (agent-ui-chart--svg-text svg ctx text x y :fill muted :text-anchor anchor))
+        (pcase-dolist (`(,behind . ,label) (nreverse labels))
+          (pcase-let ((`(,x ,y ,anchor ,text) label)
+                      (`(,left ,top ,w ,h) (agent-ui-graph--plate label ctx)))
+            (svg--append svg (dom-node 'path `((class . "plate") (fill . ,behind)
+                                               (d . ,(format "M%.1f,%.1f h%.1f v%.1f h-%.1f z" left top w h w)))))
+            (agent-ui-chart--svg-text svg ctx text x y :fill (funcall shade 0.8) :text-anchor anchor)))
         (let ((image (agent-ui-chart--image svg)))
           (if (and spots (not (plist-get ctx :still)))
               (agent-ui--spots image spots "Click a group's title, or its box: fold or unfold it")
