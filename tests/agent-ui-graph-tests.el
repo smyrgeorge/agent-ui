@@ -262,6 +262,50 @@ whichever is listed first, a node or a group, as text and in a picture."
   (should (string-match-p "edge 1's back is true or false"
                           (agent-ui-test-aue-error '(:type "graph" :edges ((:from "a" :to "b" :back "yes")))))))
 
+(defun agent-ui-test-graph-lines (component)
+  "COMPONENT's edges in its SVG, in order: (DASHES HEAD) each."
+  (cl-loop for path in (dom-by-tag (agent-ui-test-aue-svg-dom component 400) 'path)
+           when (dom-attr path 'marker-end)
+           collect (list (dom-attr path 'stroke-dasharray) (dom-attr path 'marker-end))))
+
+(ert-deftest agent-ui-components/graph-edges-dashed ()
+  "An edge whose line is dashed: dashed, its head hollow, in a picture; as
+text its own arrow, on a line under the others'.  One without: as before."
+  (let ((solid '(nil "url(#arrow)")) (dashed '("5 4" "url(#arrow-dashed)"))
+        (edges '(("a" "b") (:from "a" :to "c" :label "starts" :line "dashed") (:from "b" :to "d" :line "solid"))))
+    (should (equal (agent-ui-test-graph-lines `(:type "graph" :edges ,edges)) (list solid dashed solid)))
+    (should (equal (agent-ui-test-aue-draw `(:type "graph" :edges ,edges)) "a ─▶ b\n  ╌▷ c (starts)\nb ─▶ d\nc\nd"))
+    ;; Each head is there.
+    (should (equal (mapcar (lambda (marker) (dom-attr marker 'id))
+                           (dom-by-tag (agent-ui-test-aue-svg-dom `(:type "graph" :edges ,edges) 400) 'marker))
+                   '("arrow" "arrow-dashed")))
+    ;; Between groups, open and folded; to itself; back.
+    (let ((flows '(:type "graph" :groups ((:id "g" :nodes ("a" "b")) (:id "h" :nodes ("c")))
+                   :edges (("a" "b") (:from "b" :to "c" :line "dashed") (:from "a" :to "c" :line "dashed")))))
+      (should (equal (agent-ui-test-graph-lines flows) (list solid dashed dashed)))
+      (should (equal (agent-ui-test-aue-draw flows) "▾ g\n  a ─▶ b\n    ╌▷ h › c\n  b ╌▷ h › c\n▾ h\n  c"))
+      (setq flows (append flows '(:folded ("g" "h"))))
+      (should (equal (agent-ui-test-graph-lines flows) (list dashed)))
+      (should (equal (agent-ui-test-aue-draw flows) "▸ g ╌▷ h\n▸ h")))
+    (should (equal (agent-ui-test-graph-lines '(:type "graph" :edges (("a" "b") (:from "b" :to "a" :back t :line "dashed")
+                                                                      (:from "a" :to "a" :line "dashed"))))
+                   (list solid dashed dashed))))
+  ;; One of each to the same node are two, the same one twice is one.
+  (should (equal (agent-ui-test-aue-draw '(:type "graph" :edges (("a" "b") (:from "a" :to "b" :line "dashed")
+                                                                 (:from "a" :to "b" :line "dashed"))))
+                 "a ─▶ b\n  ╌▷ b\nb"))
+  ;; To a node whose label is empty: its arrow all the same.
+  (should (string-prefix-p "a ─▶ " (agent-ui-test-aue-draw '(:type "graph" :nodes ("a" (:id "b" :label "")) :edges (("a" "b"))))))
+  ;; Wrapped, each kind under its own arrow.
+  (should (equal (agent-ui-test-aue-draw '(:type "graph" :edges (("a" "one") ("a" "two") ("a" "three")
+                                                                 (:from "a" :to "four" :line "dashed")
+                                                                 (:from "a" :to "five" :line "dashed")))
+                                         :width 14)
+                 "a    ─▶ one,\n        two,\n        three\n     ╌▷ four,\n        five\none\ntwo\nthree\nfour\nfive"))
+  (dolist (line '("dotted" 3 t :false))
+    (should (string-match-p "edge 2's line is solid or dashed, not"
+                            (agent-ui-test-aue-error `(:type "graph" :edges (("a" "b") (:from "a" :to "b" :line ,line))))))))
+
 (ert-deftest agent-ui-components/graph-shapes ()
   "A diamond, a cycle, edges listed twice, nodes apart: laid out and drawn as
 by the longest path to each node, a cycle's edge back left out."

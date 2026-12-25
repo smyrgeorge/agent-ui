@@ -302,12 +302,12 @@
                [(:at 0 :face "error") (:at 70 :face "warning")
                 (:at 80 :face "success")]))
  (graph :name "graph" :doc
-        "A graph: nodes and the edges between them, laid out by itself.\nNODES (names, or {\"id\", \"label\", \"status\"}) and EDGES ([from, to], or\n{\"from\", \"to\", \"label\", \"back\"}); a node only an edge names is one\ntoo.  Laid out in layers: boxes and arrows in the GUI (left to right, or\nDIRECTION \"down\"), each node's arrows as text; an edge with BACK true\nreturns to an earlier node, which stays before the one it leaves.  STATUS\nok, error, warning, active colours a node.  GROUPS hold nodes, and other\ngroups: a titled border round them; an edge may go to a group, or to a node\nin one.  The user folds one to a box with its COUNT (RET, a click).  For\nmodule dependencies, a state machine, a call graph, a flow with sub-flows."
+        "A graph: nodes and the edges between them, laid out by itself.\nNODES (names, or {\"id\", \"label\", \"status\"}) and EDGES ([from, to], or\n{\"from\", \"to\", \"label\", \"back\", \"line\"}); a node only an edge names\nis one too.  Laid out in layers: boxes and arrows in the GUI (left to right,\nor DIRECTION \"down\"), each node's arrows as text; an edge with BACK true\nreturns to an earlier node, which stays before the one it leaves; one with\nLINE \"dashed\" looks different, for a second kind of edge.  STATUS ok,\nerror, warning, active colours a node.  GROUPS hold nodes, and other groups:\na titled border round them; an edge may go to a group, or to a node in one.\nThe user folds one to a box with its COUNT (RET, a click).  For module\ndependencies, a state machine, a call graph, a flow with sub-flows."
         :props
         [(:name "nodes" :kind "list" :doc
                 "The nodes: names, or {\"id\", \"label\", \"status\"}")
          (:name "edges" :kind "list" :doc
-                "The edges: [from, to], or {\"from\", \"to\", \"label\", \"back\"}; back true: it returns to an earlier node; a group's id is an end too")
+                "The edges: [from, to], or {\"from\", \"to\", \"label\", \"back\", \"line\"}; back true: it returns to an earlier node; line: solid (default) or dashed, for a second kind; a group's id is an end too")
          (:name "groups" :kind "list" :doc
                 "The groups: {\"id\", \"label\", \"status\", \"count\", \"nodes\", \"groups\"}, nodes as in nodes, groups up to 4 deep; count is said when it's folded")
          (:name "folded" :kind "list" :doc

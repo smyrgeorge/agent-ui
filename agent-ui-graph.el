@@ -26,8 +26,8 @@
 ;; Agent UI's graph: nodes and edges.
 ;;
 ;; NODES (names, or {"id", "label", "status"}) and EDGES ([from, to], or
-;; {"from", "to", "label", "back"}); a node only an edge names is one too.
-;; Laid out by itself (no Graphviz): in layers by the longest path to each
+;; {"from", "to", "label", "back", "line"}); a node only an edge names is one
+;; too.  Laid out by itself (no Graphviz): in layers by the longest path to each
 ;; node (a cycle's edge back ignored for that: those that say BACK, then the
 ;; ones found from the first node on), each layer's nodes ordered by their
 ;; parents' places.  In the GUI, an SVG: boxes, curved arrows, left to right
@@ -35,7 +35,8 @@
 ;; line, in room kept for it (`agent-ui-graph--corridor',
 ;; `agent-ui-graph--lane'), or on it if it has none to itself.  As text, each
 ;; node's arrows, layer by layer.  STATUS ok, error, warning, active colours a
-;; node.
+;; node.  An edge whose LINE is dashed is of another kind: a dashed line with a
+;; hollow head, as text "╌▷" on a line of its own.
 ;;
 ;;   lexer   ─▶ parser
 ;;   parser  ─▶ checker, codegen
@@ -69,6 +70,9 @@
 (defconst agent-ui-graph--statuses
   '((none nil) (ok agent-ui-success) (error agent-ui-error) (warning agent-ui-warning) (active agent-ui-accent))
   "Each status: its face.")
+
+(defconst agent-ui-graph--lines '((solid . "─▶") (dashed . "╌▷"))
+  "Each line an edge may be: its arrow as text.")
 
 (defconst agent-ui-graph--max-depth 4
   "How deep groups nest.")
@@ -171,15 +175,29 @@ second time in another, may be."
                (agent-ui--fail "graph: groups %d deep: %d at most" depth agent-ui-graph--max-depth)))))
 
 (defun agent-ui-graph--once (edges)
-  "Return EDGES, one listed twice once, whether it says :back or not."
+  "Return EDGES, one listed twice once, whether it says :back or not.
+A solid one and a dashed one are two."
   (let ((seen (make-hash-table :test #'equal)))
     (cl-loop for e in edges
-             for key = (list (plist-get e :from) (plist-get e :to) (plist-get e :label))
+             for key = (list (plist-get e :from) (plist-get e :to) (plist-get e :label) (plist-get e :line))
              unless (gethash key seen) collect (puthash key e seen))))
 
-(defun agent-ui-graph--back (edge)
-  "What EDGE says of going back, to put in another: (:back t), or nil."
-  (and (eq (plist-get edge :back) t) (list :back t)))
+(defun agent-ui-graph--looks (edge)
+  "What checked EDGE says besides its ends and label, to put in another.
+\(:back t) if it goes back, (:line dashed) if it's dashed: both, or nil."
+  (append (and (plist-get edge :back) (list :back t))
+          (and (plist-get edge :line) (list :line (plist-get edge :line)))))
+
+(defun agent-ui-graph--checked-looks (edge i)
+  "What EDGE, the Ith given, says of `agent-ui-graph--looks', checked."
+  (let* ((back (plist-get edge :back))
+         (given (plist-get edge :line))
+         (line (if (stringp given) (intern-soft given) (or given 'solid))))
+    (unless (memq back '(nil t :false))
+      (agent-ui--fail "graph: edge %d's back is true or false, not %s" i (agent-ui--show-value back)))
+    (unless (and line (assq line agent-ui-graph--lines))
+      (agent-ui--fail "graph: edge %d's line is solid or dashed, not %s" i (agent-ui--show-value given)))
+    (append (and (eq back t) (list :back t)) (and (eq line 'dashed) (list :line line)))))
 
 (defun agent-ui-graph--check (props)
   "Signal an error unless PROPS describe a valid graph.
@@ -201,13 +219,11 @@ group it's in, :in."
                                 ((and (listp e) (not (agent-ui--plist-p e)) (= (length e) 2) (cl-every #'stringp e))
                                  (list :from (car e) :to (cadr e)))
                                 ((and (agent-ui--plist-p e) (stringp (plist-get e :from)) (stringp (plist-get e :to)))
-                                 (let ((label (plist-get e :label)) (back (plist-get e :back)))
+                                 (let ((label (plist-get e :label)))
                                    (unless (or (null label) (stringp label))
-                                     (agent-ui--fail "graph: edge %d's label is text, not %s" i (agent-ui--show-value label)))
-                                   (unless (memq back '(nil t :false))
-                                     (agent-ui--fail "graph: edge %d's back is true or false, not %s" i (agent-ui--show-value back))))
+                                     (agent-ui--fail "graph: edge %d's label is text, not %s" i (agent-ui--show-value label))))
                                  (append (list :from (plist-get e :from) :to (plist-get e :to) :label (plist-get e :label))
-                                         (agent-ui-graph--back e)))
+                                         (agent-ui-graph--checked-looks e i)))
                                 (t (agent-ui--fail "graph: edge %d must be [from, to], or {\"from\", \"to\", \"label\"}" i)))))
        (edges (agent-ui-graph--once edges)))
     (agent-ui-graph--check-nesting groups group-cells)
@@ -344,14 +360,14 @@ isn't seen; two the same then, once."
                                 unless (and (equal from to)
                                             (not (and (equal from (plist-get e :from)) (equal to (plist-get e :to)))))
                                 collect (append (list :from from :to to :label (plist-get e :label))
-                                                (agent-ui-graph--back e))))))
+                                                (agent-ui-graph--looks e))))))
         (dolist (e edges)
           (pcase-let ((`(,group ,from ,to ,out ,in) (agent-ui-graph--way e items)))
             (cond ((not from) (push (cons to 'in) (gethash group crossing))
                    (push (cons e 'in) (gethash group bordering)))
                   ((not to) (push (cons from 'out) (gethash group crossing))
                    (push (cons e 'out) (gethash group bordering)))
-                  (t (push (append (list :from from :to to :label (plist-get e :label) :edge e) (agent-ui-graph--back e))
+                  (t (push (append (list :from from :to to :label (plist-get e :label) :edge e) (agent-ui-graph--looks e))
                            (gethash group within))))
             (pcase-dolist (`(,left . ,own) out) (push (cons own 'out) (gethash left crossing)))
             (pcase-dolist (`(,entered . ,own) in) (push (cons own 'in) (gethash entered crossing)))))
@@ -392,7 +408,7 @@ its nodes' parents' places."
          (state (make-hash-table :test #'equal))
          (dag nil))
     (dolist (e edges)
-      (unless (agent-ui-graph--back e)
+      (unless (eq (plist-get e :back) t)
         (push (plist-get e :to) (gethash (plist-get e :from) out))))
     ;; Edges back (to a node being visited) left out: what's left has no
     ;; cycle.  Depth first, with a stack of its own (a long chain went past
@@ -479,7 +495,9 @@ In a group the edge enters, after the group's: \"ticket › build\"."
               ""))))
 
 (defun agent-ui-graph--item-text (item targets name-width width fold)
-  "ITEM's name and arrows to TARGETS (texts), within WIDTH columns.
+  "ITEM's name and arrows to TARGETS, within WIDTH columns.
+TARGETS: (LINE . TEXT) each, LINE its edge's (nil: solid).  Those of the
+dashed edges after the others, on a line of their own.
 Its name wrapped in its column, NAME-WIDTH, its arrows and targets after its
 first line, wrapped after the arrow (they were cut with …, their rest
 nowhere); without targets, its name wrapped to the width.  FOLD makes each
@@ -491,19 +509,24 @@ line of its name a button, if it's a group."
                   (if (<= (string-width label) room) (list label) (agent-ui-wrap-lines label (max 1 room)))))
          (names (mapcar (lambda (n) (funcall fold (if face (propertize n 'face face) n) item)) names))
          (after (max 1 (- width name-width 4)))
-         (tos (and targets
-                   (let ((all (string-join targets ", ")))
-                     (if (<= (string-width all) after) (list all) (agent-ui-wrap-lines all after))))))
+         ;; Each line after the name's column: its arrow's, or under one.
+         (tos (cl-loop for (line . arrow) in agent-ui-graph--lines
+                       for its = (seq-filter (lambda (to) (eq (or (car to) 'solid) line)) targets)
+                       for all = (mapconcat #'cdr its ", ")
+                       when its
+                       append (cl-loop for text in (if (<= (string-width all) after) (list all)
+                                                     (agent-ui-wrap-lines all after))
+                                       for first = t then nil
+                                       collect (concat (if first (propertize (concat " " arrow " ") 'face 'agent-ui-muted)
+                                                         "    ")
+                                                       text)))))
     (if (not targets)
         (string-join names "\n")
       (string-join
        (cl-loop for i below (max (length names) (length tos))
                 collect (let ((name (or (nth i names) "")) (to (nth i tos)))
-                          (cond ((and to (= i 0))
-                                 ;; Padded only before its arrows: no spaces at a line's end.
-                                 (concat (agent-ui-pad name name-width) (propertize " ─▶ " 'face 'agent-ui-muted) to))
-                                (to (concat (agent-ui-pad name name-width) "    " to))
-                                (t name))))
+                          ;; Padded only before its arrows: no spaces at a line's end.
+                          (if to (concat (agent-ui-pad name name-width) to) name)))
        "\n"))))
 
 (defun agent-ui-graph--held-text (group view out width fold)
@@ -517,7 +540,8 @@ item, by id; FOLD: as `agent-ui-graph--item-text' takes it."
     (mapconcat
      (lambda (id)
        (let ((item (gethash id items)))
-         (concat (agent-ui-graph--item-text item (mapcar (lambda (e) (agent-ui-graph--target e view)) (gethash id out))
+         (concat (agent-ui-graph--item-text item (mapcar (lambda (e) (cons (plist-get e :line) (agent-ui-graph--target e view)))
+                                                         (gethash id out))
                                             name-width width fold)
                  (if (agent-ui-graph--open-p item)
                      (concat "\n" (replace-regexp-in-string
@@ -1135,12 +1159,17 @@ on a folded group's box, or on an open one's title, folds or unfolds it."
              (labels nil))
         ;; 10 px long, its base 1 px over its line's end (no seam
         ;; between them): HEAD past it.
-        (svg--append svg (dom-node 'defs nil
-                                   (dom-node 'marker `((id . "arrow") (viewBox . "0 0 10 10")
-                                                       (refX . ,(number-to-string (- 10 agent-ui-graph--head))) (refY . "5")
-                                                       (markerUnits . "userSpaceOnUse")
-                                                       (markerWidth . "10") (markerHeight . "10") (orient . "auto"))
-                                             (dom-node 'path `((d . "M0,0 L10,5 L0,10 z") (fill . ,muted))))))
+        (cl-flet ((head (id d &rest look)
+                    (dom-node 'marker `((id . ,id) (viewBox . "0 0 10 10")
+                                        (refX . ,(number-to-string (- 10 agent-ui-graph--head))) (refY . "5")
+                                        (markerUnits . "userSpaceOnUse")
+                                        (markerWidth . "10") (markerHeight . "10") (orient . "auto"))
+                              (dom-node 'path `((d . ,d) ,@look)))))
+          (svg--append svg (dom-node 'defs nil
+                                     (head "arrow" "M0,0 L10,5 L0,10 z" `(fill . ,muted))
+                                     ;; A dashed edge's: hollow, its outline within the same 10 px.
+                                     (head "arrow-dashed" "M1,1 L9,5 L1,9 z"
+                                           '(fill . "none") `(stroke . ,muted) '(stroke-width . "1.2")))))
         (agent-ui-graph--place nil 0 0 down frames where)
         (dolist (group open)
           (pcase-let ((`(,x ,y ,w ,h) (gethash (plist-get group :id) where)))
@@ -1149,7 +1178,10 @@ on a folded group's box, or on an open one's title, folds or unfolds it."
         (dolist (e (agent-ui-graph--view-edges view))
           (pcase-let ((`(,d . ,label) (agent-ui-graph--edge-path e view frames where ctx down)))
             (svg--append svg (dom-node 'path `((d . ,d) (fill . "none") (stroke . ,muted) (stroke-width . "1.5")
-                                               (stroke-linejoin . "round") (marker-end . "url(#arrow)"))))
+                                               (stroke-linejoin . "round")
+                                               ,@(if (eq (plist-get e :line) 'dashed)
+                                                     '((stroke-dasharray . "5 4") (marker-end . "url(#arrow-dashed)"))
+                                                   '((marker-end . "url(#arrow)"))))))
             (when label
               (push (cons (if-let* ((group (car (agent-ui-graph--way e items))))
                               (funcall group-shade (gethash group items))
@@ -1194,16 +1226,17 @@ on a folded group's box, or on an open one's title, folds or unfolds it."
 (agent-ui-define graph
   "A graph: nodes and the edges between them, laid out by itself.
 NODES (names, or {\"id\", \"label\", \"status\"}) and EDGES ([from, to], or
-{\"from\", \"to\", \"label\", \"back\"}); a node only an edge names is one
-too.  Laid out in layers: boxes and arrows in the GUI (left to right, or
-DIRECTION \"down\"), each node's arrows as text; an edge with BACK true
-returns to an earlier node, which stays before the one it leaves.  STATUS
-ok, error, warning, active colours a node.  GROUPS hold nodes, and other
-groups: a titled border round them; an edge may go to a group, or to a node
-in one.  The user folds one to a box with its COUNT (RET, a click).  For
-module dependencies, a state machine, a call graph, a flow with sub-flows."
+{\"from\", \"to\", \"label\", \"back\", \"line\"}); a node only an edge names
+is one too.  Laid out in layers: boxes and arrows in the GUI (left to right,
+or DIRECTION \"down\"), each node's arrows as text; an edge with BACK true
+returns to an earlier node, which stays before the one it leaves; one with
+LINE \"dashed\" looks different, for a second kind of edge.  STATUS ok,
+error, warning, active colours a node.  GROUPS hold nodes, and other groups:
+a titled border round them; an edge may go to a group, or to a node in one.
+The user folds one to a box with its COUNT (RET, a click).  For module
+dependencies, a state machine, a call graph, a flow with sub-flows."
   :props ((nodes list "The nodes: names, or {\"id\", \"label\", \"status\"}")
-          (edges list "The edges: [from, to], or {\"from\", \"to\", \"label\", \"back\"}; back true: it returns to an earlier node; a group's id is an end too")
+          (edges list "The edges: [from, to], or {\"from\", \"to\", \"label\", \"back\", \"line\"}; back true: it returns to an earlier node; line: solid (default) or dashed, for a second kind; a group's id is an end too")
           (groups list "The groups: {\"id\", \"label\", \"status\", \"count\", \"nodes\", \"groups\"}, nodes as in nodes, groups up to 4 deep; count is said when it's folded")
           (folded list "The groups folded, their ids: how they start, then the user's (leave it out of an update)")
           (direction (choice right down) "The way it goes: right (default) or down" :default right))

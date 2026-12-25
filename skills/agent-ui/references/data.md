@@ -92,11 +92,12 @@ agent-ui show '{"id":"rl","type":"countdown","label":"Rate limit resets in","unt
 ### `graph`
 
 Nodes and edges: `nodes` are names, or `{"id", "label", "status"}` (status ok, error, warning, active colours one);
-`edges` are `[from, to]`, or `{"from", "to", "label", "back"}` (`"back": true` on the one that returns to an earlier
-node, in a loop: that node stays first); a node only an edge names is one too. Laid out in layers by itself: boxes and
-arrows in the GUI (left to right, or `"direction": "down"`; in a pane too narrow for it, downwards, or as text), each
-node's arrows as text. For module dependencies, a state machine, a call graph (a few dozen nodes at most; more than 500
-nodes or 5000 edges refused).
+`edges` are `[from, to]`, or `{"from", "to", "label", "back", "line"}` (`"back": true` on the one that returns to an
+earlier node, in a loop: that node stays first; `"line": "dashed"` on those of a second kind, `╌▷` as text: say what
+they mean); a node only an edge names is one too. Laid out in layers by itself: boxes and arrows in the GUI (left to
+right, or `"direction": "down"`; in a pane too narrow for it, downwards, or as text), each node's arrows as text. For
+module dependencies, a state machine, a call graph (a few dozen nodes at most; more than 500 nodes or 5000 edges
+refused).
 
 ```sh
 agent-ui show '{"id":"deps","type":"graph","title":"Modules","nodes":["lexer","parser",{"id":"checker","status":"error"},"codegen"],"edges":[["lexer","parser"],["parser","checker"],["parser","codegen"],["checker","codegen"]]}'
