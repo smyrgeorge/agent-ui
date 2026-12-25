@@ -26,9 +26,10 @@
 ;; Agent UI's graph: nodes and edges.
 ;;
 ;; NODES (names, or {"id", "label", "status"}) and EDGES ([from, to], or
-;; {"from", "to", "label"}); a node only an edge names is one too.  Laid out
-;; by itself (no Graphviz): in layers by the longest path to each node (a
-;; cycle's edge back ignored for that), each layer's nodes ordered by their
+;; {"from", "to", "label", "back"}); a node only an edge names is one too.
+;; Laid out by itself (no Graphviz): in layers by the longest path to each
+;; node (a cycle's edge back ignored for that: those that say BACK, then the
+;; ones found from the first node on), each layer's nodes ordered by their
 ;; parents' places.  In the GUI, an SVG: boxes, curved arrows, left to right
 ;; (or down); shrunk to the pane's width.  An edge's label is beside its own
 ;; line, in room kept for it (`agent-ui-graph--corridor',
@@ -170,10 +171,15 @@ second time in another, may be."
                (agent-ui--fail "graph: groups %d deep: %d at most" depth agent-ui-graph--max-depth)))))
 
 (defun agent-ui-graph--once (edges)
-  "Return EDGES, one listed twice once."
+  "Return EDGES, one listed twice once, whether it says :back or not."
   (let ((seen (make-hash-table :test #'equal)))
     (cl-loop for e in edges
-             unless (gethash e seen) collect (puthash e e seen))))
+             for key = (list (plist-get e :from) (plist-get e :to) (plist-get e :label))
+             unless (gethash key seen) collect (puthash key e seen))))
+
+(defun agent-ui-graph--back (edge)
+  "What EDGE says of going back, to put in another: (:back t), or nil."
+  (and (eq (plist-get edge :back) t) (list :back t)))
 
 (defun agent-ui-graph--check (props)
   "Signal an error unless PROPS describe a valid graph.
@@ -195,10 +201,13 @@ group it's in, :in."
                                 ((and (listp e) (not (agent-ui--plist-p e)) (= (length e) 2) (cl-every #'stringp e))
                                  (list :from (car e) :to (cadr e)))
                                 ((and (agent-ui--plist-p e) (stringp (plist-get e :from)) (stringp (plist-get e :to)))
-                                 (let ((label (plist-get e :label)))
+                                 (let ((label (plist-get e :label)) (back (plist-get e :back)))
                                    (unless (or (null label) (stringp label))
-                                     (agent-ui--fail "graph: edge %d's label is text, not %s" i (agent-ui--show-value label))))
-                                 (list :from (plist-get e :from) :to (plist-get e :to) :label (plist-get e :label)))
+                                     (agent-ui--fail "graph: edge %d's label is text, not %s" i (agent-ui--show-value label)))
+                                   (unless (memq back '(nil t :false))
+                                     (agent-ui--fail "graph: edge %d's back is true or false, not %s" i (agent-ui--show-value back))))
+                                 (append (list :from (plist-get e :from) :to (plist-get e :to) :label (plist-get e :label))
+                                         (agent-ui-graph--back e)))
                                 (t (agent-ui--fail "graph: edge %d must be [from, to], or {\"from\", \"to\", \"label\"}" i)))))
        (edges (agent-ui-graph--once edges)))
     (agent-ui-graph--check-nesting groups group-cells)
@@ -334,14 +343,16 @@ isn't seen; two the same then, once."
                                 ;; Inside a folded group; the group's own loop is seen.
                                 unless (and (equal from to)
                                             (not (and (equal from (plist-get e :from)) (equal to (plist-get e :to)))))
-                                collect (list :from from :to to :label (plist-get e :label))))))
+                                collect (append (list :from from :to to :label (plist-get e :label))
+                                                (agent-ui-graph--back e))))))
         (dolist (e edges)
           (pcase-let ((`(,group ,from ,to ,out ,in) (agent-ui-graph--way e items)))
             (cond ((not from) (push (cons to 'in) (gethash group crossing))
                    (push (cons e 'in) (gethash group bordering)))
                   ((not to) (push (cons from 'out) (gethash group crossing))
                    (push (cons e 'out) (gethash group bordering)))
-                  (t (push (list :from from :to to :label (plist-get e :label) :edge e) (gethash group within))))
+                  (t (push (append (list :from from :to to :label (plist-get e :label) :edge e) (agent-ui-graph--back e))
+                           (gethash group within))))
             (pcase-dolist (`(,left . ,own) out) (push (cons own 'out) (gethash left crossing)))
             (pcase-dolist (`(,entered . ,own) in) (push (cons own 'in) (gethash entered crossing)))))
         (dolist (table (list held within bordering))
@@ -373,13 +384,16 @@ TEXT itself for a node, a group holding nothing, or in CTX's still picture."
 (defun agent-ui-graph-layout (nodes edges)
   "The layers of NODES, by EDGES: a list of lists of node ids.
 The first has the nodes nothing points to; by the longest path to each,
-a cycle's edge back left out; each layer ordered by its nodes' parents'
-places."
+a cycle's edge back left out: each that says so (:back), then, of a cycle
+still there, the one found from its first node on.  Each layer ordered by
+its nodes' parents' places."
   (let* ((ids (mapcar (lambda (n) (plist-get n :id)) nodes))
          (out (make-hash-table :test #'equal))
          (state (make-hash-table :test #'equal))
          (dag nil))
-    (dolist (e edges) (push (plist-get e :to) (gethash (plist-get e :from) out)))
+    (dolist (e edges)
+      (unless (agent-ui-graph--back e)
+        (push (plist-get e :to) (gethash (plist-get e :from) out))))
     ;; Edges back (to a node being visited) left out: what's left has no
     ;; cycle.  Depth first, with a stack of its own (a long chain went past
     ;; `max-lisp-eval-depth'): each frame a node and its edges still to go.
@@ -1180,15 +1194,16 @@ on a folded group's box, or on an open one's title, folds or unfolds it."
 (agent-ui-define graph
   "A graph: nodes and the edges between them, laid out by itself.
 NODES (names, or {\"id\", \"label\", \"status\"}) and EDGES ([from, to], or
-{\"from\", \"to\", \"label\"}); a node only an edge names is one too.  Laid
-out in layers: boxes and arrows in the GUI (left to right, or DIRECTION
-\"down\"), each node's arrows as text.  STATUS ok, error, warning, active
-colours a node.  GROUPS hold nodes, and other groups: a titled border round
-them; an edge may go to a group, or to a node in one.  The user folds one to
-a box with its COUNT (RET, a click).  For module dependencies, a state
-machine, a call graph, a flow with sub-flows."
+{\"from\", \"to\", \"label\", \"back\"}); a node only an edge names is one
+too.  Laid out in layers: boxes and arrows in the GUI (left to right, or
+DIRECTION \"down\"), each node's arrows as text; an edge with BACK true
+returns to an earlier node, which stays before the one it leaves.  STATUS
+ok, error, warning, active colours a node.  GROUPS hold nodes, and other
+groups: a titled border round them; an edge may go to a group, or to a node
+in one.  The user folds one to a box with its COUNT (RET, a click).  For
+module dependencies, a state machine, a call graph, a flow with sub-flows."
   :props ((nodes list "The nodes: names, or {\"id\", \"label\", \"status\"}")
-          (edges list "The edges: [from, to], or {\"from\", \"to\", \"label\"}; a group's id is an end too")
+          (edges list "The edges: [from, to], or {\"from\", \"to\", \"label\", \"back\"}; back true: it returns to an earlier node; a group's id is an end too")
           (groups list "The groups: {\"id\", \"label\", \"status\", \"count\", \"nodes\", \"groups\"}, nodes as in nodes, groups up to 4 deep; count is said when it's folded")
           (folded list "The groups folded, their ids: how they start, then the user's (leave it out of an update)")
           (direction (choice right down) "The way it goes: right (default) or down" :default right))

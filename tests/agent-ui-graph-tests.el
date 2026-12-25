@@ -226,6 +226,42 @@ a box not at a stack's edge, it went straight through the boxes there)."
     (should (equal (layout '("a" "b" "c" "d") '(("a" "d") ("b" "c")))
                    '(("a" "b") ("d" "c"))))))
 
+(defun agent-ui-test-graph-order (component)
+  "COMPONENT's texts from left to right in its SVG."
+  (mapcar #'cdr
+          (sort (mapcar (lambda (text) (cons (string-to-number (format "%s" (dom-attr text 'x))) (car (dom-children text))))
+                        (dom-by-tag (agent-ui-test-aue-svg-dom component 400) 'text))
+                (lambda (a b) (< (car a) (car b))))))
+
+(ert-deftest agent-ui-components/graph-edges-back ()
+  "An edge that says it goes back leaves its target before its source,
+whichever is listed first, a node or a group, as text and in a picture."
+  (let ((edges '(("build" "review") (:from "review" :to "build" :back t))))
+    (dolist (component `((:type "graph" :nodes ("review" "build") :edges ,edges)
+                         (:type "graph" :nodes ("build" "review") :edges ,edges)
+                         ;; In a group, one of them a group of its own.
+                         (:type "graph" :edges ,edges
+                          :groups ((:id "flow" :nodes ("review") :groups ((:id "build" :nodes ("issue"))))))
+                         ;; Between two groups' nodes.
+                         (:type "graph" :edges (("b" "r") (:from "r" :to "b" :back t))
+                          :groups ((:id "review" :nodes ("r")) (:id "build" :nodes ("b"))))))
+      (let ((texts (mapcar (lambda (text) (string-remove-prefix "▾ " text)) (agent-ui-test-graph-order component))))
+        (should (< (seq-position texts "build") (seq-position texts "review"))))
+      (should (string-match-p "\\`\\(?:▾ flow\n\\)? *\\(?:▾ \\)?build" (agent-ui-test-aue-draw component)))))
+  ;; A later step that returns work to one of two branches.
+  (let ((nodes '((:id "a") (:id "b") (:id "c") (:id "d")))
+        (edges '((:from "a" :to "b") (:from "a" :to "c") (:from "b" :to "d") (:from "c" :to "d"))))
+    (should (equal (agent-ui-graph-layout nodes (append edges '((:from "d" :to "c" :back t)))) '(("a") ("b" "c") ("d")))))
+  ;; False: as without it.  Its arrow is drawn all the same.
+  (should (string-prefix-p "review" (agent-ui-test-aue-draw '(:type "graph" :nodes ("review" "build")
+                                                              :edges (("build" "review")
+                                                                      (:from "review" :to "build" :back :false))))))
+  (should (string-match-p "review ─▶ build (changes)"
+                          (agent-ui-test-aue-draw '(:type "graph" :edges (("build" "review")
+                                                                          (:from "review" :to "build" :label "changes" :back t))))))
+  (should (string-match-p "edge 1's back is true or false"
+                          (agent-ui-test-aue-error '(:type "graph" :edges ((:from "a" :to "b" :back "yes")))))))
+
 (ert-deftest agent-ui-components/graph-shapes ()
   "A diamond, a cycle, edges listed twice, nodes apart: laid out and drawn as
 by the longest path to each node, a cycle's edge back left out."

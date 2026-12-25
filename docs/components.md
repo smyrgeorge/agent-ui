@@ -277,11 +277,15 @@ Times under 1.5 seconds are shown in milliseconds (`agent-ui-milliseconds-below`
 
 Nodes and edges, laid out in layers by Agent UI itself (no Graphviz needed). Nodes are names or `{"id", "label",
 "status"}`, with `status` `ok`, `error`, `warning` or `active` colouring a node; edges are `[from, to]` or `{"from",
-"to", "label"}`. In a graphical frame, boxes and curved arrows, left to right or, with `"direction": "down"`,
+"to", "label", "back"}`. In a graphical frame, boxes and curved arrows, left to right or, with `"direction": "down"`,
 downwards, shrunk to fit; in a pane too narrow, laid out downwards, or as text. A label is beside its own arrow, or on
 it when other arrows share both its ends; arrows between the same two nodes, and a node's arrows to itself, share one
 label (`x, y`). As text, each node lists its arrows.
 At most `agent-ui-max-rows` nodes (500), groups counted, and ten times as many edges.
+
+In a loop, one edge goes against the others. Give it `"back": true` to say which (a review that returns work to the
+build): the node it goes to stays before the one it leaves, whatever order the nodes are listed in. Without it, the
+layout starts at the loop's first node listed.
 
 ```json
 {"id": "modules", "type": "graph", "title": "Modules",
@@ -301,8 +305,8 @@ update without `folded` keeps it.
 {"id": "flows", "type": "graph", "title": "Flows", "direction": "down", "folded": ["docs"],
  "groups": [{"id": "ticket", "nodes": ["build", {"id": "review", "status": "active"}, "publish"]},
             {"id": "docs", "count": 3, "nodes": ["write", "check"]}],
- "edges": [["build", "review"], {"from": "review", "to": "build", "label": "changes"}, ["review", "publish"],
-           ["write", "check"], ["publish", "docs"]]}
+ "edges": [["build", "review"], {"from": "review", "to": "build", "label": "changes", "back": true},
+           ["review", "publish"], ["write", "check"], ["publish", "docs"]]}
 ```
 
 ### mermaid

@@ -92,10 +92,11 @@ agent-ui show '{"id":"rl","type":"countdown","label":"Rate limit resets in","unt
 ### `graph`
 
 Nodes and edges: `nodes` are names, or `{"id", "label", "status"}` (status ok, error, warning, active colours one);
-`edges` are `[from, to]`, or `{"from", "to", "label"}`; a node only an edge names is one too. Laid out in layers by
-itself: boxes and arrows in the GUI (left to right, or `"direction": "down"`; in a pane too narrow for it, downwards,
-or as text), each node's arrows as text. For module dependencies, a state machine, a call graph (a few dozen nodes at
-most; more than 500 nodes or 5000 edges refused).
+`edges` are `[from, to]`, or `{"from", "to", "label", "back"}` (`"back": true` on the one that returns to an earlier
+node, in a loop: that node stays first); a node only an edge names is one too. Laid out in layers by itself: boxes and
+arrows in the GUI (left to right, or `"direction": "down"`; in a pane too narrow for it, downwards, or as text), each
+node's arrows as text. For module dependencies, a state machine, a call graph (a few dozen nodes at most; more than 500
+nodes or 5000 edges refused).
 
 ```sh
 agent-ui show '{"id":"deps","type":"graph","title":"Modules","nodes":["lexer","parser",{"id":"checker","status":"error"},"codegen"],"edges":[["lexer","parser"],["parser","checker"],["parser","codegen"],["checker","codegen"]]}'
@@ -108,7 +109,7 @@ nodes' edges going to the box. `folded` lists those folded at the start: leave i
 folded stays. Append a group or a node whose id is there to change its status, label or count.
 
 ```sh
-agent-ui show '{"id":"flows","type":"graph","title":"Flows","direction":"down","folded":["docs"],"groups":[{"id":"ticket","nodes":["build","review","publish"]},{"id":"docs","count":3,"nodes":["write","check"]}],"edges":[["build","review"],{"from":"review","to":"build","label":"changes"},["review","publish"],["write","check"],["publish","docs"]]}'
+agent-ui show '{"id":"flows","type":"graph","title":"Flows","direction":"down","folded":["docs"],"groups":[{"id":"ticket","nodes":["build","review","publish"]},{"id":"docs","count":3,"nodes":["write","check"]}],"edges":[["build","review"],{"from":"review","to":"build","label":"changes","back":true},["review","publish"],["write","check"],["publish","docs"]]}'
 agent-ui append flows '{"nodes":[{"id":"review","status":"active"}],"groups":[{"id":"docs","count":4}]}'
 ```
 
