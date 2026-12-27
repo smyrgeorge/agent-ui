@@ -247,14 +247,28 @@ Its session's (\"ada\"), or SESSION / PART for another of its session's
 ;; (Allow, Always allow, Reject...): read and pressed here, for a package
 ;; answering it elsewhere (a pane of its own, a key).
 
-(defun agent-ui-permission-buttons (buffer)
+(defun agent-ui--permission-row-of-p (position tool-call)
+  "Non-nil if the permission button at POSITION asks for TOOL-CALL (an id).
+By agent-shell's block it's in, \"NAMESPACE-permission-TOOL-CALL\"."
+  (when-let* ((block (alist-get :qualified-id (get-text-property position 'agent-shell-ui-state)))
+              ((stringp block))
+              (at (string-search "-permission-" block)))
+    (equal (substring block (+ at (length "-permission-"))) tool-call)))
+
+(defun agent-ui-permission-buttons (buffer &optional tool-call)
   "The permission buttons waiting in agent-shell's session BUFFER.
 Its latest row: ((LABEL POSITION . ACTION)...), ACTION its own command,
-run with point at POSITION."
+run with point at POSITION.  Several requests may wait at once, a row
+each: with TOOL-CALL, a tool call's id, the row asking for that one,
+wherever it is; nil if none does."
   (with-current-buffer buffer
     (save-excursion
       (goto-char (point-max))
-      (when-let* ((last (text-property-search-backward 'button 'permission t)))
+      (when-let* ((last (let (match)
+                          (while (and (setq match (text-property-search-backward 'button 'permission t))
+                                      tool-call
+                                      (not (agent-ui--permission-row-of-p (prop-match-beginning match) tool-call))))
+                          match)))
         (let ((start (save-excursion (goto-char (prop-match-beginning last)) (line-beginning-position)))
               (end (save-excursion (goto-char (prop-match-beginning last)) (line-end-position)))
               buttons match)
@@ -270,10 +284,12 @@ run with point at POSITION."
                 (push (cons label (cons from action)) buttons))))
           (nreverse buttons))))))
 
-(defun agent-ui-press-permission (buffer label)
+(defun agent-ui-press-permission (buffer label &optional tool-call)
   "Press the permission button LABEL waiting in agent-shell's session BUFFER.
-As RET on it does.  nil if there's none of that label."
-  (when-let* ((button (assoc label (agent-ui-permission-buttons buffer))))
+As RET on it does.  TOOL-CALL: in the row asking for that tool call, no
+other (see `agent-ui-permission-buttons').  nil if there's none of that
+label."
+  (when-let* ((button (assoc label (agent-ui-permission-buttons buffer tool-call))))
     (with-current-buffer buffer
       (save-excursion
         (goto-char (cadr button))

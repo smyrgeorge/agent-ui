@@ -176,6 +176,35 @@ labels, each pressed as RET on it does; none of a label: nil."
           (should (> (cdr (car pressed)) start))
           (should-not (agent-ui-press-permission (current-buffer) "Deny")))))))
 
+(ert-deftest agent-ui-agent/a-tool-call-s-permission-buttons ()
+  "Several requests waiting, a row each in any order: a tool call's own row
+read and pressed; one that asks nothing, or whose id only ends alike: none."
+  (dolist (order '(("t1" "t2" "x-permission-t1") ("x-permission-t1" "t2" "t1")))
+    (with-temp-buffer
+      (let ((pressed nil))
+        (dolist (id order)
+          (let ((start (point)))
+            (insert "A tool wants to run\n")
+            (dolist (label '("Allow" "Reject"))
+              (let ((map (make-sparse-keymap)))
+                (define-key map (kbd "RET") (lambda () (interactive) (push (cons id label) pressed)))
+                (insert (propertize (format "[ %s ]" label) 'button 'permission 'keymap map) " ")))
+            (insert "\n")
+            (put-text-property start (point) 'agent-shell-ui-state
+                               (list (cons :qualified-id (format "3-permission-%s" id))))
+            (insert "\n")))
+        (dolist (id order)
+          (should (equal (mapcar #'car (agent-ui-permission-buttons (current-buffer) id)) '("Allow" "Reject")))
+          (should (agent-ui-press-permission (current-buffer) "Allow" id))
+          (should (equal (car pressed) (cons id "Allow"))))
+        (should (= (length pressed) 3))
+        (should-not (agent-ui-permission-buttons (current-buffer) "t3"))
+        (should-not (agent-ui-press-permission (current-buffer) "Allow" "t3"))
+        (should (= (length pressed) 3))
+        ;; None named: the latest.
+        (should (agent-ui-press-permission (current-buffer) "Reject"))
+        (should (equal (car pressed) (cons (car (last order)) "Reject")))))))
+
 (ert-deftest agent-ui-agent/the-sessions-other-canvases ()
   (agent-ui-test-aua
     (let* ((session (agent-ui-test-aua-session "Claude Agent @ proj" "/tmp/proj/"))

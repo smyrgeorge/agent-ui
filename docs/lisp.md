@@ -89,7 +89,7 @@ button is hovered, as `RET: HELP`. A section hosting a session's canvas still an
 | `(agent-ui-session-name BUFFER)` | The name of session BUFFER's canvas: its buffer's, given once (`ada`, `ada<2>` beside another `ada`). |
 | `(agent-ui-waiting SESSION &optional EXCEPT)` | SESSION's questions waiting on its canvases, `((CANVAS . KEY)...)`, but EXCEPT's. |
 | `(agent-ui-show-question CANVAS ID &optional SELECT)` | CANVAS's pane shown (SELECT: selected), the cursor on question ID. |
-| `(agent-ui-permission-buttons BUFFER)`, `(agent-ui-press-permission BUFFER LABEL)` | The permission buttons waiting in agent-shell's session BUFFER, `((LABEL POSITION . ACTION)...)`; one pressed by its label, as `RET` on it does. |
+| `(agent-ui-permission-buttons BUFFER &optional TOOL-CALL)`, `(agent-ui-press-permission BUFFER LABEL &optional TOOL-CALL)` | The permission buttons waiting in agent-shell's session BUFFER, `((LABEL POSITION . ACTION)...)`; one pressed by its label, as `RET` on it does. The latest request's; with TOOL-CALL (a tool call's id), that one's, when several wait: nil if it doesn't wait. |
 
 `agent-ui-closes-with`, set (buffer-local) to the key of one of the canvas's components, closes the whole canvas,
 sections too, when that component's countdown ends ([Finished components close](canvas.md#finished-components-close)).
