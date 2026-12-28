@@ -60,10 +60,14 @@ good, high bad; `"red-green"`), a word coloured by its state (passed, failed, fl
 gives words colours of their own, `{"word": colour}`: `plain`, `muted`, `faint` (fainter still: nothing at all),
 `accent`, `success`, `warning`, `error`. A legend under it; SVG cells with their values in the GUI; columns whose labels
 don't fit numbered, a key under it. A test's results by OS and version, flaky tests by day, agents' hours.
+`min`, `max`: the scale's ends; `unit`: what the numbers count; `row-colors`: a colour for a row's numbers, or null.
+Many cells (hours, days): `compact` true, small even ones a line a row, the value on hover, or `help`'s text for it (a
+row of texts for each row); a column's label may be `""`.
 
 ```sh
 agent-ui show '{"id":"matrix","type":"heatmap","title":"Test runs by OS","rows":["lexer","parser","checker"],"columns":["linux","macos","windows"],"values":[["passed","passed","passed"],["passed","flaky","passed"],["failed","passed","skipped"]]}'
 agent-ui show '{"id":"hours","type":"heatmap","title":"Hour by hour","rows":["ada","linus"],"columns":["09","10","11"],"values":[["working","idle","closed"],["idle","working","closed"]],"states":{"working":"success","idle":"muted","closed":"faint"}}'
+agent-ui show '{"id":"load","type":"heatmap","title":"Jobs at once","compact":true,"min":0,"unit":"jobs","rows":["build","queued"],"columns":["09","","","12"],"values":[[1,2.5,3,1],[null,1,2,null]],"row-colors":[null,"warning"]}'
 ```
 
 ### `timeline`

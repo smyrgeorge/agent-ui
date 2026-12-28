@@ -397,6 +397,16 @@ too, `░▒▓█` from the lowest to the highest, so it reads in a terminal of
 numbered, with a key under the grid. At most `agent-ui-max-rows`
 rows (500) are drawn, the first, with a line saying how many more there are.
 
+- `min` and `max` are the scale's ends (by default, the lowest and the highest value): one past them has their colour.
+  `unit` says in the legend what the numbers count.
+- `row-colors` gives a row's numbers a colour of its own, faint to strong, out of `states`' colours: `[null, "warning"]`,
+  the second row's.
+- `compact` is for many cells, a day's hours or a month's days: small even tiles, a line a row, in a graphical frame
+  too, with nothing written in them. Hovering over one says its row, its column and its value, or what `help` has for it
+  (a row of texts, or nulls, for each row). A cell takes 4 columns at most and 1 at least; what doesn't fit even so,
+  the earliest columns, is left out, and a line says so. An empty cell is a tile next to the background (`··`), a
+  `faint` word a dash (`╌╌`). Leave a column's label empty where one for each is too many.
+
 ```json
 {"id": "runs", "type": "heatmap", "title": "Test runs by OS",
  "rows": ["lexer", "parser", "checker"], "columns": ["linux", "macos", "windows"],
@@ -408,6 +418,14 @@ rows (500) are drawn, the first, with a line saying how many more there are.
  "rows": ["ada", "linus"], "columns": ["09", "10", "11", "12"],
  "values": [["working", "working", "waiting on you", "closed"], ["idle", "working", "idle", "closed"]],
  "states": {"working": "success", "waiting on you": "warning", "idle": "muted", "closed": "faint"}}
+```
+
+```json
+{"id": "load", "type": "heatmap", "title": "Jobs at once", "compact": true, "min": 0, "unit": "jobs",
+ "rows": ["build", "deploy", "queued"], "columns": ["09", "", "", "12", "", ""],
+ "values": [[1, 2.5, 3, 1, null, "closed"], [null, 0.5, null, 1, 1, "closed"], [null, 1, 2, null, null, "closed"]],
+ "row-colors": [null, null, "warning"], "states": {"closed": "faint"},
+ "help": [[null, "10:00: lexer, parser"], [], []]}
 ```
 
 ### diff

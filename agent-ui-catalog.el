@@ -323,7 +323,7 @@
                [["lexer" "parser"] ["parser" "checker"]
                 ["parser" "codegen"] ["checker" "codegen"]]))
  (heatmap :name "heatmap" :doc
-          "A grid of cells coloured by their values.\nROWS and COLUMNS (labels), VALUES a row of cells for each row: a number,\ncoloured on a SCALE from the lowest to the highest (\"blue\": low faint,\nhigh strong; \"green-red\": low good, high bad; \"red-green\"), a word\ncoloured by its state (passed, failed, flaky, skipped...; STATES gives\nwords colours of their own), or null.  A legend under it; SVG cells with\ntheir values in the GUI.  A test's results by OS and version, flaky tests\nby day, durations by job and branch, agents' hours."
+          "A grid of cells coloured by their values.\nROWS and COLUMNS (labels), VALUES a row of cells for each row: a number,\ncoloured on a SCALE from the lowest to the highest (\"blue\": low faint,\nhigh strong; \"green-red\": low good, high bad; \"red-green\"), a word\ncoloured by its state (passed, failed, flaky, skipped...; STATES gives\nwords colours of their own), or null.  A legend under it; SVG cells with\ntheir values in the GUI.  COMPACT for many cells: small even ones, a line\na row, their values on hover.  A test's results by OS and version, flaky tests\nby day, durations by job and branch, agents' hours."
           :props
           [(:name "rows" :kind "list" :doc "The rows' labels"
                   :required t)
@@ -334,6 +334,18 @@
                   :required t)
            (:name "scale" :kind "one of: blue, green-red, red-green"
                   :doc "How numbers are coloured" :default "blue")
+           (:name "min" :kind "number" :doc
+                  "Where the scale starts (default: the lowest value)")
+           (:name "max" :kind "number" :doc
+                  "Where the scale ends (default: the highest value)")
+           (:name "unit" :kind "string" :doc
+                  "What the numbers count, in the legend")
+           (:name "row-colors" :kind "list" :doc
+                  "A colour for each row whose numbers aren't on the scale's, else null: as states' colours")
+           (:name "compact" :kind "boolean" :doc
+                  "Small even cells, a line a row, nothing in them: their values on hover")
+           (:name "help" :kind "list" :doc
+                  "Compact: what each cell says on hover, a row of texts (or nulls) for each row")
            (:name "states" :kind "any" :doc
                   "Words' colours, {\"word\": colour}: plain, muted, faint (fainter still), accent, success, warning, error")]
           :example

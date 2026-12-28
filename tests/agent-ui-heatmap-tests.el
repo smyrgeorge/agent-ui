@@ -196,7 +196,98 @@ background, not the muted one idle has."
       (should (equal (nth 2 fills) (agent-ui-heatmap--hex 'agent-ui-muted)))
       (should-not (member (nth 3 fills) (list (nth 2 fills) (agent-ui-heatmap--background)))))))
 
+;; ====== COMPACT ======
+
+(defconst agent-ui-test-heatmap--hours
+  '(:type "heatmap" :compact t :rows ("builder" "you") :columns ("21" "" "" "00")
+    :values ((0.5 nil 2 "closed") (nil 1 nil "closed")) :min 0 :max 2 :unit "at work"
+    :row-colors (nil "warning") :states (:closed "faint")
+    :help (("half of one" nil "ada, ken" nil) nil))
+  "A compact heatmap: hours by role, one of them in a colour of its own.")
+
+(ert-deftest agent-ui-components/heatmap-compact ()
+  "Compact: a line a row, its tiles as wide as fit (4 columns at most, the
+space after each one of them), a blank label none; an empty cell dots, a
+faint word dashes (░ is a low number's); the scale's ends as given, with
+its unit; a row in its own colour."
+  (should (equal (agent-ui-test-aue-draw agent-ui-test-heatmap--hours :width 60)
+                 (concat "         21          00\n"
+                         "builder  ▒▒▒ ··· ███ ╌╌╌ \n"
+                         "you      ··· ▓▓▓ ··· ╌╌╌ \n"
+                         "         0 ░ ▒ ▓ █  2 at work  ╌  closed")))
+  ;; A row's own colour: another than the scale's for the same number.
+  (let* ((text (agent-ui-render (plist-put (copy-sequence agent-ui-test-heatmap--hours) :values '((1 1 1 1) (1 1 1 1)))
+                                (agent-ui-context :width 60)))
+         (at (lambda (row) (get-text-property (+ (string-search row text) 9) 'face text))))
+    (should-not (equal (funcall at "builder") (funcall at "you      ")))))
+
+(ert-deftest agent-ui-components/heatmap-compact-says-on-hover ()
+  "What a tile says on hover: its help, else its row, column and value."
+  (let* ((text (agent-ui-render agent-ui-test-heatmap--hours (agent-ui-context :width 60)))
+         (says (lambda (row n) (get-text-property (+ (string-search row text) 9 (* 4 n)) 'help-echo text))))
+    (should (equal (mapcar (lambda (n) (funcall says "builder" n)) '(0 1 2 3))
+                   '("half of one" "builder: none" "ada, ken" "builder · 00: closed")))
+    (should (equal (funcall says "you      " 1) "you: 1 at work"))))
+
+(ert-deftest agent-ui-components/heatmap-compact-narrow ()
+  "Narrow: tiles a column wide, side by side, no line wider than there's
+room; a label that would run into another left out; narrower still, the
+latest columns."
+  (let* ((hours (mapcar (lambda (h) (format "%02d" h)) (number-sequence 0 23)))
+         (component (list :type "heatmap" :compact t :rows '("builder") :columns hours
+                          :values (list (number-sequence 1 24))
+                          :help (list (mapcar (lambda (h) (concat "at " h)) hours))))
+         (lines (split-string (agent-ui-test-aue-draw component :width 34) "\n")))
+    (should (equal (car lines) "         00 03 06 09 12 15 18 21"))
+    (should (= (string-width (nth 1 lines)) 33))
+    (let* ((text (agent-ui-render component (agent-ui-context :width 27)))
+           (lines (split-string text "\n")))
+      (dolist (line lines)
+        (should (<= (string-width line) 27)))
+      (should (string-search "… 6 earlier columns" text))
+      ;; The hover text left out with its column.
+      (should (equal (get-text-property 9 'help-echo (nth 1 lines)) "at 06")))))
+
+(ert-deftest agent-ui-components/heatmap-compact-gui ()
+  "In the GUI each tile is an image as wide as its characters, a line high,
+the row's label the text it was, with its faces; two alike side by side
+two objects (Emacs shows one object's as one image); an empty cell and a
+faint word drawn, each its way."
+  (let* ((component (thread-first (copy-sequence agent-ui-test-heatmap--hours)
+                                  (plist-put :rows (list (propertize "builder" 'face 'bold) "you"))
+                                  (plist-put :values '((2 2 nil "closed") (nil nil nil nil)))))
+         (text (agent-ui-render component (agent-ui-context :width 60 :graphic t :char-width 8 :line-height 16)))
+         (row (string-search "builder" text))
+         (image (lambda (n) (get-text-property (+ row 9 (* 4 n)) 'display text)))
+         (svg (lambda (n) (plist-get (cdr (funcall image n)) :data))))
+    (should (eq (get-text-property row 'face text) 'bold))
+    (should-not (get-text-property row 'display text))
+    (should (string-match-p "<svg width=\"32\" height=\"16\"" (funcall svg 0)))
+    (should (equal (funcall image 0) (funcall image 1)))
+    (should-not (eq (funcall image 0) (funcall image 1)))
+    (should (= (length (seq-uniq (mapcar svg '(0 1 2 3)))) 3))))
+
+(ert-deftest agent-ui-components/heatmap-scale-ends ()
+  "MIN and MAX: the scale's ends whatever the values, one past them at them."
+  (should (string-search "a  ░ ▒ █ █\n0 ░▒▓█ 4"
+                         (replace-regexp-in-string
+                          "\\([░▒▓█]\\)\\1+" "\\1"
+                          (agent-ui-test-aue-draw '(:type "heatmap" :rows ("a") :columns ("w" "x" "y" "z")
+                                                    :values ((0.5 1 4 9)) :min 0 :max 4))
+                          nil nil nil))))
+
 (ert-deftest agent-ui-components/heatmap-wrong ()
+  (should (string-match-p "min (3) must be under max (2)"
+                          (agent-ui-test-aue-error '(:type "heatmap" :rows ("a") :columns ("x") :values ((1)) :min 3 :max 2))))
+  (should (string-match-p "row-colors' \"pink\" must be null or one of"
+                          (agent-ui-test-aue-error '(:type "heatmap" :rows ("a") :columns ("x") :values ((1))
+                                                     :row-colors ("pink")))))
+  (should (string-match-p "row-colors has 2 colours, for 1 rows"
+                          (agent-ui-test-aue-error '(:type "heatmap" :rows ("a") :columns ("x") :values ((1))
+                                                     :row-colors (nil nil)))))
+  (should (string-match-p "help must be a row of texts"
+                          (agent-ui-test-aue-error '(:type "heatmap" :rows ("a") :columns ("x") :values ((1))
+                                                     :help ((3))))))
   (should (string-match-p "states' \"closed\" must be one of plain, muted, faint, accent, success, warning, error, not \"grey\""
                           (agent-ui-test-aue-error '(:type "heatmap" :rows ("a") :columns ("x") :values (("closed"))
                                                      :states (:closed "grey")))))
