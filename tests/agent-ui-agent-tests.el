@@ -152,29 +152,49 @@ as no."
         (kill-buffer session)
         (should-not (buffer-live-p canvas))))))
 
+(defun agent-ui-test-agent--insert-permission-button (label action drawn)
+  "Insert a permission button LABEL running ACTION, DRAWN as an agent-shell does.
+`installed': by the one the tests run with.  `kind': by those whose buttons'
+`button' property is `permission'.  `button.el': by those since, where it's
+a value of each button's own."
+  (if (eq drawn 'installed)
+      (insert (agent-shell--make-permission-button :text label :help label :action action
+                                                   :navigatable t :option label))
+    (let ((map (make-sparse-keymap))
+          (start (point)))
+      (define-key map (kbd "RET") action)
+      (insert (propertize (format "[ %s ]" label)
+                          'button (if (eq drawn 'kind) 'permission (list t))
+                          'keymap map))
+      ;; Its mark: on one character, not the whole button.
+      (put-text-property (+ start 3) (+ start 4) 'agent-shell-permission-button t)))
+  (insert " "))
+
 (ert-deftest agent-ui-agent/its-permission-buttons ()
   "The latest row of permission buttons agent-shell drew in a session: their
-labels, each pressed as RET on it does; none of a label: nil."
-  (with-temp-buffer
-    (let ((pressed nil))
-      (cl-flet ((button (label)
-                  (let ((map (make-sparse-keymap)))
-                    (define-key map (kbd "RET") (lambda () (interactive) (push (cons label (point)) pressed)))
-                    (insert (propertize (format "[ %s ]" label) 'button 'permission 'keymap map) " "))))
-        (insert "An old request\n")
-        (button "Allow")
-        (insert "\nA tool wants to run: ls\n")
-        (let ((start (point)))
+labels, each pressed as RET on it does; none of a label: nil.  As each
+version of agent-shell draws them; another button of its, no permission."
+  (dolist (drawn '(installed kind button.el))
+    (with-temp-buffer
+      (let ((pressed nil))
+        (cl-flet ((button (label)
+                    (agent-ui-test-agent--insert-permission-button
+                     label (lambda () (interactive) (push (cons label (point)) pressed)) drawn)))
+          (insert "An old request\n")
           (button "Allow")
-          (button "Always allow")
-          (button "Reject")
-          (insert "\n")
-          (should (equal (mapcar #'car (agent-ui-permission-buttons (current-buffer)))
-                         '("Allow" "Always allow" "Reject")))
-          (should (agent-ui-press-permission (current-buffer) "Reject"))
-          (should (equal (car (car pressed)) "Reject"))
-          (should (> (cdr (car pressed)) start))
-          (should-not (agent-ui-press-permission (current-buffer) "Deny")))))))
+          (insert "\nA tool wants to run: ls\n")
+          (let ((start (point)))
+            (button "Allow")
+            (button "Always allow")
+            (button "Reject")
+            (insert "\nIt failed ")
+            (insert (propertize "[ Details ]" 'button (list t) 'keymap (make-sparse-keymap)) "\n")
+            (should (equal (mapcar #'car (agent-ui-permission-buttons (current-buffer)))
+                           '("Allow" "Always allow" "Reject")))
+            (should (agent-ui-press-permission (current-buffer) "Reject"))
+            (should (equal (car (car pressed)) "Reject"))
+            (should (> (cdr (car pressed)) start))
+            (should-not (agent-ui-press-permission (current-buffer) "Deny"))))))))
 
 (ert-deftest agent-ui-agent/a-tool-call-s-permission-buttons ()
   "Several requests waiting, a row each in any order: a tool call's own row
@@ -186,9 +206,8 @@ read and pressed; one that asks nothing, or whose id only ends alike: none."
           (let ((start (point)))
             (insert "A tool wants to run\n")
             (dolist (label '("Allow" "Reject"))
-              (let ((map (make-sparse-keymap)))
-                (define-key map (kbd "RET") (lambda () (interactive) (push (cons id label) pressed)))
-                (insert (propertize (format "[ %s ]" label) 'button 'permission 'keymap map) " ")))
+              (agent-ui-test-agent--insert-permission-button
+               label (lambda () (interactive) (push (cons id label) pressed)) 'installed))
             (insert "\n")
             (put-text-property start (point) 'agent-shell-ui-state
                                (list (cons :qualified-id (format "3-permission-%s" id))))

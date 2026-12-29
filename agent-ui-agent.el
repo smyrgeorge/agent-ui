@@ -255,6 +255,18 @@ By agent-shell's block it's in, \"NAMESPACE-permission-TOOL-CALL\"."
               (at (string-search "-permission-" block)))
     (equal (substring block (+ at (length "-permission-"))) tool-call)))
 
+;; Found by `agent-shell-permission-button', agent-shell's own mark for moving
+;; between them (on one character of each), not by their `button' property's
+;; value: `permission' until agent-shell made them button.el's, one of its own
+;; for each button since.  That property's extent is the button's, in both.
+
+(defun agent-ui--permission-button-at (mark)
+  "The bounds, (START . END), of the permission button marked at MARK.
+MARK is where its one character with agent-shell's mark is: the \"y\" of
+\"[ Allow (y) ]\"."
+  (cons (previous-single-property-change (1+ mark) 'button nil (point-min))
+        (next-single-property-change mark 'button nil (point-max))))
+
 (defun agent-ui-permission-buttons (buffer &optional tool-call)
   "The permission buttons waiting in agent-shell's session BUFFER.
 Its latest row: ((LABEL POSITION . ACTION)...), ACTION its own command,
@@ -265,7 +277,7 @@ wherever it is; nil if none does."
     (save-excursion
       (goto-char (point-max))
       (when-let* ((last (let (match)
-                          (while (and (setq match (text-property-search-backward 'button 'permission t))
+                          (while (and (setq match (text-property-search-backward 'agent-shell-permission-button t t))
                                       tool-call
                                       (not (agent-ui--permission-row-of-p (prop-match-beginning match) tool-call))))
                           match)))
@@ -273,10 +285,11 @@ wherever it is; nil if none does."
               (end (save-excursion (goto-char (prop-match-beginning last)) (line-end-position)))
               buttons match)
           (goto-char start)
-          (while (and (setq match (text-property-search-forward 'button 'permission t))
+          (while (and (setq match (text-property-search-forward 'agent-shell-permission-button t t))
                       (< (prop-match-beginning match) end))
-            (let* ((from (prop-match-beginning match))
-                   (label (string-trim (buffer-substring-no-properties from (prop-match-end match))
+            (let* ((bounds (agent-ui--permission-button-at (prop-match-beginning match)))
+                   (from (car bounds))
+                   (label (string-trim (buffer-substring-no-properties from (cdr bounds))
                                        "[[ ]+" "[] ]+"))
                    (map (get-text-property from 'keymap))
                    (action (and (keymapp map) (lookup-key map (kbd "RET")))))
