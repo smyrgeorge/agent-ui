@@ -119,7 +119,8 @@ A batch is an array of operations, each a flat object with its `op` and what tha
 ```
 
 The reply has each operation's result, in order: `{"ok": true, "results": [{"ok": true, "id": "build"}, ...]}`. Its
-`ok` is false if any of them failed; the others are still done.
+`ok` is false if any of them failed; the others are still done. An empty array is a batch of nothing: `ok`, with no
+results.
 
 ## Reading the canvas: get
 
@@ -243,6 +244,14 @@ It speaks MCP over stdio and does each call through `bin/agent-ui`, so replies a
 | `doctor` | none |
 
 Every tool except `types`, `define`, `check`, `dashboards`, `open` and `doctor` also takes `canvas` (the session's other
-canvas) and `dashboard` (an open project dashboard), as `--canvas` and `--dashboard` do. The server's instructions,
-which the agent reads too, say what the system prompt says: information goes on the canvas, questions there beyond a
-quick one, and Agent UI's own bugs are reported with the `bug` tool.
+canvas) and `dashboard` (an open project dashboard), as `--canvas` and `--dashboard` do.
+
+A call's arguments are checked against the tool's schema before anything is run. An argument that the tool doesn't have,
+a required one that's missing and one of another type are errors (`isError`), which name it and the right ones:
+
+```json
+{"ok": false, "error": "batch: unknown argument ops; operations is required; its arguments: operations (required), canvas, dashboard"}
+```
+
+The server's instructions, which the agent reads too, say what the system prompt says: information goes on the canvas,
+questions there beyond a quick one, and Agent UI's own bugs are reported with the `bug` tool.

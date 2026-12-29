@@ -21,6 +21,7 @@
 (declare-function agent-ui-mcp--run "agent-ui-mcp")
 (declare-function agent-ui-mcp--call "agent-ui-mcp")
 (declare-function agent-ui-mcp--json "agent-ui-mcp")
+(declare-function agent-ui-mcp--tools "agent-ui-mcp")
 (defvar agent-ui-mcp-command)
 
 ;; ====== HELPERS ======
@@ -123,24 +124,26 @@ recorded, its reply REPLY (a plist)."
       (should (equal (call "open" "{\"name\":\"service\"}") '("open" "service")))
       ;; What Agent UI needs, checked: no canvas, no dashboard.
       (should (equal (call "doctor" "{}") '("doctor")))
-      (should (equal (call "doctor" "{\"canvas\":\"tests\",\"dashboard\":\"service\"}") '("doctor")))
       (should (equal (call "update" "{\"id\":\"ci\",\"patch\":{\"rows\":[]},\"dashboard\":\"service\"}")
                      '("update" "ci" "--dashboard" "service" :stdin "{\"rows\":[]}")))
       (should (equal (call "clear" "{}") '("clear")))
-      ;; A title (doom-ht6.154): an argument, "" taking it away; none
-      ;; given, none passed (the command's usage error).
+      ;; A title (doom-ht6.154): an argument, "" taking it away.
       (should (equal (call "title" "{\"title\":\"Demo run\"}") '("title" "Demo run")))
       (should (equal (call "title" "{\"title\":\"\",\"canvas\":\"tests\"}") '("title" "" "--canvas" "tests")))
-      (should (equal (call "title" "{}") '("title")))
       (should (equal (call "list" "{}") '("list")))
       (should (equal (call "types" "{}") '("types")))
       (should (equal (call "types" "{\"type\":\"table\"}") '("types" "table")))
       (should (equal (call "render" "{\"component\":{\"type\":\"text\",\"text\":\"ü\"}}")
                      '("render" :stdin "{\"type\":\"text\",\"text\":\"ü\"}")))
       (should (equal (call "remove" "{\"id\":\"b\",\"canvas\":\"tests\"}") '("remove" "b" "--canvas" "tests")))
-      (should (equal (call "types" "{\"canvas\":\"tests\"}") '("types")))
+      ;; An optional one given as null: not given.
+      (should (equal (call "types" "{\"type\":null}") '("types")))
+      (should (equal (call "get" "{\"id\":null,\"changed\":true,\"canvas\":null}") '("get" "--changed")))
       (should (equal (call "batch" "{\"operations\":[{\"op\":\"remove\",\"id\":\"b\"}]}")
                      '("batch" :stdin "[{\"op\":\"remove\",\"id\":\"b\"}]")))
+      ;; Given empty on purpose: sent on, not an error.
+      (should (equal (call "batch" "{\"operations\":[]}") '("batch" :stdin "[]")))
+      (should (equal (call "update" "{\"id\":\"b\",\"patch\":{}}") '("update" "b" :stdin "{}")))
       ;; A bug: as given, its canvas apart.
       (should (equal (call "bug" "{\"title\":\"t\",\"description\":\"d\",\"repro\":{\"type\":\"text\"},\"new\":false,\"canvas\":\"tests\"}")
                      '("bug" "--canvas" "tests"
@@ -161,6 +164,89 @@ recorded, its reply REPLY (a plist)."
       (should (string-match-p "no component" (plist-get (aref (plist-get result :content) 0) :text))))
     (should (string-match-p "unknown tool frob"
                             (plist-get (aref (plist-get (plist-get (agent-ui-test-aumcp-handle "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"frob\",\"arguments\":{}}}") :result) :content) 0) :text)))))
+
+;; ====== WRONG ARGUMENTS ======
+
+(defun agent-ui-test-aumcp-refused (name arguments)
+  "The error tool NAME answers to ARGUMENTS (JSON), nothing run."
+  (setq agent-ui-test-aumcp-runs nil)
+  (let* ((result (plist-get (agent-ui-test-aumcp-handle
+                             (format "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":%S,\"arguments\":%s}}"
+                                     name arguments))
+                            :result))
+         (reply (json-parse-string (plist-get (aref (plist-get result :content) 0) :text)
+                                   :object-type 'plist :false-object :false)))
+    (should (eq (plist-get result :isError) t))
+    (should (eq (plist-get reply :ok) :false))
+    (should-not agent-ui-test-aumcp-runs)
+    (plist-get reply :error)))
+
+(ert-deftest agent-ui-mcp/batch-misnamed-argument ()
+  "Batch without its operations is an error, not a batch of none done."
+  (agent-ui-test-aumcp '(:ok t :results [])
+    (should (equal (agent-ui-test-aumcp-refused "batch" "{\"ops\":[{\"op\":\"clear\"}]}")
+                   "batch: unknown argument ops; operations is required; its arguments: operations (required), canvas, dashboard"))
+    (dolist (arguments '("{}" "null" "{\"operations\":null}"))
+      (should (string-prefix-p "batch: operations is required; its arguments:"
+                               (agent-ui-test-aumcp-refused "batch" arguments))))
+    (should (string-prefix-p "batch: operations must be an array;"
+                             (agent-ui-test-aumcp-refused "batch" "{\"operations\":{}}")))
+    (should (equal (agent-ui-test-aumcp-refused "batch" "[]")
+                   "batch: its arguments must be an object"))))
+
+(ert-deftest agent-ui-mcp/each-tool-checks-its-arguments ()
+  "For every tool, a required argument missing, one it doesn't have and one
+of another type are errors naming it, nothing run."
+  (agent-ui-test-aumcp '(:ok t)
+    (let ((values '(("string" . "\"x\"") ("object" . "{\"type\":\"text\"}") ("array" . "[]") ("boolean" . "true")))
+          (tools (append (plist-get (plist-get (agent-ui-test-aumcp-handle "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}")
+                                               :result)
+                                    :tools)
+                         nil)))
+      (should tools)
+      (dolist (tool tools)
+        (let* ((name (plist-get tool :name))
+               (schema (plist-get tool :inputSchema))
+               (required (append (plist-get schema :required) nil))
+               (given (cl-loop for (key property) on (plist-get schema :properties) by #'cddr
+                               collect (cons (substring (symbol-name key) 1)
+                                             (cdr (assoc (plist-get property :type) values)))))
+               (json (lambda (arguments)
+                       (format "{%s}" (mapconcat (lambda (a) (format "%S:%s" (car a) (cdr a))) arguments ",")))))
+          (ert-info (name :prefix "Tool: ")
+            (should (eq (plist-get schema :additionalProperties) :false))
+            ;; Every argument of its schema: taken.
+            (should (seq-every-p #'cdr given))
+            (setq agent-ui-test-aumcp-runs nil)
+            (agent-ui-test-aumcp-handle
+             (format "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":%S,\"arguments\":%s}}"
+                     name (funcall json given)))
+            (should (equal (car (car agent-ui-test-aumcp-runs)) name))
+            (dolist (key required)
+              (should (string-search (format "%s is required" key)
+                                     (agent-ui-test-aumcp-refused name (funcall json (assoc-delete-all key (copy-sequence given)))))))
+            (should (string-search "unknown argument nope"
+                                   (agent-ui-test-aumcp-refused name (funcall json (cons '("nope" . "1") given)))))
+            (dolist (argument given)
+              (should (string-search (format "%s must be a" (car argument))
+                                     (agent-ui-test-aumcp-refused
+                                      name (funcall json (cons (cons (car argument) "5")
+                                                               (assoc-delete-all (car argument) (copy-sequence given)))))))))))
+      ;; A tool without any says so.
+      (should (equal (agent-ui-test-aumcp-refused "doctor" "{\"canvas\":\"tests\"}")
+                     "doctor: unknown argument canvas; it takes no arguments")))))
+
+(defvar agent-ui--bug-keys)
+
+(ert-deftest agent-ui-mcp/bug-takes-all-a-bug-has ()
+  "The bug tool's schema has every property of a bug: it's passed on as given."
+  (require 'agent-ui-bug)
+  (let ((properties (plist-get (plist-get (seq-find (lambda (tool) (equal (plist-get tool :name) "bug"))
+                                                    (agent-ui-mcp--tools))
+                                          :inputSchema)
+                               :properties)))
+    (dolist (key agent-ui--bug-keys)
+      (should (plist-member properties key)))))
 
 ;; A component larger than the command line allows (doom-ht6.107).
 (ert-deftest agent-ui-mcp/json-on-stdin ()

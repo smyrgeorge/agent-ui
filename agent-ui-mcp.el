@@ -90,18 +90,24 @@ nil if it can't be reached."
                                       (plist-get type :props) ", ")))
                  (plist-get reply :types) "\n"))))
 
-(defun agent-ui-mcp--tools ()
-  "The tools, as tools/list gives them."
-  (let* ((types (agent-ui-mcp--types-text))
-         (id '(:type "string" :description "The component's id"))
+(defun agent-ui-mcp--closed (tool)
+  "TOOL (a tools/list entry), its schema saying it takes no other argument."
+  (plist-put tool :inputSchema (append (plist-get tool :inputSchema) '(:additionalProperties :false))))
+
+(defun agent-ui-mcp--tools (&optional types)
+  "The tools, as tools/list gives them.
+TYPES, the component types' text (`agent-ui-mcp--types-text'), goes into
+show's description."
+  (let* ((id '(:type "string" :description "The component's id"))
          (patch '(:type "object" :description "The properties to change (null: back to the default)"
                   :additionalProperties t)))
     (vconcat
      (mapcar
       (lambda (tool)
-        (if (member (plist-get tool :name) '("types" "define" "check" "dashboards" "open" "doctor"))
-            tool
-          (agent-ui-mcp--with-canvas tool)))
+        (agent-ui-mcp--closed
+         (if (member (plist-get tool :name) '("types" "define" "check" "dashboards" "open" "doctor"))
+             tool
+           (agent-ui-mcp--with-canvas tool))))
       (list
       (list :name "show"
             :description (concat "Show a component on the canvas in your session's pane (the user's Emacs); one with its id there already is replaced in place. For what changes over time or should stay in view: progress, a checklist, test results, a chart. Types:\n"
@@ -185,8 +191,66 @@ reply if it said nothing readable)."
             (json-parse-string text :object-type 'plist :null-object :null :false-object :false)
           (error (list :ok :false :error (format "bin/agent-ui (exit %s): %s" status text))))))))
 
+(defun agent-ui-mcp--of-type-p (value type)
+  "Non-nil if VALUE, parsed JSON, is of TYPE, a JSON schema's."
+  (pcase type
+    ("string" (stringp value))
+    ("array" (vectorp value))
+    ("boolean" (memq value '(t :false)))
+    ;; {} is parsed as nil.
+    ("object" (listp value))
+    (_ t)))
+
+(defun agent-ui-mcp--wrong-arguments (tool arguments)
+  "What's wrong with ARGUMENTS (a plist) for TOOL (a tools/list entry), or nil.
+Checked against its schema: one it doesn't have, a required one missing,
+one of another type.  All of it said at once, with the arguments it takes:
+\"batch: unknown argument ops; operations is required; its arguments:
+operations (required), canvas, dashboard\"."
+  (let* ((schema (plist-get tool :inputSchema))
+         (properties (plist-get schema :properties))
+         (required (append (plist-get schema :required) nil))
+         (names (cl-loop for (key _) on properties by #'cddr
+                         collect (substring (symbol-name key) 1)))
+         (wrong (append
+                 (cl-loop for (key _) on arguments by #'cddr
+                          unless (plist-member properties key)
+                          collect (format "unknown argument %s" (substring (symbol-name key) 1)))
+                 (cl-loop for name in required
+                          unless (plist-member arguments (intern (concat ":" name)))
+                          collect (format "%s is required" name))
+                 (cl-loop for (key value) on arguments by #'cddr
+                          for type = (plist-get (plist-get properties key) :type)
+                          unless (agent-ui-mcp--of-type-p value type)
+                          collect (format "%s must be %s %s" (substring (symbol-name key) 1)
+                                          (if (member type '("array" "object")) "an" "a") type)))))
+    (when wrong
+      (format "%s: %s; %s" (plist-get tool :name) (string-join wrong "; ")
+              (if names
+                  (concat "its arguments: "
+                          (mapconcat (lambda (name) (if (member name required) (concat name " (required)") name))
+                                     names ", "))
+                "it takes no arguments")))))
+
 (defun agent-ui-mcp--call (name arguments)
-  "Tool NAME with ARGUMENTS (a plist): (ERROR-P . TEXT)."
+  "Call tool NAME with ARGUMENTS (parsed JSON): (ERROR-P . TEXT).
+Nothing is run unless they're what its schema says."
+  (let* ((object (or (eq arguments :null) (listp arguments)))
+         ;; One given as null: not given.
+         (arguments (and object (listp arguments)
+                         (cl-loop for (key value) on arguments by #'cddr
+                                  unless (eq value :null) append (list key value))))
+         (tool (cl-find name (agent-ui-mcp--tools) :test #'equal
+                        :key (lambda (tool) (plist-get tool :name))))
+         (wrong (cond ((not tool) (format "unknown tool %s" name))
+                      ((not object) (format "%s: its arguments must be an object" name))
+                      (t (agent-ui-mcp--wrong-arguments tool arguments)))))
+    (if wrong
+        (cons t (agent-ui-mcp--json (list :ok :false :error wrong)))
+      (agent-ui-mcp--do name arguments))))
+
+(defun agent-ui-mcp--do (name arguments)
+  "Do tool NAME with ARGUMENTS (a plist, checked): (ERROR-P . TEXT)."
   (cl-flet ((arg (key) (plist-get arguments key))
             (json (value) (agent-ui-mcp--json value)))
     (let* ((canvas (let ((c (arg :canvas))) (and (stringp c) (not (string-empty-p c)) c)))
@@ -194,47 +258,36 @@ reply if it said nothing readable)."
            ;; The JSON on stdin, the rest as arguments.
            (input (pcase name
                     ((or "show" "render") (json (arg :component)))
-                    ((or "update" "append") (json (or (arg :patch) (make-hash-table))))
-                    ("batch" (json (or (arg :operations) [])))
+                    ((or "update" "append") (json (arg :patch)))
+                    ("batch" (json (arg :operations)))
                     ;; The bug as given, but its canvas (an argument of its own).
                     ("bug" (json (cl-loop for (k v) on arguments by #'cddr
                                           unless (memq k '(:canvas :dashboard)) append (list k v))))))
            (args (pcase name
                    ((or "show" "render" "batch" "bug") (list name))
-                   ((or "update" "append") (list name (or (arg :id) "")))
-                   ("remove" (list "remove" (or (arg :id) "")))
-                   ("snapshot" (list "snapshot" (or (arg :id) "")))
-                   ("check" (list "check" (or (arg :name) "")))
-                   ("dashboards" (list "dashboards"))
-                   ("doctor" (list "doctor"))
-                   ("open" (list "open" (or (arg :name) "")))
-                   ("clear" (list "clear"))
-                   ;; None: none given, the command's usage error.
-                   ("title" (cons "title" (let ((title (arg :title))) (and (stringp title) (list title)))))
-                   ("list" (list "list"))
+                   ((or "update" "append") (list name (arg :id)))
+                   ((or "remove" "snapshot") (list name (arg :id)))
+                   ((or "check" "open") (list name (arg :name)))
+                   ("title" (list name (arg :title)))
+                   ((or "clear" "list" "dashboards" "doctor") (list name))
                    ("get" (append (list "get") (and (arg :id) (list (arg :id)))
                                   (and (eq (arg :changed) t) (list "--changed"))))
                    ("types" (if (arg :type) (list "types" (arg :type)) (list "types")))))
            (reply
-            (cond
-             (args
-              ;; Another canvas of the session, if it names one.
+            (if (equal name "define")
+                (let ((file (make-temp-file "agent-ui-type-" nil ".el")))
+                  (unwind-protect
+                      (progn
+                        (let ((coding-system-for-write 'utf-8))
+                          (write-region (arg :code) nil file nil 'silent))
+                        (agent-ui-mcp--run (list "define" file)))
+                    (delete-file file)))
               (agent-ui-mcp--run (append args
-                                         (when (and canvas (not (member name '("types" "doctor"))))
-                                           (list "--canvas" canvas))
+                                         ;; Another canvas of the session, if it names one.
+                                         (when canvas (list "--canvas" canvas))
                                          ;; A project's dashboard, open.
-                                         (when (and dashboard (not (member name '("types" "check" "dashboards" "open" "doctor"))))
-                                           (list "--dashboard" dashboard)))
-                                 input))
-             ((equal name "define")
-              (let ((file (make-temp-file "agent-ui-type-" nil ".el")))
-                (unwind-protect
-                    (progn
-                      (let ((coding-system-for-write 'utf-8))
-                        (write-region (or (arg :code) "") nil file nil 'silent))
-                      (agent-ui-mcp--run (list "define" file)))
-                  (delete-file file))))
-             (t (list :ok :false :error (format "unknown tool %s" name))))))
+                                         (when dashboard (list "--dashboard" dashboard)))
+                                 input))))
       (cons (not (eq (plist-get reply :ok) t)) (json reply)))))
 
 ;; ====== THE PROTOCOL ======
@@ -265,7 +318,7 @@ reply if it said nothing readable)."
                  :serverInfo '(:name "agent-ui" :version "1.0")
                  :instructions "Show the user information in Emacs, on a canvas in your session's pane, as components updated in place: whatever you have to tell that has a shape (figures, records, a comparison, a trend, a structure, a plan, changes, output) goes there as the component that fits it, your reply keeping the words and saying what's on the canvas. Ask there too, beyond a quick question: the interactive component that fits it (choice, compare, confirm, form, rank, slider, select), on a canvas of its own, then end your turn. The agent-ui skill has the details: skills/agent-ui/SKILL.md first, then only the reference it points to for your task. When Agent UI itself misbehaves (a wrong drawing, an error, a property it lacks), ask the user, then file it with the bug tool: it goes into Agent UI's own issues, never the project's; then carry on with a workaround.")))
       ("ping" (agent-ui-mcp--answer id (make-hash-table)))
-      ("tools/list" (agent-ui-mcp--answer id (list :tools (agent-ui-mcp--tools))))
+      ("tools/list" (agent-ui-mcp--answer id (list :tools (agent-ui-mcp--tools (agent-ui-mcp--types-text)))))
       ("tools/call"
        (pcase-let ((`(,error-p . ,text) (agent-ui-mcp--call (plist-get params :name)
                                                             (plist-get params :arguments))))
