@@ -322,7 +322,7 @@ of the graph in view, however small.
 | Mouse or key | Action |
 |---|---|
 | Drag | Move the graph |
-| Pinch, or `Ctrl`+wheel | Zoom at the pointer, up to four times its size |
+| Pinch, or `Ctrl`+wheel (`Cmd`+wheel on macOS) | Zoom at the pointer, up to four times its size |
 | Wheel | Scroll the canvas, as anywhere |
 | `+` / `-` | Zoom in / out |
 | `0` | Show all of it |

@@ -70,14 +70,23 @@ component there in its place."
     (mapcar #'string-to-number (split-string (match-string 1 data)))))
 
 (defun agent-ui-test-viewport--drag (from &rest to)
-  "The mouse pressed at FROM, moved to each of TO, let go: (X . Y) each."
-  (let* ((at from) (rest to))
+  "The mouse pressed at FROM, moved to each of TO, let go: (X . Y) each.
+One of TO that's a symbol: that event, there; a character: that key;
+\(unread X . Y): there, its movement not read, the first one before the
+press is."
+  (let* ((at (if (eq (car-safe (car to)) 'unread) (cdar to) from)) (rest to))
     (cl-letf (((symbol-function 'mouse-absolute-pixel-position) (lambda () at))
+              ((symbol-function 'window-absolute-body-pixel-edges) (lambda (&rest _) '(0 0 800 480)))
               ((symbol-function 'read-event)
                (lambda (&rest _)
-                 (if rest
-                     (list 'mouse-movement (agent-ui-test-viewport--posn (car (setq at (pop rest))) (cdr at)))
-                   (list 'mouse-1 (agent-ui-test-viewport--posn (car at) (cdr at)))))))
+                 (let ((next (if rest (pop rest) 'mouse-1)))
+                   (when (eq (car-safe next) 'unread)
+                     (setq at (cdr next) next (if rest (pop rest) 'mouse-1)))
+                   (when (consp next)
+                     (setq at next next 'mouse-movement))
+                   (if (characterp next)
+                       next
+                     (list next (agent-ui-test-viewport--posn (car at) (cdr at))))))))
       (agent-ui-viewport-drag (list 'down-mouse-1 (agent-ui-test-viewport--posn (car from) (cdr from)))))))
 
 ;; ====== DRAWN ======
@@ -243,6 +252,76 @@ where there's none, the key is what's under: point isn't kept on it."
       (forward-line 1)
       (should-not (eq (key-binding "+") 'agent-ui-viewport-zoom-in))
       (should-error (agent-ui-viewport-fit) :type 'user-error))))
+
+(ert-deftest agent-ui-viewport/a-drag-s-hint-keeps-its-movements ()
+  "As Emacs does it: a movement's hint is asked for before the movement is
+read, and one asking where the mouse is has Emacs forget it (the C code's
+flag, cleared).  Dragged, the hint doesn't ask; before and after, it does."
+  (agent-ui-test-viewport (agent-ui-test-viewport--graph)
+    (agent-ui-viewport--zoom-to (funcall viewport) 2.0)
+    (let* ((at '(300 . 200)) (asked 0)
+           (hint (lambda () (funcall (get-text-property (point-min) 'help-echo) (selected-window) nil (point-min))))
+           (under (agent-ui-test-viewport--under (funcall viewport) 300 200))
+           (steps '((320 . 210) (360 . 230) (400 . 250))))
+      (cl-letf (((symbol-function 'mouse-pixel-position)
+                 (lambda () (cl-incf asked) (list (selected-frame))))
+                ((symbol-function 'mouse-absolute-pixel-position) (lambda () at))
+                ((symbol-function 'window-absolute-body-pixel-edges) (lambda (&rest _) '(0 0 800 480)))
+                ((symbol-function 'read-event)
+                 (lambda (&rest _)
+                   (let ((event nil))
+                     (while (and steps (not event))
+                       (setq at (pop steps))
+                       (let ((before asked))
+                         (funcall hint)
+                         (when (= asked before)
+                           (setq event 'mouse-movement))))
+                     (list (or event 'drag-mouse-1) (agent-ui-test-viewport--posn (car at) (cdr at)))))))
+        (should (stringp (funcall hint)))
+        (agent-ui-viewport-drag (list 'down-mouse-1 (agent-ui-test-viewport--posn 300 200)))
+        (should (equal (agent-ui-test-viewport--under (funcall viewport) 400 250) under))
+        (should (= asked 1))
+        (should (stringp (funcall hint)))))))
+
+(ert-deftest agent-ui-viewport/a-drag-ends-where-let-go ()
+  "Emacs busy as the mouse moved, its movements not read, the first ones or
+the last: the drawing is where the mouse let it go."
+  (dolist (steps '(((unread 400 . 250)) ((330 . 210) (unread 400 . 250))))
+    (agent-ui-test-viewport (agent-ui-test-viewport--graph)
+      (agent-ui-viewport--zoom-to (funcall viewport) 2.0)
+      (let ((under (agent-ui-test-viewport--under (funcall viewport) 300 200)))
+        (apply #'agent-ui-test-viewport--drag '(300 . 200) steps)
+        (should (equal (agent-ui-test-viewport--under (funcall viewport) 400 250) under))
+        (should (< (abs (- (car (agent-ui-test-viewport--seen)) (car (agent-ui-viewport--box (funcall viewport))))) 0.1))))))
+
+(ert-deftest agent-ui-viewport/a-drag-goes-on-until-let-go ()
+  "The wheel or a gesture, the button held, doesn't end the drag, fitted or
+zoomed; a key does, and is read again as a key."
+  (dolist (scale '(nil 2.0))
+    (agent-ui-test-viewport (agent-ui-test-viewport--graph)
+      (when scale
+        (agent-ui-viewport--zoom-to (funcall viewport) scale))
+      (let ((under (agent-ui-test-viewport--under (funcall viewport) 300 200)))
+        (agent-ui-test-viewport--drag '(300 . 200) '(310 . 200) 'wheel-up 's-wheel-down 'pinch 'touch-end '(340 . 210))
+        (should (equal (agent-ui-test-viewport--under (funcall viewport) 340 210) under)))))
+  (agent-ui-test-viewport (agent-ui-test-viewport--graph)
+    (let ((unread-command-events nil))
+      (agent-ui-test-viewport--drag '(300 . 200) ?q)
+      (should (equal unread-command-events '(?q))))))
+
+(ert-deftest agent-ui-viewport/the-wheel-s-keys ()
+  "Ctrl+wheel and Cmd+wheel zoom; a plain wheel is left to the window.  The
+hint names the one that works on this system."
+  (dolist (key '("C-<wheel-up>" "C-<wheel-down>" "s-<wheel-up>" "s-<wheel-down>"))
+    (should (eq (keymap-lookup agent-ui-viewport-map key) 'agent-ui-viewport-wheel)))
+  (should-not (keymap-lookup agent-ui-viewport-map "<wheel-up>"))
+  (agent-ui-test-viewport (agent-ui-test-viewport--graph)
+    (cl-letf (((symbol-function 'mouse-pixel-position) (lambda () (list (selected-frame)))))
+      (pcase-dolist (`(,system-type . ,key) '((darwin . "Cmd\\+wheel") (gnu/linux . "Ctrl\\+wheel")))
+        (should (string-match-p key (agent-ui-viewport--help (selected-window) nil (point-min))))))
+    (let ((scale (agent-ui-viewport--scale (funcall viewport))))
+      (agent-ui-viewport-wheel (list 's-wheel-up (agent-ui-test-viewport--posn 600 200)))
+      (should (< (abs (- (agent-ui-viewport--scale (funcall viewport)) (* 1.1 scale))) 0.001)))))
 
 ;; ====== CLICKED ======
 

@@ -119,8 +119,9 @@ agent-ui append flows '{"nodes":[{"id":"review","status":"active"}],"groups":[{"
 ```
 
 **A large one** (some 20 nodes in a row, several groups): `viewport`, a height in lines (5 to 500). The user then drags it
-and zooms (a pinch, `Ctrl`+wheel, `+` `-` `0`, `h j k l`), all of it in view at first; an `update` keeps their place.
-Without it, a graph too large for the pane is drawn as text. Not in a panel: there it's a still picture.
+and zooms (a pinch, `Ctrl`+wheel or `Cmd`+wheel on macOS, `+` `-` `0`, `h j k l`), all of it in view
+at first; an `update` keeps their place. Without it, a graph too large for the pane is drawn as text. Not in a panel:
+there it's a still picture.
 
 ```sh
 agent-ui show '{"id":"calls","type":"graph","title":"Calls","viewport":25,"edges":[["main","parse"],["parse","lex"],["parse","resolve"],["resolve","check"],["check","emit"]]}'

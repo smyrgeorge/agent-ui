@@ -25,11 +25,12 @@
 
 ;; A viewport: a large SVG drawing (a graph's) seen through an image of a
 ;; fixed size, its visible part moved and zoomed.  It starts fitted, all of
-;; the drawing in it.  A drag moves it; a pinch or Ctrl+wheel zooms at the
-;; pointer; a plain wheel scrolls the window, as anywhere.  With point on
-;; it, + and - zoom, 0 fits, h j k l move; one of those with nothing more
-;; to show its way is what it is elsewhere (j goes on to the next line).
-;; In its corner, buttons to click.
+;; the drawing in it.  A drag moves it; a pinch, Ctrl+wheel or Cmd+wheel
+;; zooms at the pointer (macOS can keep Ctrl+wheel, to zoom the screen); a
+;; plain wheel scrolls the window, as anywhere.  With point on it, + and -
+;; zoom, 0 fits, h j k l move; one of those with nothing more to show its
+;; way is what it is elsewhere (j goes on to the next line).  In its corner,
+;; buttons to click.
 ;;
 ;; The drawing is printed once.  A step only changes the viewBox of the SVG
 ;; around it, and the image shown: nothing of the buffer's text, nor of the
@@ -85,6 +86,9 @@ the drawing in its middle; nil, fitted."
 Its events' scales are from there.")
 
 (defvar agent-ui-viewport-map) ; made last, of the commands below
+
+(defvar agent-ui-viewport--dragging nil
+  "Non-nil while a drawing is dragged: its hint isn't worked out.")
 
 (defvar agent-ui-viewport--replaced nil
   "Images of viewports no longer shown, not flushed yet.")
@@ -375,12 +379,20 @@ Its corner's buttons first, over the drawing, then the drawing's spots."
 
 (defun agent-ui-viewport--help (window _object _pos)
   "What hovering a viewport in WINDOW says: what a click there does.
-Else how it's moved and zoomed."
+Else how it's moved and zoomed.  While it's dragged, nothing: Emacs asks
+for the hint before it reads the mouse's movement, and asking where the
+mouse is (`mouse-pixel-position') would have it forget that movement."
+  (unless agent-ui-viewport--dragging
+    (agent-ui-viewport--hint window)))
+
+(defun agent-ui-viewport--hint (window)
+  "The hint for where the mouse is, over a viewport in WINDOW."
   (pcase-let* ((`(,_ ,x . ,y) (mouse-pixel-position))
                (posn (and x y (posn-at-x-y x y (window-frame window))))
                (`(,viewport ,x . ,y) (and posn (agent-ui-viewport--at posn))))
     (or (and viewport x y (cdr (agent-ui-viewport--action viewport x y)))
-        "Drag to move it, pinch or Ctrl+wheel to zoom; keys: + - 0, h j k l")))
+        (format "Drag to move it, pinch or %s+wheel to zoom; keys: + - 0, h j k l"
+                (if (eq system-type 'darwin) "Cmd" "Ctrl")))))
 
 (defun agent-ui-viewport--click (posn)
   "A click at POSN, in a viewport of the current buffer, point there."
@@ -389,32 +401,53 @@ Else how it's moved and zoomed."
                 (action (car (agent-ui-viewport--action viewport x y))))
       (agent-ui--press-spot (current-buffer) (posn-point posn) action))))
 
+(defun agent-ui-viewport--pressed-at (posn)
+  "Where on the screen POSN, a press in a window's text, was: (X . Y).
+As `mouse-absolute-pixel-position' says it, but of the press: Emacs busy,
+the mouse has moved on by the time its command runs."
+  (pcase-let ((`(,left ,top . ,_) (window-absolute-body-pixel-edges (posn-window posn)))
+              (`(,x . ,y) (posn-x-y posn)))
+    (cons (+ left x) (+ top y))))
+
+(defun agent-ui-viewport--drag-goes-on-p (event)
+  "Non-nil if EVENT, read during a drag, doesn't end it.
+The wheel and the trackpad's gestures don't: a finger brushing it with the
+button held.  They do nothing meanwhile."
+  (memq (event-basic-type event)
+        '(mouse-movement switch-frame select-window help-echo pinch touch-end
+          wheel-up wheel-down wheel-left wheel-right)))
+
 (defun agent-ui-viewport-drag (event)
   "Move the drawing pressed (EVENT) with the mouse, until it's let go.
 Not moved: a click, on what's there (a graph's group: it's folded)."
   (interactive "e")
   (let* ((posn (event-start event))
          (id (when-let* ((at (agent-ui-viewport--at posn))) (agent-ui-viewport-id (car at))))
-         (last (mouse-absolute-pixel-position))
-         (moved nil) (event nil))
+         (last (agent-ui-viewport--pressed-at posn))
+         (moved nil) (event nil)
+         (agent-ui-viewport--dragging t)
+         (follow (lambda ()
+                   (when-let* ((now (mouse-absolute-pixel-position))
+                               (right (- (car now) (car last))) (down (- (cdr now) (cdr last)))
+                               ((or moved (> (max (abs right) (abs down)) agent-ui-viewport--slack)))
+                               ;; Found again: its component may have been drawn meanwhile.
+                               (viewport (car (agent-ui-viewport--find id))))
+                     (setq moved t last now)
+                     (agent-ui-viewport--move viewport (- right) (- down))))))
     (select-window (posn-window posn))
     (deactivate-mark)
     (goto-char (posn-point posn))
     (track-mouse
       ;; The pointer as it is, over anything.
       (setq track-mouse 'dragging)
-      (while (progn (setq event (read-event))
-                    (memq (car-safe event) '(mouse-movement switch-frame select-window help-echo)))
-        (when-let* (((mouse-movement-p event))
-                    (now (mouse-absolute-pixel-position))
-                    (right (- (car now) (car last))) (down (- (cdr now) (cdr last)))
-                    ((or moved (> (max (abs right) (abs down)) agent-ui-viewport--slack)))
-                    ;; Found again: its component may have been drawn meanwhile.
-                    (viewport (car (agent-ui-viewport--find id))))
-          (setq moved t last now)
-          (agent-ui-viewport--move viewport (- right) (- down))
+      (while (agent-ui-viewport--drag-goes-on-p (setq event (read-event)))
+        (when (and (mouse-movement-p event) (funcall follow))
           (agent-ui-viewport--show-soon id))))
-    (cond ((not (memq (event-basic-type event) '(mouse-1)))
+    (when (eq (event-basic-type event) 'mouse-1)
+      ;; Emacs busy meanwhile reads the button let go, never the movements
+      ;; before it: as far as the mouse went.
+      (funcall follow))
+    (cond ((not (eq (event-basic-type event) 'mouse-1))
            (push event unread-command-events))
           (moved (agent-ui-viewport--show id))
           (t (agent-ui-viewport--click posn)))))
@@ -476,6 +509,8 @@ line), so that point isn't kept on it."
   "<triple-down-mouse-1>" #'agent-ui-viewport-drag
   "C-<wheel-up>" #'agent-ui-viewport-wheel
   "C-<wheel-down>" #'agent-ui-viewport-wheel
+  "s-<wheel-up>" #'agent-ui-viewport-wheel
+  "s-<wheel-down>" #'agent-ui-viewport-wheel
   "C-<mouse-4>" #'agent-ui-viewport-wheel
   "C-<mouse-5>" #'agent-ui-viewport-wheel
   "<pinch>" #'agent-ui-viewport-pinch)

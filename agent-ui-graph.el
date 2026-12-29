@@ -1284,8 +1284,8 @@ error, warning, active colours a node.  GROUPS hold nodes, and other groups:
 a titled border round them; an edge may go to a group, or to a node in one.
 The user folds one to a box with its COUNT (RET, a click).  A large one:
 VIEWPORT, so many lines high, where the user moves it and zooms (a drag, a
-pinch, Ctrl+wheel, keys); without it, it's shrunk to the pane, or drawn as
-text when that's too small to read.  For module
+pinch, Ctrl+wheel or Cmd+wheel on macOS, keys); without it, it's shrunk to
+the pane, or drawn as text when that's too small to read.  For module
 dependencies, a state machine, a call graph, a flow with sub-flows."
   :props ((nodes list "The nodes: names, or {\"id\", \"label\", \"status\"}")
           (edges list "The edges: [from, to], or {\"from\", \"to\", \"label\", \"back\", \"line\"}; back true: it returns to an earlier node; line: solid (default) or dashed, for a second kind; a group's id is an end too")
