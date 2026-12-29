@@ -35,7 +35,9 @@
 ;; line, in room kept for it (`agent-ui-graph--corridor',
 ;; `agent-ui-graph--lane'), or on it if it has none to itself.  As text, each
 ;; node's arrows, layer by layer.  STATUS ok, error, warning, active colours a
-;; node.  An edge whose LINE is dashed is of another kind: a dashed line with a
+;; node.  With VIEWPORT, the SVG is never shrunk to text: it's seen through
+;; an image that many lines high, to move and zoom (agent-ui-viewport.el).
+;; An edge whose LINE is dashed is of another kind: a dashed line with a
 ;; hollow head, as text "╌▷" on a line of its own.
 ;;
 ;;   lexer   ─▶ parser
@@ -64,6 +66,7 @@
 (require 'agent-ui-core)
 (require 'agent-ui-progress)
 (require 'agent-ui-chart)
+(require 'agent-ui-viewport)
 
 (declare-function agent-ui-update "agent-ui-canvas")
 
@@ -232,6 +235,9 @@ group it's in, :in."
         (agent-ui--fail "graph: %s is both a node and a group" (plist-get group :id))))
     (unless (cl-every #'stringp (plist-get props :folded))
       (agent-ui--fail "graph: folded must be a list of groups' ids"))
+    (when-let* ((lines (plist-get props :viewport))
+                ((not (<= 5 lines 500))))
+      (agent-ui--fail "graph: viewport is its height in lines, 5 to 500, not %d" lines))
     ;; Nodes only edges name.
     (let ((more nil))
       (dolist (e edges)
@@ -378,14 +384,18 @@ isn't seen; two the same then, once."
 
 (defun agent-ui-graph--toggle (ctx id folded)
   "Return a command folding group ID in the component of CTX, or unfolding it.
-FOLDED are the groups folded now."
-  (lambda ()
-    (let ((component (plist-get ctx :id)))
-      (unless (and component (derived-mode-p 'agent-ui-canvas-mode))
-        (user-error "Groups fold in a canvas"))
-      (agent-ui-update component (list :folded (if (member id folded) (remove id folded)
-                                                 (append folded (list id))))
-                       :canvas (current-buffer)))))
+FOLDED are the groups folded now.  Drawn by other code than a canvas: what
+its own function (CTX's :viewport, its :fold) returns of ID, nil for one
+that doesn't fold."
+  (if-let* ((fold (plist-get (plist-get ctx :viewport) :fold)))
+      (funcall fold id)
+    (lambda ()
+      (let ((component (plist-get ctx :id)))
+        (unless (and component (derived-mode-p 'agent-ui-canvas-mode))
+          (user-error "Groups fold in a canvas"))
+        (agent-ui-update component (list :folded (if (member id folded) (remove id folded)
+                                                   (append folded (list id))))
+                         :canvas (current-buffer))))))
 
 (defun agent-ui-graph--fold-button (text item props ctx)
   "TEXT, a button folding ITEM (a group of PROPS' graph) or unfolding it.
@@ -1086,17 +1096,38 @@ As (X Y WIDTH HEIGHT)."
 (defun agent-ui-graph--gui (props ctx)
   "PROPS' graph as an image fitting CTX's width.
 The way it goes; else downwards, if that's no taller than the pane is
-wide; shrunk by `agent-ui-graph--min-scale' at most.  Else as text.  Under
-it, its groups' buttons."
+wide; shrunk by `agent-ui-graph--min-scale' at most.  Else as text.  With a
+viewport, always an image (`agent-ui-graph--in-viewport').  Under it, its
+groups' buttons."
   ;; The check makes it a symbol (compared with "down", never true).
   (let ((down (eq (plist-get props :direction) 'down))
         (view (agent-ui-graph--see props)))
     (if-let* (((or (plist-get props :nodes) (plist-get props :groups)))
-              (image (or (agent-ui-graph--svg props view ctx down)
-                         (and (not down)
-                              (agent-ui-graph--svg props view ctx t (* (plist-get ctx :char-width) (plist-get ctx :width)))))))
+              (image (cond ((plist-get props :viewport) (agent-ui-graph--in-viewport props view ctx down))
+                           ((agent-ui-graph--svg props view ctx down))
+                           ((not down)
+                            (agent-ui-graph--svg props view ctx t (* (plist-get ctx :char-width) (plist-get ctx :width)))))))
         (concat image (agent-ui-graph--fold-row props view ctx))
       (agent-ui-graph--text props ctx))))
+
+(defun agent-ui-graph--in-viewport (props view ctx down)
+  "PROPS' graph, seen as VIEW, in a viewport of CTX's width, as text.
+As many lines high as PROPS' :viewport.  DOWN: laid out downwards.  In a
+panel, which cuts its images in lines, or a still picture: an image of all
+of it in that room, however small.  But CTX's :viewport, given by code
+that draws it still, its buttons its own, moves and zooms: a plist, :id
+what tells it from the buffer's others, :fold a function that returns what
+a click on the group of an id does (a function of no argument, or nil),
+:buttons more for its corner (`agent-ui-viewport-text')."
+  (let ((width (* (plist-get ctx :char-width) (plist-get ctx :width)))
+        (height (* (plist-get ctx :line-height) (plist-get props :viewport)))
+        (own (plist-get ctx :viewport)))
+    (if (or (plist-get ctx :nested) (and (plist-get ctx :still) (not own)))
+        (agent-ui-graph--svg props view ctx down height 0)
+      (pcase-let ((`(,svg ,spots ,drawn-width ,drawn-height) (agent-ui-graph--drawing props view ctx down)))
+        (agent-ui-viewport-text (or (plist-get own :id) (plist-get ctx :id)) svg ctx
+                                :width width :height height :drawn-width drawn-width :drawn-height drawn-height
+                                :spots spots :buttons (plist-get own :buttons))))))
 
 (defun agent-ui-graph--groups-seen (view &optional group)
   "The groups seen in VIEW that fold, those in GROUP: each, then those in it."
@@ -1121,10 +1152,10 @@ character); none in CTX's still picture, or without groups."
                     (plist-get ctx :width)))
     ""))
 
-(defun agent-ui-graph--svg (props view ctx down &optional max-height)
+(defun agent-ui-graph--svg (props view ctx down &optional max-height min-scale)
   "PROPS' graph, seen as VIEW, as an image shrunk to CTX's width.
 And to MAX-HEIGHT pixels, if given.  DOWN: laid out downwards.  Nil if it
-would be shrunk under `agent-ui-graph--min-scale'.  A click
+would be shrunk under MIN-SCALE (`agent-ui-graph--min-scale').  A click
 on a folded group's box, or on an open one's title, folds or unfolds it."
   (let* ((frames (make-hash-table :test #'equal))
          (frame (agent-ui-graph--frame nil view ctx down frames))
@@ -1132,96 +1163,114 @@ on a folded group's box, or on an open one's title, folds or unfolds it."
          (natural-h (agent-ui-graph--frame-height frame))
          (scale (min 1.0 (/ (float (* (plist-get ctx :char-width) (plist-get ctx :width))) (max 1 natural-w))
                      (if max-height (/ (float max-height) (max 1 natural-h)) 1.0))))
-    (when (>= scale agent-ui-graph--min-scale)
-      (let* ((cw (plist-get ctx :char-width)) (lh (plist-get ctx :line-height))
-             (svg (svg-create (round (* scale natural-w)) (round (* scale natural-h))
-                              :viewBox (format "0 0 %d %d" natural-w natural-h)))
-             (fg (agent-ui-chart--color 'default)) (muted (agent-ui-chart--color 'agent-ui-muted))
-             (shade (lambda (part)
-                      (agent-ui-progress--blend (or (face-background 'default nil t) "black") fg part)))
-             (fill (funcall shade 0.07))
-             (where (make-hash-table :test #'equal))
-             (items (agent-ui-graph--view-items view))
-             (color (lambda (item none)
-                      (if-let* ((face (cadr (assq (plist-get item :status) agent-ui-graph--statuses))))
-                          (agent-ui-chart--color face)
-                        none)))
-             (stroke (lambda (item) (if (eq (plist-get item :status) 'none) 1 2)))
-             ;; The open groups, each before those in it.
-             (open (cl-remove-if-not #'agent-ui-graph--open-p (agent-ui-graph--groups-seen view)))
-             (group-shade (lambda (group)
-                            (funcall shade (* 0.02 (length (agent-ui-graph--above (plist-get group :id) items))))))
-             ;; Where a click folds or unfolds a group.
-             (spots nil)
-             ;; Edges' labels, drawn last, over everything (under the boxes,
-             ;; a label wider than its corridor was hidden), each on a plate
-             ;; of what's behind it: a line it's on stops round it.
-             (labels nil))
-        ;; 10 px long, its base 1 px over its line's end (no seam
-        ;; between them): HEAD past it.
-        (cl-flet ((head (id d &rest look)
-                    (dom-node 'marker `((id . ,id) (viewBox . "0 0 10 10")
-                                        (refX . ,(number-to-string (- 10 agent-ui-graph--head))) (refY . "5")
-                                        (markerUnits . "userSpaceOnUse")
-                                        (markerWidth . "10") (markerHeight . "10") (orient . "auto"))
-                              (dom-node 'path `((d . ,d) ,@look)))))
-          (svg--append svg (dom-node 'defs nil
-                                     (head "arrow" "M0,0 L10,5 L0,10 z" `(fill . ,muted))
-                                     ;; A dashed edge's: hollow, its outline within the same 10 px.
-                                     (head "arrow-dashed" "M1,1 L9,5 L1,9 z"
-                                           '(fill . "none") `(stroke . ,muted) '(stroke-width . "1.2")))))
-        (agent-ui-graph--place nil 0 0 down frames where)
+    (when (>= scale (or min-scale agent-ui-graph--min-scale))
+      (pcase-let* ((`(,svg ,spots . ,_) (agent-ui-graph--drawing props view ctx down frames scale))
+                   (image (agent-ui-chart--image svg)))
+        (if (and spots (not (plist-get ctx :still)))
+            (agent-ui--spots image
+                             (mapcar (pcase-lambda (`(,x ,y ,w ,h ,action))
+                                       (list (* scale x) (* scale y) (* scale w) (* scale h) action))
+                                     spots)
+                             "Click a group's title, or its box: fold or unfold it")
+          image)))))
+
+(defun agent-ui-graph--drawing (props view ctx down &optional frames scale)
+  "PROPS' graph, seen as VIEW, drawn for CTX: (SVG SPOTS WIDTH HEIGHT).
+DOWN: laid out downwards, in FRAMES if it is already.  SVG: svg.el's, its
+image SCALE times its size (1).  SPOTS: a folded group's box, an open one's
+title, to click, ((X Y WIDTH HEIGHT ACTION)...).  They, and WIDTH and
+HEIGHT, are in its own pixels, whatever SCALE."
+  (let ((frames (or frames (make-hash-table :test #'equal))))
+    (unless (gethash nil frames)
+      (agent-ui-graph--frame nil view ctx down frames))
+    (let* ((natural-w (agent-ui-graph--frame-width (gethash nil frames)))
+           (natural-h (agent-ui-graph--frame-height (gethash nil frames)))
+           (scale (or scale 1))
+           (cw (plist-get ctx :char-width)) (lh (plist-get ctx :line-height))
+           (svg (svg-create (round (* scale natural-w)) (round (* scale natural-h))
+                            :viewBox (format "0 0 %d %d" natural-w natural-h)))
+           (fg (agent-ui-chart--color 'default)) (muted (agent-ui-chart--color 'agent-ui-muted))
+           (shade (lambda (part)
+                    (agent-ui-progress--blend (or (face-background 'default nil t) "black") fg part)))
+           (fill (funcall shade 0.07))
+           (where (make-hash-table :test #'equal))
+           (items (agent-ui-graph--view-items view))
+           (color (lambda (item none)
+                    (if-let* ((face (cadr (assq (plist-get item :status) agent-ui-graph--statuses))))
+                        (agent-ui-chart--color face)
+                      none)))
+           (stroke (lambda (item) (if (eq (plist-get item :status) 'none) 1 2)))
+           ;; The open groups, each before those in it.
+           (open (cl-remove-if-not #'agent-ui-graph--open-p (agent-ui-graph--groups-seen view)))
+           (group-shade (lambda (group)
+                          (funcall shade (* 0.02 (length (agent-ui-graph--above (plist-get group :id) items))))))
+           ;; Where a click folds or unfolds a group.
+           (spots nil)
+           ;; Edges' labels, drawn last, over everything (under the boxes,
+           ;; a label wider than its corridor was hidden), each on a plate
+           ;; of what's behind it: a line it's on stops round it.
+           (labels nil))
+      ;; 10 px long, its base 1 px over its line's end (no seam
+      ;; between them): HEAD past it.
+      (cl-flet ((head (id d &rest look)
+                  (dom-node 'marker `((id . ,id) (viewBox . "0 0 10 10")
+                                      (refX . ,(number-to-string (- 10 agent-ui-graph--head))) (refY . "5")
+                                      (markerUnits . "userSpaceOnUse")
+                                      (markerWidth . "10") (markerHeight . "10") (orient . "auto"))
+                            (dom-node 'path `((d . ,d) ,@look)))))
+        (svg--append svg (dom-node 'defs nil
+                                   (head "arrow" "M0,0 L10,5 L0,10 z" `(fill . ,muted))
+                                   ;; A dashed edge's: hollow, its outline within the same 10 px.
+                                   (head "arrow-dashed" "M1,1 L9,5 L1,9 z"
+                                         '(fill . "none") `(stroke . ,muted) '(stroke-width . "1.2")))))
+      (agent-ui-graph--place nil 0 0 down frames where)
+      (dolist (group open)
+        (pcase-let ((`(,x ,y ,w ,h) (gethash (plist-get group :id) where)))
+          (svg-rectangle svg x y w h :rx 8 :fill (funcall group-shade group)
+                         :stroke (funcall color group muted) :stroke-width (funcall stroke group))))
+      (dolist (e (agent-ui-graph--view-edges view))
+        (pcase-let ((`(,d . ,label) (agent-ui-graph--edge-path e view frames where ctx down)))
+          (svg--append svg (dom-node 'path `((d . ,d) (fill . "none") (stroke . ,muted) (stroke-width . "1.5")
+                                             (stroke-linejoin . "round")
+                                             ,@(if (eq (plist-get e :line) 'dashed)
+                                                   '((stroke-dasharray . "5 4") (marker-end . "url(#arrow-dashed)"))
+                                                 '((marker-end . "url(#arrow)"))))))
+          (when label
+            (push (cons (if-let* ((group (car (agent-ui-graph--way e items))))
+                            (funcall group-shade (gethash group items))
+                          (funcall shade 0))
+                        label)
+                  labels))))
+      (cl-flet ((spot (item x y w h)
+                  (when-let* ((action (agent-ui-graph--toggle ctx (plist-get item :id) (plist-get props :folded))))
+                    (push (list x y w h action) spots))))
+        (dolist (node (if (agent-ui-graph--view-grouped view) (hash-table-values items) (plist-get props :nodes)))
+          (unless (agent-ui-graph--open-p node)
+            (pcase-let ((`(,x ,y ,w ,h) (gethash (plist-get node :id) where)))
+              (svg-rectangle svg x y w h :rx 6 :fill fill
+                             :stroke (funcall color node muted) :stroke-width (funcall stroke node))
+              (when (eq (plist-get node :kind) 'folded) (spot node x y w h))
+              (agent-ui-chart--svg-text svg ctx (agent-ui-graph--name node) (+ x (/ w 2.0)) (+ y (* 0.62 h))
+                                        :fill (funcall color node fg) :text-anchor "middle"))))
         (dolist (group open)
-          (pcase-let ((`(,x ,y ,w ,h) (gethash (plist-get group :id) where)))
-            (svg-rectangle svg x y w h :rx 8 :fill (funcall group-shade group)
-                           :stroke (funcall color group muted) :stroke-width (funcall stroke group))))
-        (dolist (e (agent-ui-graph--view-edges view))
-          (pcase-let ((`(,d . ,label) (agent-ui-graph--edge-path e view frames where ctx down)))
-            (svg--append svg (dom-node 'path `((d . ,d) (fill . "none") (stroke . ,muted) (stroke-width . "1.5")
-                                               (stroke-linejoin . "round")
-                                               ,@(if (eq (plist-get e :line) 'dashed)
-                                                     '((stroke-dasharray . "5 4") (marker-end . "url(#arrow-dashed)"))
-                                                   '((marker-end . "url(#arrow)"))))))
-            (when label
-              (push (cons (if-let* ((group (car (agent-ui-graph--way e items))))
-                              (funcall group-shade (gethash group items))
-                            (funcall shade 0))
-                          label)
-                    labels))))
-        (cl-flet ((spot (item x y w h)
-                    (push (list (* scale x) (* scale y) (* scale w) (* scale h)
-                                (agent-ui-graph--toggle ctx (plist-get item :id) (plist-get props :folded)))
-                          spots)))
-          (dolist (node (if (agent-ui-graph--view-grouped view) (hash-table-values items) (plist-get props :nodes)))
-            (unless (agent-ui-graph--open-p node)
-              (pcase-let ((`(,x ,y ,w ,h) (gethash (plist-get node :id) where)))
-                (svg-rectangle svg x y w h :rx 6 :fill fill
-                               :stroke (funcall color node muted) :stroke-width (funcall stroke node))
-                (when (eq (plist-get node :kind) 'folded) (spot node x y w h))
-                (agent-ui-chart--svg-text svg ctx (agent-ui-graph--name node) (+ x (/ w 2.0)) (+ y (* 0.62 h))
-                                          :fill (funcall color node fg) :text-anchor "middle"))))
-          (dolist (group open)
-            (pcase-let ((`(,x ,y ,w ,_) (gethash (plist-get group :id) where))
-                        (name (agent-ui-graph--name group))
-                        (title-h (agent-ui-graph--title-height ctx)))
-              ;; Down, edges into it come through its title's line: they pass
-              ;; under it.
-              (when down
-                (svg-rectangle svg (+ x (* 0.5 cw)) (+ y 3) (+ cw (* 0.5 lh (string-width name))) (- title-h 6)
-                               :fill (funcall group-shade group)))
-              (spot group x y w title-h)
-              (agent-ui-chart--svg-text svg ctx name (+ x cw) (+ y lh)
-                                        :fill (funcall color group fg) :text-anchor "start"))))
-        (pcase-dolist (`(,behind . ,label) (nreverse labels))
-          (pcase-let ((`(,x ,y ,anchor ,text) label)
-                      (`(,left ,top ,w ,h) (agent-ui-graph--plate label ctx)))
-            (svg--append svg (dom-node 'path `((class . "plate") (fill . ,behind)
-                                               (d . ,(format "M%.1f,%.1f h%.1f v%.1f h-%.1f z" left top w h w)))))
-            (agent-ui-chart--svg-text svg ctx text x y :fill (funcall shade 0.8) :text-anchor anchor)))
-        (let ((image (agent-ui-chart--image svg)))
-          (if (and spots (not (plist-get ctx :still)))
-              (agent-ui--spots image spots "Click a group's title, or its box: fold or unfold it")
-            image))))))
+          (pcase-let ((`(,x ,y ,w ,_) (gethash (plist-get group :id) where))
+                      (name (agent-ui-graph--name group))
+                      (title-h (agent-ui-graph--title-height ctx)))
+            ;; Down, edges into it come through its title's line: they pass
+            ;; under it.
+            (when down
+              (svg-rectangle svg (+ x (* 0.5 cw)) (+ y 3) (+ cw (* 0.5 lh (string-width name))) (- title-h 6)
+                             :fill (funcall group-shade group)))
+            (spot group x y w title-h)
+            (agent-ui-chart--svg-text svg ctx name (+ x cw) (+ y lh)
+                                      :fill (funcall color group fg) :text-anchor "start"))))
+      (pcase-dolist (`(,behind . ,label) (nreverse labels))
+        (pcase-let ((`(,x ,y ,anchor ,text) label)
+                    (`(,left ,top ,w ,h) (agent-ui-graph--plate label ctx)))
+          (svg--append svg (dom-node 'path `((class . "plate") (fill . ,behind)
+                                             (d . ,(format "M%.1f,%.1f h%.1f v%.1f h-%.1f z" left top w h w)))))
+          (agent-ui-chart--svg-text svg ctx text x y :fill (funcall shade 0.8) :text-anchor anchor)))
+      (list svg spots natural-w natural-h))))
 
 (agent-ui-define graph
   "A graph: nodes and the edges between them, laid out by itself.
@@ -1233,13 +1282,17 @@ returns to an earlier node, which stays before the one it leaves; one with
 LINE \"dashed\" looks different, for a second kind of edge.  STATUS ok,
 error, warning, active colours a node.  GROUPS hold nodes, and other groups:
 a titled border round them; an edge may go to a group, or to a node in one.
-The user folds one to a box with its COUNT (RET, a click).  For module
+The user folds one to a box with its COUNT (RET, a click).  A large one:
+VIEWPORT, so many lines high, where the user moves it and zooms (a drag, a
+pinch, Ctrl+wheel, keys); without it, it's shrunk to the pane, or drawn as
+text when that's too small to read.  For module
 dependencies, a state machine, a call graph, a flow with sub-flows."
   :props ((nodes list "The nodes: names, or {\"id\", \"label\", \"status\"}")
           (edges list "The edges: [from, to], or {\"from\", \"to\", \"label\", \"back\", \"line\"}; back true: it returns to an earlier node; line: solid (default) or dashed, for a second kind; a group's id is an end too")
           (groups list "The groups: {\"id\", \"label\", \"status\", \"count\", \"nodes\", \"groups\"}, nodes as in nodes, groups up to 4 deep; count is said when it's folded")
           (folded list "The groups folded, their ids: how they start, then the user's (leave it out of an update)")
-          (direction (choice right down) "The way it goes: right (default) or down" :default right))
+          (direction (choice right down) "The way it goes: right (default) or down" :default right)
+          (viewport integer "For a large graph: seen in so many lines, to move and zoom (the GUI's; a terminal's is text)"))
   :example (:title "Modules"
             :nodes ("lexer" "parser" (:id "checker" :status "error") "codegen")
             :edges (("lexer" "parser") ("parser" "checker") ("parser" "codegen") ("checker" "codegen")))

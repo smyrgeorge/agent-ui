@@ -148,6 +148,31 @@ What Agent UI draws with, for code of your own that shows things beside it:
 | `(agent-ui-log-level TEXT)` | A line's level as a log finds it by its words: `error`, `warning`, `info`, `debug` or nil. |
 | `(agent-ui-to-json VALUE)`, `(agent-ui-parse-json STRING)` | Lisp as `json-serialize` takes it (plists objects, lists arrays, nil null, an alist of numbers an object), and back (false as `:false`). |
 
+## A large drawing, moved and zoomed
+
+A [graph](components.md#graph) with a `viewport` moves and zooms wherever its text is put, in a buffer of your own too.
+Draw it there with `agent-ui-render`, that buffer current: where it is, is kept in the buffer. A context's `:viewport`, a
+plist, says what's yours in it:
+
+| Key | What it is |
+|---|---|
+| `:id` | What tells it from the buffer's other graphs, for its place to be kept as you draw it again. |
+| `:fold` | A function called with each group's id as it's drawn. It returns what a click on that group does, a function of no argument, or nil for nothing. |
+| `:buttons` | More buttons for its corner, `((LABEL HELP ACTION)...)`, ACTION a function of no argument. |
+
+```elisp
+(insert (agent-ui-render graph (append (list :viewport (list :id "calls" :fold #'my-fold-action))
+                                       (agent-ui-context :width 120 :graphic t :char-width 8 :line-height 17))))
+```
+
+With `:still t` in the context too, the graph has no buttons of Agent UI's under it, and still moves and zooms.
+
+| Function | What it does |
+|---|---|
+| `(agent-ui-viewport-text ID SVG CTX &key width height drawn-width drawn-height spots buttons)` | Any drawing of `svg.el`'s in a viewport, as text to insert. Its docstring says what each is. |
+| `agent-ui-viewport-zoom-in`, `-zoom-out`, `-fit`, `-left`, `-down`, `-up`, `-right` | Commands on the drawing at point. |
+| `agent-ui-viewport-map` | Their keys, on the drawing's text. |
+
 ## Hooks
 
 | Hook | Called |

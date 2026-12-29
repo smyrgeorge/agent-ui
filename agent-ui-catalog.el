@@ -302,7 +302,7 @@
                [(:at 0 :face "error") (:at 70 :face "warning")
                 (:at 80 :face "success")]))
  (graph :name "graph" :doc
-        "A graph: nodes and the edges between them, laid out by itself.\nNODES (names, or {\"id\", \"label\", \"status\"}) and EDGES ([from, to], or\n{\"from\", \"to\", \"label\", \"back\", \"line\"}); a node only an edge names\nis one too.  Laid out in layers: boxes and arrows in the GUI (left to right,\nor DIRECTION \"down\"), each node's arrows as text; an edge with BACK true\nreturns to an earlier node, which stays before the one it leaves; one with\nLINE \"dashed\" looks different, for a second kind of edge.  STATUS ok,\nerror, warning, active colours a node.  GROUPS hold nodes, and other groups:\na titled border round them; an edge may go to a group, or to a node in one.\nThe user folds one to a box with its COUNT (RET, a click).  For module\ndependencies, a state machine, a call graph, a flow with sub-flows."
+        "A graph: nodes and the edges between them, laid out by itself.\nNODES (names, or {\"id\", \"label\", \"status\"}) and EDGES ([from, to], or\n{\"from\", \"to\", \"label\", \"back\", \"line\"}); a node only an edge names\nis one too.  Laid out in layers: boxes and arrows in the GUI (left to right,\nor DIRECTION \"down\"), each node's arrows as text; an edge with BACK true\nreturns to an earlier node, which stays before the one it leaves; one with\nLINE \"dashed\" looks different, for a second kind of edge.  STATUS ok,\nerror, warning, active colours a node.  GROUPS hold nodes, and other groups:\na titled border round them; an edge may go to a group, or to a node in one.\nThe user folds one to a box with its COUNT (RET, a click).  A large one:\nVIEWPORT, so many lines high, where the user moves it and zooms (a drag, a\npinch, Ctrl+wheel, keys); without it, it's shrunk to the pane, or drawn as\ntext when that's too small to read.  For module\ndependencies, a state machine, a call graph, a flow with sub-flows."
         :props
         [(:name "nodes" :kind "list" :doc
                 "The nodes: names, or {\"id\", \"label\", \"status\"}")
@@ -314,7 +314,9 @@
                 "The groups folded, their ids: how they start, then the user's (leave it out of an update)")
          (:name "direction" :kind "one of: right, down" :doc
                 "The way it goes: right (default) or down" :default
-                "right")]
+                "right")
+         (:name "viewport" :kind "integer" :doc
+                "For a large graph: seen in so many lines, to move and zoom (the GUI's; a terminal's is text)")]
         :example
         (:type "graph" :title "Modules" :nodes
                ["lexer" "parser" (:id "checker" :status "error")

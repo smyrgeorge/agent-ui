@@ -1583,11 +1583,15 @@ Outside them, a click as any other: point goes there."
                                (get-text-property (posn-point end) 'agent-ui-spots buffer))))
     (if (not spot)
         (mouse-set-point event)
-      (with-current-buffer buffer
-        (deactivate-mark)
-        (let ((agent-ui-pressed (agent-ui--key-at (posn-point end))))
-          (agent-ui--run-hook '(agent-ui--flush-before-press) 'agent-ui-before-press-hook)
-          (funcall (nth 4 spot)))))))
+      (agent-ui--press-spot buffer (posn-point end) (nth 4 spot)))))
+
+(defun agent-ui--press-spot (buffer pos action)
+  "Call ACTION, a spot's of the image at POS in BUFFER, as a button's."
+  (with-current-buffer buffer
+    (deactivate-mark)
+    (let ((agent-ui-pressed (agent-ui--key-at pos)))
+      (agent-ui--run-hook '(agent-ui--flush-before-press) 'agent-ui-before-press-hook)
+      (funcall action))))
 
 (defun agent-ui-cell (value)
   "Format VALUE (a JSON scalar) as text.

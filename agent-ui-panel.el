@@ -232,7 +232,7 @@ Its own buttons: in its panel's section, if it's in one; its text marked
 as its (`agent-ui-child'), where a deeper child hasn't marked it.  A
 child whose type isn't animated: in an animation's frames, as last drawn
 \(`agent-ui-memo')."
-  (let* ((ctx (plist-put (plist-put (copy-sequence ctx) :width width)
+  (let* ((ctx (plist-put (plist-put (plist-put (copy-sequence ctx) :width width) :nested t)
                          :id (if (plist-get child :id)
                                  (agent-ui--key (plist-get child :id)
                                                 (agent-ui-key-section (plist-get ctx :id)))

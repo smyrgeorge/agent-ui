@@ -315,6 +315,29 @@ update without `folded` keeps it.
            ["review", "publish"], ["write", "check"], ["publish", "docs"]]}
 ```
 
+A large graph shrunk to the pane can't be read, and becomes text. Give it a `viewport`, a height in lines (5 to 500): in a
+graphical frame, it's then always a picture, seen through a window that high and as wide as the pane. It starts with all
+of the graph in view, however small.
+
+| Mouse or key | Action |
+|---|---|
+| Drag | Move the graph |
+| Pinch, or `Ctrl`+wheel | Zoom at the pointer, up to four times its size |
+| Wheel | Scroll the canvas, as anywhere |
+| `+` / `-` | Zoom in / out |
+| `0` | Show all of it |
+| `h` / `j` / `k` / `l` | Move left / down / up / right, while there's more to see that way. At its edge, the key does what it does elsewhere |
+| Click on a group's title, or its folded box | Fold it, or unfold it |
+
+- The keys work with the cursor on the graph. The buttons in its corner zoom and fit too.
+- An update keeps the zoom and the place.
+- In a panel or a snapshot, it's a still picture of the whole graph. In a terminal, it's text.
+
+```json
+{"id": "calls", "type": "graph", "title": "Calls", "viewport": 25,
+ "edges": [["main", "parse"], ["parse", "lex"], ["parse", "resolve"], ["resolve", "check"], ["check", "emit"]]}
+```
+
 ### mermaid
 
 A Mermaid diagram (flowchart, sequence, state, class, ER, Gantt, mind map...). In a graphical frame, it's drawn as an
