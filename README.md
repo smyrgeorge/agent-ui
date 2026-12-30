@@ -256,7 +256,7 @@ it's drawn: a wrong one is refused whole, with an error listing the right proper
 make deps      # clone the dependencies into .deps/
 make compile   # byte-compile, warnings as errors
 make lint      # package-lint and checkdoc
-make test      # the unit tests, in emacs -Q
+make test      # the unit tests, in emacs -Q; on a Mac, in Docker
 make melpazoid # the checks MELPA's reviewers run (scripts/melpazoid.sh: Docker; a warning fails it)
 scripts/release.sh # a release: agent-ui.el's version tagged (vX.Y.Z) and pushed, checked first
 ```

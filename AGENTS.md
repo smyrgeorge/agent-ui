@@ -32,6 +32,8 @@ In short, before a change is done:
 - The change comes with tests (`tests/agent-ui-FILE-tests.el`). A fix comes with a test that fails without it.
 - Tests run with `make test`, in `emacs -Q --batch`. Don't load the test files into a running Emacs: the test helper
   points `user-emacs-directory` at a temp folder and advises image functions.
+- On a Mac with Docker running, `make test` runs them in a Linux container. `TESTS_ON=local make test` runs them on the
+  Mac, for a change to what differs there: CI doesn't ([CONTRIBUTING.md](CONTRIBUTING.md#on-a-mac-in-docker)).
 - A change to what agents send or get back (a type, a property, an operation, a reply) updates [docs/](docs/) and the
   skill ([skills/agent-ui/](skills/agent-ui/)) with it. The tests check that the skill covers every type and that its
   examples run.

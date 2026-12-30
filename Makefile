@@ -57,8 +57,10 @@ checkdoc:
 
 # The tests, out of reach of the user's Emacs server: in a socket folder
 # of their own, the user's watched (scripts/test.sh).
+# On a Mac with Docker running, in a container (scripts/test-docker.sh);
+# TESTS_ON=local: on the Mac.
 test:
-	scripts/test.sh $(BATCH) -L tests $(addprefix -L ,$(wildcard $(TEST_DEPS))) -- $(TEST_FILES)
+	scripts/test-docker.sh scripts/test.sh $(BATCH) -L tests $(addprefix -L ,$(wildcard $(TEST_DEPS))) -- $(TEST_FILES)
 
 # The built-in types' entries in the catalog, written to agent-ui-catalog.el
 # (scripts/catalog.el): run after changing a type; a test checks it.
