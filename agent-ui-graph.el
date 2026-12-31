@@ -397,6 +397,15 @@ that doesn't fold."
                                                    (append folded (list id))))
                          :canvas (current-buffer))))))
 
+(defun agent-ui-graph--node-spot (ctx id)
+  "What a click on node ID does and says, drawn for CTX: (ACTION HELP), or nil.
+As the code drawing it has it: its CTX's :viewport, its :click and :help.
+Nil without them, in a canvas say: a node is no button."
+  (when-let* ((own (plist-get ctx :viewport))
+              (click (plist-get own :click))
+              (action (funcall click id)))
+    (list action (or (and (plist-get own :help) (funcall (plist-get own :help) id)) "Click it"))))
+
 (defun agent-ui-graph--fold-button (text item props ctx)
   "TEXT, a button folding ITEM (a group of PROPS' graph) or unfolding it.
 TEXT itself for a node, a group holding nothing, or in CTX's still picture."
@@ -1118,6 +1127,7 @@ of it in that room, however small.  But CTX's :viewport, given by code
 that draws it still, its buttons its own, moves and zooms: a plist, :id
 what tells it from the buffer's others, :fold a function that returns what
 a click on the group of an id does (a function of no argument, or nil),
+:click the same for a node's id, :help what hovering that node says,
 :buttons more for its corner (`agent-ui-viewport-text')."
   (let ((width (* (plist-get ctx :char-width) (plist-get ctx :width)))
         (height (* (plist-get ctx :line-height) (plist-get props :viewport)))
@@ -1168,7 +1178,7 @@ on a folded group's box, or on an open one's title, folds or unfolds it."
                    (image (agent-ui-chart--image svg)))
         (if (and spots (not (plist-get ctx :still)))
             (agent-ui--spots image
-                             (mapcar (pcase-lambda (`(,x ,y ,w ,h ,action))
+                             (mapcar (pcase-lambda (`(,x ,y ,w ,h ,action . ,_))
                                        (list (* scale x) (* scale y) (* scale w) (* scale h) action))
                                      spots)
                              "Click a group's title, or its box: fold or unfold it")
@@ -1178,8 +1188,9 @@ on a folded group's box, or on an open one's title, folds or unfolds it."
   "PROPS' graph, seen as VIEW, drawn for CTX: (SVG SPOTS WIDTH HEIGHT).
 DOWN: laid out downwards, in FRAMES if it is already.  SVG: svg.el's, its
 image SCALE times its size (1).  SPOTS: a folded group's box, an open one's
-title, to click, ((X Y WIDTH HEIGHT ACTION)...).  They, and WIDTH and
-HEIGHT, are in its own pixels, whatever SCALE."
+title, a node CTX gives an action, to click, ((X Y WIDTH HEIGHT ACTION
+HELP)...), HELP nil for a group's.  They, and WIDTH and HEIGHT, are in its
+own pixels, whatever SCALE."
   (let ((frames (or frames (make-hash-table :test #'equal))))
     (unless (gethash nil frames)
       (agent-ui-graph--frame nil view ctx down frames))
@@ -1204,7 +1215,7 @@ HEIGHT, are in its own pixels, whatever SCALE."
            (open (cl-remove-if-not #'agent-ui-graph--open-p (agent-ui-graph--groups-seen view)))
            (group-shade (lambda (group)
                           (funcall shade (* 0.02 (length (agent-ui-graph--above (plist-get group :id) items))))))
-           ;; Where a click folds or unfolds a group.
+           ;; Where a click folds or unfolds a group, or acts on a node.
            (spots nil)
            ;; Edges' labels, drawn last, over everything (under the boxes,
            ;; a label wider than its corridor was hidden), each on a plate
@@ -1249,7 +1260,12 @@ HEIGHT, are in its own pixels, whatever SCALE."
             (pcase-let ((`(,x ,y ,w ,h) (gethash (plist-get node :id) where)))
               (svg-rectangle svg x y w h :rx 6 :fill fill
                              :stroke (funcall color node muted) :stroke-width (funcall stroke node))
-              (when (eq (plist-get node :kind) 'folded) (spot node x y w h))
+              (pcase (plist-get node :kind)
+                ('folded (spot node x y w h))
+                ;; None (nil): the graph has no groups.
+                ((or 'node 'nil)
+                 (when-let* ((click (agent-ui-graph--node-spot ctx (plist-get node :id))))
+                   (push `(,x ,y ,w ,h ,@click) spots))))
               (agent-ui-chart--svg-text svg ctx (agent-ui-graph--name node) (+ x (/ w 2.0)) (+ y (* 0.62 h))
                                         :fill (funcall color node fg) :text-anchor "middle"))))
         (dolist (group open)

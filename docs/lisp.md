@@ -158,6 +158,8 @@ plist, says what's yours in it:
 |---|---|
 | `:id` | What tells it from the buffer's other graphs, for its place to be kept as you draw it again. |
 | `:fold` | A function called with each group's id as it's drawn. It returns what a click on that group does, a function of no argument, or nil for nothing. |
+| `:click` | The same for a node: a function called with each node's id as it's drawn. It returns what a click on that node does, or nil for nothing. Without it, a click on a node does nothing. A drag that starts on a node still moves the graph. |
+| `:help` | A function called with the id of each node that `:click` gives an action. It returns what hovering that node says. |
 | `:buttons` | More buttons for its corner, `((LABEL HELP ACTION)...)`, ACTION a function of no argument. |
 
 ```elisp

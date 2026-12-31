@@ -379,6 +379,78 @@ buttons that code's; no buttons under it."
           (agent-ui-test-viewport--drag (cons (+ bx 3) (+ by 3)))))
       (should (equal did '(shrink "one"))))))
 
+;; A node's action, given by the code drawing it.
+
+(defun agent-ui-test-viewport--at-node (viewport id)
+  "Where the middle of node ID is in VIEWPORT, in its pixels: (X . Y).
+Read from its label in the drawing."
+  (let ((drawing (agent-ui-viewport-drawing viewport)))
+    (should (string-match (format "<text\\([^>]*\\)>[ \n]*%s[ \n]*<" (regexp-quote id)) drawing))
+    (let ((attributes (match-string 1 drawing)))
+      (cl-flet ((attribute (name)
+                  (should (string-match (format "\\_<%s=\"\\([0-9.]+\\)\"" name) attributes))
+                  (string-to-number (match-string 1 attributes))))
+        (pcase-let ((`(,left ,top . ,_) (agent-ui-viewport--box viewport))
+                    (scale (agent-ui-viewport--scale viewport)))
+          (cons (round (* scale (- (attribute "x") left)))
+                (round (* scale (- (attribute "y") 3 top)))))))))
+
+(ert-deftest agent-ui-viewport/a-click-on-a-node ()
+  "A node with an action of the code drawing it: a click calls it, once, and
+hovering says its help, fitted, zoomed in, moved and drawn again.  A drag
+from it moves the drawing, nothing called.  A node with none and an empty
+place do nothing."
+  (let* ((did nil)
+         (own (list :id "mine"
+                    :click (lambda (id) (unless (equal id "one step 4") (lambda () (push id did))))
+                    :help (lambda (id) (concat "Title of " id)))))
+    (agent-ui-test-viewport (agent-ui-test-viewport--graph)
+      (cl-flet* ((at (id) (agent-ui-test-viewport--at-node (funcall viewport) id))
+                 (clicked (id)
+                   (setq did nil)
+                   (agent-ui-test-viewport--drag (at id))
+                   (prog1 did (setq did nil)))
+                 (says (id)
+                   (pcase-let ((`(,x . ,y) (at id)))
+                     (cdr (agent-ui-viewport--action (funcall viewport) x y)))))
+        (funcall draw (agent-ui-test-viewport--graph) :still t :viewport own)
+        (should (equal (clicked "one step 3") '("one step 3")))
+        (should (equal (clicked "two step 11") '("two step 11")))
+        (should (equal (says "one step 3") "Title of one step 3"))
+        (should (eq (plist-get (cdr (get-text-property (point-min) 'display)) :pointer) 'hand))
+        (should-not (clicked "one step 4"))
+        (should-not (says "one step 4"))
+        (agent-ui-test-viewport--drag '(5 . 400))
+        (should-not did)
+        ;; Zoomed in, moved, drawn again.
+        (agent-ui-viewport--zoom-to (funcall viewport) 1.5 (at "one step 3"))
+        (should (equal (clicked "one step 3") '("one step 3")))
+        (agent-ui-viewport--move (funcall viewport) 40 -30)
+        (should (equal (clicked "one step 3") '("one step 3")))
+        (funcall draw (agent-ui-test-viewport--graph :nodes '("another")) :still t :viewport own)
+        (should (equal (clicked "one step 3") '("one step 3")))
+        ;; Dragged from it.
+        (pcase-let* ((`(,x . ,y) (at "one step 3"))
+                     (under (agent-ui-test-viewport--under (funcall viewport) x y)))
+          (agent-ui-test-viewport--drag (cons x y) (cons (+ x 20) (+ y 5)) (cons (+ x 60) (+ y 20)))
+          (should-not did)
+          (should (equal (agent-ui-test-viewport--under (funcall viewport) (+ x 60) (+ y 20)) under)))
+        (should (equal (clicked "one step 3") '("one step 3")))))))
+
+(ert-deftest agent-ui-viewport/a-node-no-button ()
+  "Without an action for nodes, only the groups are to click, as they say; a
+graph without groups has its nodes' too; with no help, one of its own."
+  (agent-ui-test-viewport (agent-ui-test-viewport--graph)
+    (let ((spots (agent-ui-viewport-spots (funcall viewport))))
+      (should (= (length spots) 2))
+      (should-not (seq-some (lambda (spot) (nth 5 spot)) spots)))
+    (let ((plain '(:type "graph" :id "g" :viewport 20 :nodes ("a" "b"))))
+      (funcall draw plain)
+      (should-not (agent-ui-viewport-spots (funcall viewport)))
+      (funcall draw plain :still t :viewport (list :id "g" :click (lambda (id) (and (equal id "a") #'ignore))))
+      (should (equal (mapcar (lambda (spot) (nthcdr 4 spot)) (agent-ui-viewport-spots (funcall viewport)))
+                     '((ignore "Click it")))))))
+
 (provide 'agent-ui-viewport-tests)
 
 ;;; agent-ui-viewport-tests.el ends here

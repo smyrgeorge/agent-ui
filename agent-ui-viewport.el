@@ -72,8 +72,8 @@ so not one at each step.")
   "A drawing's viewport, on its text as the property `agent-ui-viewport'.
 ID: its component's.  DRAWING: its SVG, printed, DRAWN-WIDTH by
 DRAWN-HEIGHT pixels.  WIDTH and HEIGHT: the viewport's.  SPOTS: what a
-click in the drawing does, as `agent-ui--spots' has them, in its own
-pixels.  BUTTONS: those of its corner after the zoom's, ((LABEL HELP
+click in the drawing does, as `agent-ui-viewport-text' has them, in its
+own pixels.  BUTTONS: those of its corner after the zoom's, ((LABEL HELP
 ACTION)...).  CTX: what it's drawn in.  VIEW: (SCALE X . Y), the point of
 the drawing in its middle; nil, fitted."
   id drawing drawn-width drawn-height width height spots buttons ctx view)
@@ -227,7 +227,8 @@ Those of the zoom, how much it's zoomed (ACTION nil), then its own."
 ID tells it from the others of the current buffer: one drawn there again
 is where it was, a new one fitted.  WIDTH and HEIGHT: the viewport's, in
 pixels; DRAWN-WIDTH and DRAWN-HEIGHT, the drawing's.  SPOTS: what a click
-in the drawing does, ((X Y WIDTH HEIGHT ACTION)...) in its pixels.
+in the drawing does, ((X Y WIDTH HEIGHT ACTION HELP)...) in its pixels,
+HELP what hovering it says (nil: that it folds or unfolds).
 BUTTONS: those put in its corner, ((LABEL HELP ACTION)...), after the
 zoom's.  An ACTION is a function of no argument."
   (let ((viewport (agent-ui-viewport--make
@@ -375,7 +376,7 @@ Its corner's buttons first, over the drawing, then the drawing's spots."
                  (spot (seq-find (pcase-lambda (`(,left ,top ,width ,height . ,_))
                                    (and (<= left x (+ left width)) (<= top y (+ top height))))
                                  (agent-ui-viewport-spots viewport))))
-      (and spot (cons (nth 4 spot) "Click: fold or unfold it")))))
+      (and spot (cons (nth 4 spot) (or (nth 5 spot) "Click: fold or unfold it"))))))
 
 (defun agent-ui-viewport--help (window _object _pos)
   "What hovering a viewport in WINDOW says: what a click there does.
@@ -419,7 +420,8 @@ button held.  They do nothing meanwhile."
 
 (defun agent-ui-viewport-drag (event)
   "Move the drawing pressed (EVENT) with the mouse, until it's let go.
-Not moved: a click, on what's there (a graph's group: it's folded)."
+Not moved: a click, on what's there (a graph's group: it's folded; a node:
+what the code drawing it says)."
   (interactive "e")
   (let* ((posn (event-start event))
          (id (when-let* ((at (agent-ui-viewport--at posn))) (agent-ui-viewport-id (car at))))
