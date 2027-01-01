@@ -224,15 +224,20 @@ lost)."
 ;; ====== RESTORING ======
 
 (ert-deftest agent-ui-persist/back-when-resumed ()
+  "A session resumed: its canvas's components back as they were, the one
+of a type gone left out; no source started again, nor a panel's child's;
+a canvas with components already left as it is."
   (agent-ui-test-aups
     (make-directory (file-name-directory (agent-ui-test-aups-file)) t)
     (with-temp-file (agent-ui-test-aups-file)
       (insert "[{\"id\":\"b\",\"type\":\"progress\",\"max\":4,\"value\":4,\"status\":\"done\"},"
               "{\"id\":\"s\",\"type\":\"text\",\"text\":\"tail\",\"source\":{\"command\":\"echo again\",\"tail\":1}},"
+              "{\"id\":\"p\",\"type\":\"panel\",\"children\":["
+              "{\"id\":\"c\",\"type\":\"text\",\"text\":\"t\",\"source\":{\"command\":\"echo x\",\"tail\":1}}]},"
               "{\"id\":\"g\",\"type\":\"gone-type\"}]"))
-    (should (= (agent-ui-persist-restore session) 2))
+    (should (= (agent-ui-persist-restore session) 3))
     ;; As they were; the one of a type gone, left out; no source started.
-    (should (equal (mapcar (lambda (e) (plist-get e :id)) (agent-ui-components :canvas name)) '("b" "s")))
+    (should (equal (mapcar (lambda (e) (plist-get e :id)) (agent-ui-components :canvas name)) '("b" "s" "p" "c")))
     (should (equal (plist-get (agent-ui-get "b" :canvas name) :status) "done"))
     ;; Finished, it stays: no countdown closing it again (doom-ht6.60).
     (with-current-buffer (get-buffer (agent-ui-canvas-buffer-name name))
@@ -240,6 +245,9 @@ lost)."
       (should (gethash "b" agent-ui--kept)))
     (should-not (plist-get (agent-ui-get "s" :canvas name) :source))
     (should-not (agent-ui-source-status "s" :canvas name))
+    ;; Nor a panel's child's.
+    (should-not (plist-get (agent-ui-get "c" :canvas name) :source))
+    (should-not (agent-ui-source-status "c" :canvas name))
     ;; Tied to its session, as any.
     (should (eq (buffer-local-value 'agent-ui--session-buffer (get-buffer (agent-ui-canvas-buffer-name name)))
                 session))
@@ -322,15 +330,6 @@ other children, their weights kept."
       (funcall (plist-get subscribed :on-event) '((:event . init-session)))
       (should (equal (plist-get (agent-ui-get "t" :canvas name) :text) "back")))))
 
-(ert-deftest agent-ui-persist/a-childs-source-not-started-again ()
-  (agent-ui-test-aups
-    (make-directory (file-name-directory (agent-ui-test-aups-file)) t)
-    (with-temp-file (agent-ui-test-aups-file)
-      (insert "[{\"id\":\"p\",\"type\":\"panel\",\"children\":[{\"id\":\"c\",\"type\":\"text\",\"text\":\"t\",\"source\":{\"command\":\"echo x\",\"tail\":1}}]}]"))
-    (should (= (agent-ui-persist-restore session) 1))
-    (should-not (plist-get (agent-ui-get "c" :canvas name) :source))
-    (should-not (agent-ui-source-status "c" :canvas name))))
-
 (ert-deftest agent-ui-persist/the-sessions-other-canvases ()
   (agent-ui-test-aups
     (let ((tests (concat name " / my tests"))
@@ -350,58 +349,42 @@ other children, their weights kept."
       (should (equal (buffer-local-value 'agent-ui--canvas-part (get-buffer (agent-ui-canvas-buffer-name tests)))
                      "my tests")))))
 
-(ert-deftest agent-ui-persist/a-todo-the-user-ticked ()
-  "A todo's items and the user's changes not sent: kept, and back when the
-session is resumed."
+(ert-deftest agent-ui-persist/what-the-user-changed ()
+  "What the user changed is kept, and back when the session is resumed: a
+todo's items and the changes not sent, a rank's order, a slider's value."
   (agent-ui-test-aups
     (agent-ui-show '(:id "plan" :type "todo" :items ("Reproduce" "Fix it")) :canvas name)
+    (agent-ui-show '(:id "prio" :type "rank" :question "First?" :items ("Fix" "Docs" "Release")) :canvas name)
+    (agent-ui-show '(:id "t" :type "slider" :min 0 :max 1 :step 0.1 :value 0.5) :canvas name)
     (with-current-buffer (agent-ui-canvas-buffer-name name)
       (agent-ui--flush)
       (goto-char (point-min))
       (search-forward "Fix it")
       (goto-char (match-beginning 0))
-      (agent-ui-button-press))
-    (kill-buffer (agent-ui-canvas-buffer-name name))
-    (should (equal (agent-ui-test-aups-saved)
-                   '((:id "plan" :type "todo"
-                      :items ((:label "Reproduce" :done nil) (:label "Fix it" :done t :by "user"))
-                      :changes ((:label "Fix it" :change "done"))))))
-    (should (= (agent-ui-persist-restore session) 1))
-    (with-current-buffer (agent-ui-canvas-buffer-name name)
-      (agent-ui--flush)
-      (should (string-search " [x] Fix it     you" (buffer-string)))
-      (should (string-search "⏵ Send your changes (1)" (buffer-string))))))
-
-(ert-deftest agent-ui-persist/a-rank-the-user-ordered ()
-  "A rank's order, the user's: kept, and back when the session is resumed."
-  (agent-ui-test-aups
-    (agent-ui-show '(:id "prio" :type "rank" :question "First?" :items ("Fix" "Docs" "Release")) :canvas name)
-    (with-current-buffer (agent-ui-canvas-buffer-name name)
+      (agent-ui-button-press)
       (agent-ui--flush)
       (goto-char (point-min))
       (search-forward "Release")
-      (agent-ui-move-item-up))
-    (kill-buffer (agent-ui-canvas-buffer-name name))
-    (should (equal (plist-get (car (agent-ui-test-aups-saved)) :order) '("Fix" "Release" "Docs")))
-    (should (= (agent-ui-persist-restore session) 1))
-    (with-current-buffer (agent-ui-canvas-buffer-name name)
-      (agent-ui--flush)
-      (should (string-search " 1. Fix\n 2. Release\n 3. Docs" (buffer-string))))))
-
-(ert-deftest agent-ui-persist/a-slider-the-user-moved ()
-  "A slider's value, the user's: kept, and back when the session is resumed."
-  (agent-ui-test-aups
-    (agent-ui-show '(:id "t" :type "slider" :min 0 :max 1 :step 0.1 :value 0.5) :canvas name)
-    (with-current-buffer (agent-ui-canvas-buffer-name name)
+      (agent-ui-move-item-up)
       (agent-ui--flush)
       (goto-char (point-min))
       (search-forward "●")
       (agent-ui-slider-right))
     (kill-buffer (agent-ui-canvas-buffer-name name))
-    (should (equal (plist-get (car (agent-ui-test-aups-saved)) :value) 0.6))
-    (should (= (agent-ui-persist-restore session) 1))
+    (let* ((saved (agent-ui-test-aups-saved))
+           (by-id (lambda (id) (seq-find (lambda (e) (equal (plist-get e :id) id)) saved))))
+      (should (equal (funcall by-id "plan")
+                     '(:id "plan" :type "todo"
+                       :items ((:label "Reproduce" :done nil) (:label "Fix it" :done t :by "user"))
+                       :changes ((:label "Fix it" :change "done")))))
+      (should (equal (plist-get (funcall by-id "prio") :order) '("Fix" "Release" "Docs")))
+      (should (equal (plist-get (funcall by-id "t") :value) 0.6)))
+    (should (= (agent-ui-persist-restore session) 3))
     (with-current-buffer (agent-ui-canvas-buffer-name name)
       (agent-ui--flush)
+      (should (string-search " [x] Fix it     you" (buffer-string)))
+      (should (string-search "⏵ Send your changes (1)" (buffer-string)))
+      (should (string-search " 1. Fix\n 2. Release\n 3. Docs" (buffer-string)))
       (should (string-search "   0.6" (buffer-string))))))
 
 ;; doom-ht6.154

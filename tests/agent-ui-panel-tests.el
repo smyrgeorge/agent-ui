@@ -289,43 +289,11 @@ With any other child (a text, a borderless panel), its │ kept."
       (setq pos (or (next-single-property-change pos 'display text) (length text))))
     (seq-uniq found #'eq)))
 
-(ert-deftest agent-ui-components/panel-row-with-a-chart-in-the-gui ()
-  (let* ((component '(:type "panel" :layout "row" :min-width 8
-                    :children ((:type "chart" :title "p95" :values (1 3 2)) (:type "text" :title "Note" :text "fine"))))
-         (gui (agent-ui-render component (agent-ui-context :width 60 :graphic t :char-width 8 :line-height 16)))
-         (lines (split-string gui "\n")))
-    ;; Lines a line high, each as wide as the panel to the pixel: the
-    ;; chart's own SVG (a polyline) cut in them, the text's as text.
-    (should (> (length lines) 3))
-    (dolist (line lines)
-      (should (agent-ui-panel--line-high-p line 60 (agent-ui-context :width 60 :graphic t :char-width 8 :line-height 16)))
-      (should (= (agent-ui-panel--pixels line 8) (* 60 8))))
-    (let ((images (agent-ui-test-panel--images gui)))
-      (should (= (length images) 1))
-      (should (string-match-p "<polyline" (plist-get (cdr (car images)) :data)))
-      (should-not (string-search "fine" (plist-get (cdr (car images)) :data))))
-    (should (string-search "fine" (substring-no-properties gui))))
-  ;; A choice beside a chart: its buttons there to press (in one SVG of the
-  ;; row, they weren't).
-  (let ((gui (agent-ui-render '(:type "panel" :layout "row" :min-width 8
-                                :children ((:type "chart" :values (1 3 2)) (:type "choice" :question "?" :options ("x"))))
-                              (agent-ui-context :width 60 :graphic t :char-width 8 :line-height 16))))
-    (should (agent-ui-panel--image-p gui))
-    (should (text-property-any 0 (length gui) 'keymap agent-ui-button-map gui)))
-  ;; Without an image: text, its children's buttons kept.
-  (let ((gui (agent-ui-render '(:type "panel" :layout "row" :min-width 8
-                                :children ((:type "text" :text "a") (:type "choice" :question "?" :options ("x"))))
-                              (agent-ui-context :width 60 :graphic t))))
-    (should-not (text-property-not-all 0 (length gui) 'display nil gui))
-    (should (text-property-any 0 (length gui) 'keymap agent-ui-button-map gui)))
-  ;; In a terminal: text, as before.
-  (should-not (string-match-p "<svg" (agent-ui-test-aue-draw '(:type "panel" :layout "row" :min-width 8
-                                                       :children ((:type "chart" :values (1 2)) (:type "text" :text "x")))))))
-
 (ert-deftest agent-ui-components/panel-row-with-chips-stays-text ()
   "A GUI row whose images are a line high at most (a tags component's chips):
 text, its children's marks and buttons there to press, each line its
-width's pixels (drawn as one SVG, none could be pressed)."
+width's pixels (drawn as one SVG, none could be pressed).  With no image
+at all: text, its buttons there too."
   (let* ((ctx (agent-ui-context :width 60 :graphic t :char-width 8 :line-height 16))
          (gui (agent-ui-render '(:type "panel" :layout "row" :min-width 8
                                  :children ((:type "files" :files ("a.el" "b.el") :select (:question "Which?" :multiple t))
@@ -344,6 +312,12 @@ width's pixels (drawn as one SVG, none could be pressed)."
     ;; Each line as wide as the panel, to the pixel: its borders in line.
     (dolist (line lines)
       (should (= (agent-ui-panel--pixels line 8) (* 60 8)))))
+  ;; Without an image: text, its children's buttons kept.
+  (let ((gui (agent-ui-render '(:type "panel" :layout "row" :min-width 8
+                                :children ((:type "text" :text "a") (:type "choice" :question "?" :options ("x"))))
+                              (agent-ui-context :width 60 :graphic t))))
+    (should-not (text-property-not-all 0 (length gui) 'display nil gui))
+    (should (text-property-any 0 (length gui) 'keymap agent-ui-button-map gui)))
   (let ((ctx (agent-ui-context :width 60 :graphic t :char-width 8 :line-height 16))
         (chip (lambda (h) (propertize "[bug]" 'display (list 'image :type 'svg :scale 1
                                                               :data (format "<svg width=\"40\" height=\"%d\"/>" h))))))
@@ -683,7 +657,8 @@ own lines, the gauge's image cut in lines a line high.  A child changed
 draws a changed component, the others' images the very same, not
 rendered again.  The row was one SVG, every child in it, the table's
 title too: made anew at any change, librsvg rendering the whole row again
-each second."
+each second.  A choice beside a chart: its buttons there to press.  In a
+terminal: no image."
   (let* ((ctx (agent-ui-context :width 80 :graphic t :char-width 8 :line-height 16))
          (row (lambda (title)
                 `(:type "panel" :layout "row" :min-width 8
@@ -708,7 +683,16 @@ each second."
       (should (= (agent-ui-panel--pixels line 8) (* 80 8))))
     (should (> (seq-count #'agent-ui-panel--image-p (split-string two "\n")) 1))
     ;; The table's title changed: the gauge's image the very same.
-    (should (eq (car (agent-ui-test-panel--images one)) (car (agent-ui-test-panel--images two))))))
+    (should (eq (car (agent-ui-test-panel--images one)) (car (agent-ui-test-panel--images two))))
+    ;; In a terminal: text, no image.
+    (should-not (agent-ui-test-panel--images (agent-ui-render (funcall row "Tests") (agent-ui-context :width 80)))))
+  ;; A choice beside a chart: its buttons there to press (in one SVG of the
+  ;; row, they weren't).
+  (let ((gui (agent-ui-render '(:type "panel" :layout "row" :min-width 8
+                                :children ((:type "chart" :values (1 3 2)) (:type "choice" :question "?" :options ("x"))))
+                              (agent-ui-context :width 60 :graphic t :char-width 8 :line-height 16))))
+    (should (agent-ui-panel--image-p gui))
+    (should (text-property-any 0 (length gui) 'keymap agent-ui-button-map gui))))
 
 ;; doom-ht6.172
 (ert-deftest agent-ui-components/panel-its-lines-beside-images-in-their-line ()
@@ -816,39 +800,6 @@ compared.  A list of (LINE . KEPT)."
     found))
 
 ;; doom-ijuj.11
-(ert-deftest agent-ui-components/panel-a-row-frame-keeps-its-still-lines ()
-  "A row beside an animated child (a progress bar moving, a spinner): in
-its frames, a line of its children not animated (a table's) is last
-frame's, marked the same, which the canvas doesn't compare.  Its
-children's lines were joined anew each frame, every line of the row
-framed and compared anew (the GUI's padded again too, a progress bar's
-image inline); the row drawn as it would be whole."
-  (let ((rows (cl-loop for i below 6 collect (list (format "test-%d" i) "passed"))))
-    (dolist (case `(;; The GUI, the progress bar's image inline: its sides
-                    ;; and the line between SVGs.
-                    (,(agent-ui-context :width 80 :graphic t :char-width 8 :line-height 16
-                                        :font-size 13 :font-ascent 12)
-                     (:id "bar" :type "progress" :title "Build"))
-                    ;; Text, its border's sides in the font.
-                    (,(agent-ui-context :width 80)
-                     (:id "jobs" :type "steps" :steps ((:name "build" :status "running"))))))
-      (pcase-let* ((`(,ctx ,moving) case)
-                   (row `(:type "panel" :layout "row" :min-width 8
-                          :children (,moving (:id "t" :type "table" :columns ("Test" "Result") :rows ,rows))))
-                   (lines (agent-ui-test-panel--kept (agent-ui-test-panel--frames row ctx)))
-                   (kept-p (lambda (text)
-                             (cdr (seq-find (lambda (line) (string-search text (car line))) lines)))))
-        (should (agent-ui-animated-p moving))
-        ;; In the GUI, the progress bar's image a line high: the row as text.
-        (when (plist-get ctx :graphic)
-          (should (seq-some (lambda (line) (agent-ui-panel--image-p (car line))) lines)))
-        ;; The table's rows beside nothing that moves: kept.
-        (dolist (i '(3 4 5))
-          (should (funcall kept-p (format "test-%d" i))))
-        ;; The animated child's line: drawn anew.
-        (should-not (funcall kept-p (if (plist-get ctx :graphic) "Build" "build")))))))
-
-;; doom-ijuj.11
 (ert-deftest agent-ui-components/panel-a-frame-cuts-a-tall-image-once ()
   "A bordered panel with an image taller than a line (a chart) and an
 animated child (a spinner): in its frames, the image's slices are last
@@ -883,27 +834,43 @@ slices framed and compared anew; the panel drawn as it would be whole."
                       (= tick 1))))))))
 
 ;; doom-ijuj.11
-(ert-deftest agent-ui-components/panel-a-frame-keeps-a-nested-panel-s-still-lines ()
-  "A panel with a row in it beside an animated child (a jobs panel: its
-steps beside a table, a line under them): in its frames, the row's lines
-drawn as last frame are the panel's as last frame too, marked the same,
-which the canvas doesn't compare.  Padded anew, every line of the row was
-framed and compared anew by the panel around it; the panel drawn as it
-would be whole.  In a canvas, its frames compare only the lines that
-can change."
+(ert-deftest agent-ui-components/panel-a-frame-keeps-its-still-lines ()
+  "A row with an animated child (a spinner, a progress bar moving): in its
+frames, a line of its children not animated (a table's) is last frame's,
+marked the same, which the canvas doesn't compare; the row drawn as it
+would be whole.  So are the lines of a panel around it (a jobs panel: its
+steps beside a table, a line under them).  Its children's lines were
+joined anew each frame, or padded anew by the panel around it, every line
+of the row framed and compared anew (a progress bar's image inline in the
+GUI, a branch of its own).  In a canvas, its frames compare only the lines
+that can change."
   (let* ((rows (cl-loop for i below 30 collect (list (format "test-%d" i) "passed")))
          (panel `(:type "panel"
                   :children ((:id "row" :type "panel" :layout "row" :min-width 8
                               :children ((:id "jobs" :type "steps" :steps ((:name "build" :status "running")))
                                          (:id "t" :type "table" :columns ("Test" "Result") :rows ,rows)))
                              (:id "under" :type "text" :text "under")))))
-    (dolist (ctx (list (agent-ui-context :width 80 :graphic t :char-width 8 :line-height 16
-                                         :font-size 13 :font-ascent 12)
-                       (agent-ui-context :width 80)))
-      (let ((lines (agent-ui-test-panel--kept (agent-ui-test-panel--frames panel ctx))))
-        (dolist (i '(3 17 29))
-          (should (cdr (seq-find (lambda (line) (string-search (format "test-%d" i) (car line))) lines))))
-        (should-not (cdr (seq-find (lambda (line) (string-search "build" (car line))) lines)))))
+    (let* ((gui (agent-ui-context :width 80 :graphic t :char-width 8 :line-height 16
+                                  :font-size 13 :font-ascent 12))
+           (bar '(:id "bar" :type "progress" :title "Build"))
+           (row `(:type "panel" :layout "row" :min-width 8
+                  :children (,bar (:id "t" :type "table" :columns ("Test" "Result") :rows ,(take 6 rows))))))
+      (should (agent-ui-animated-p bar))
+      ;; Each case: the lines beside nothing that moves, the one that does.
+      (pcase-dolist (`(,case ,component ,ctx ,still ,moving)
+                     `(("a nested panel, in the GUI" ,panel ,gui (3 17 29) "build")
+                       ("a nested panel, as text" ,panel ,(agent-ui-context :width 80) (3 17 29) "build")
+                       ("a row with a progress bar, in the GUI" ,row ,gui (3 4 5) "Build")))
+        (ert-info (case :prefix "Case: ")
+          (let* ((lines (agent-ui-test-panel--kept (agent-ui-test-panel--frames component ctx)))
+                 (kept-p (lambda (text)
+                           (cdr (seq-find (lambda (line) (string-search text (car line))) lines)))))
+            ;; The progress bar's image a line high: the row as text.
+            (when (eq component row)
+              (should (seq-some (lambda (line) (agent-ui-panel--image-p (car line))) lines)))
+            (dolist (i still)
+              (should (funcall kept-p (format "test-%d" i))))
+            (should-not (funcall kept-p moving))))))
     (agent-ui-test-aue-canvas
       (agent-ui-show (append '(:id "p") panel))
       (with-current-buffer canvas (agent-ui--flush))

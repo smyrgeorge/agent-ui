@@ -304,19 +304,6 @@ the session."
       (should (= (window-total-width (car (agent-ui--pane-cells (selected-frame))))
                  (window-total-width (selected-window)))))))
 
-(ert-deftest agent-ui-pane/a-views-window-closed-hides-it ()
-  "A view's window closed (SPC w d) while it shows something: hidden, the
-others laid out again; something new shown in it: back."
-  (agent-ui-test-aupn
-    (agent-ui-test-aupn-show name)
-    (agent-ui-test-aupn-show (agent-ui-sub-canvas name "tests"))
-    (delete-window (get-buffer-window (agent-ui-test-aupn-canvas name "tests")))
-    (agent-ui--pane-sync)
-    (should (equal (agent-ui-test-aupn-cells) (list (agent-ui-canvas-buffer-name name))))
-    (should (buffer-live-p (agent-ui-test-aupn-canvas name "tests")))
-    (agent-ui-test-aupn-show (agent-ui-sub-canvas name "tests") "y")
-    (should (equal (length (agent-ui-test-aupn-cells)) 2))))
-
 (ert-deftest agent-ui-pane/emptied-its-view-gone ()
   "A view emptied (its last component removed): its window gone, the others
 laid out again; its next component shows it again."
@@ -529,16 +516,6 @@ Agent UI in it."
       (agent-ui--pane-sync)
       (should-not (agent-ui-test-aupn-cells)))))
 
-(ert-deftest agent-ui-pane/one-sessions-views-in-one-window ()
-  "The session in two windows: its views under the first only."
-  (agent-ui-test-aupn
-    (let ((second (split-window nil nil 'right)))
-      (set-window-buffer second session)
-      (agent-ui-test-aupn-show name)
-      (should (equal (length (agent-ui-test-aupn-cells)) 1))
-      (let ((cell (car (agent-ui--pane-cells (selected-frame)))))
-        (should (eq (window-next-sibling (frame-first-window)) cell))))))
-
 (ert-deftest agent-ui-pane/a-session-in-two-windows-its-views-stay ()
   "The session in two windows of different widths, the second selected: its
 views under the first, fitted and planned again there, not laid out anew
@@ -621,24 +598,6 @@ now, as small as they need."
         (should (< (funcall area) four))
         (should (= (funcall area) agent-ui-pane-min-lines))))))
 
-(ert-deftest agent-ui-pane/no-empty-lines-under-its-views ()
-  "Views shorter than a quarter of the pane: Agent UI as high as they need
-\(their lines, their bars, the bar under them), no empty lines under them,
-the conversation keeping the rest."
-  (agent-ui-test-aupn
-    (let* ((agent-ui-pane-min-lines 3)
-           (window (selected-window))
-           (pane (window-total-height window)))
-      (agent-ui-show '(:id "x" :type "text" :text "one") :canvas name)
-      ;; Measured again once drawn (a timer, after the redraw).
-      (agent-ui--pane-fit-now)
-      (let* ((cell (car (agent-ui--pane-cells (selected-frame))))
-             (lines (with-current-buffer (window-buffer cell) (count-lines (point-min) (point-max)))))
-        (should (< (window-total-height cell) (round (* 0.25 pane))))
-        (should (= (window-total-height cell) (+ lines 2)))
-        (should (= (window-body-height cell) lines))
-        (should (= (window-total-height window) (- pane lines 2)))))))
-
 (ert-deftest agent-ui-pane/a-view-that-fits-from-its-top ()
   "A view whose content fits its window, scrolled down (shrunk, then grown
 again): shown from its top at the next sync, nothing hidden above it."
@@ -652,11 +611,24 @@ again): shown from its top at the next sync, nothing hidden above it."
       (should (= (window-start cell) (with-current-buffer (window-buffer cell) (point-min)))))))
 
 (ert-deftest agent-ui-pane/each-view-its-own-height ()
-  "Views of different heights: each as high as its content in its column (the
-short ones stacked beside the tall one), no empty lines under them."
+  "Agent UI as high as its views need (their lines, their bars, the bar
+under them), no empty lines under them, the conversation keeping the rest:
+one view shorter than a quarter of the pane; views of different heights,
+each as high as its content in its column (the short ones stacked beside
+the tall one)."
   (agent-ui-test-aupn
-    (let ((agent-ui-pane-min-lines 3))
+    (let* ((agent-ui-pane-min-lines 3)
+           (window (selected-window))
+           (pane (window-total-height window)))
       (agent-ui-test-aupn-show name)
+      ;; Measured again once drawn (a timer, after the redraw).
+      (agent-ui--pane-fit-now)
+      (let* ((cell (car (agent-ui--pane-cells (selected-frame))))
+             (lines (with-current-buffer (window-buffer cell) (count-lines (point-min) (point-max)))))
+        (should (< (window-total-height cell) (round (* 0.25 pane))))
+        (should (= (window-total-height cell) (+ lines 2)))
+        (should (= (window-body-height cell) lines))
+        (should (= (window-total-height window) (- pane lines 2))))
       (agent-ui-test-aupn-show (agent-ui-sub-canvas name "b"))
       (agent-ui-show '(:id "x" :type "text" :text "1\n2\n3\n4\n5") :canvas (agent-ui-sub-canvas name "c"))
       (agent-ui--pane-fit-now)
@@ -721,22 +693,30 @@ by the component); the view selected still, in its new window."
       (should (agent-ui-pane-window-p (selected-window))))))
 
 (ert-deftest agent-ui-pane/a-hidden-view-back-when-shown-again ()
-  "A view hidden (its window closed): an update of its component leaves it
+  "A view's window closed (SPC w d) while it shows something: hidden, its
+canvas kept, the others laid out again; an update of its component leaves it
 hidden (a bar ticking would bring it back each second); the component shown
-again, the same id: back."
+again, the same id, or a new one: back."
   (agent-ui-test-aupn
     (let ((tests (agent-ui-sub-canvas name "tests")))
       (agent-ui-test-aupn-show name)
       (agent-ui-test-aupn-show tests)
       (delete-window (get-buffer-window (agent-ui-test-aupn-canvas name "tests")))
       (agent-ui--pane-sync)
-      (should (= (length (agent-ui-test-aupn-cells)) 1))
+      (should (equal (agent-ui-test-aupn-cells) (list (agent-ui-canvas-buffer-name name))))
+      (should (buffer-live-p (agent-ui-test-aupn-canvas name "tests")))
       (agent-ui-update "x" '(:text "changed") :canvas tests)
       (agent-ui--pane-sync)
       (should (= (length (agent-ui-test-aupn-cells)) 1))
       (agent-ui-test-aupn-show tests)
       (should (= (length (agent-ui-test-aupn-cells)) 2))
-      (should (get-buffer-window (agent-ui-test-aupn-canvas name "tests"))))))
+      (should (get-buffer-window (agent-ui-test-aupn-canvas name "tests")))
+      ;; Closed again: a new component brings it back too.
+      (delete-window (get-buffer-window (agent-ui-test-aupn-canvas name "tests")))
+      (agent-ui--pane-sync)
+      (should (= (length (agent-ui-test-aupn-cells)) 1))
+      (agent-ui-test-aupn-show tests "y")
+      (should (= (length (agent-ui-test-aupn-cells)) 2)))))
 
 (ert-deftest agent-ui-pane/wide-views-together ()
   "Two wide views (80) dealt into the columns allowed to be wide: four
@@ -807,34 +787,6 @@ three views moving at once); the search finds it."
   (let ((agent-ui-pane-search-limit 3))
     (should-not (agent-ui--pane-search '(4 4 4 4) '(40 40 40 40) 205 32 nil))))
 
-(ert-deftest agent-ui-pane/planned-again-once-settled ()
-  "Laid out on a new view's size as drawn at the default width, the layout
-planned again once the views are drawn at theirs (the fit after the
-redraw): a better one made, once; not again until the views change."
-  (agent-ui-test-aupn
-    (let ((rebuilt 0))
-      ;; Two views laid out badly: one above the other (a planner that knew
-      ;; no better), side by side the best in 80 columns.
-      (cl-letf (((symbol-function 'agent-ui--pane-plan)
-                 (lambda (lines _widths width _most)
-                   (list (list (number-sequence 0 (1- (length lines)))) (list width) (apply #'+ lines)))))
-        (agent-ui-test-aupn-show name)
-        (agent-ui-test-aupn-show (agent-ui-sub-canvas name "tests")))
-      (pcase-let ((`(,a ,b) (agent-ui--pane-cells (selected-frame))))
-        (should (= (window-left-column a) (window-left-column b))))
-      (advice-add 'agent-ui--pane-attach :after (lambda (&rest _) (cl-incf rebuilt)) '((name . test-rebuilt)))
-      (unwind-protect
-          (progn
-            (agent-ui--pane-settle (selected-window) session)
-            (should (= rebuilt 1))
-            (pcase-let ((`(,a ,b) (agent-ui--pane-cells (selected-frame))))
-              (should (= (window-top-line a) (window-top-line b))))
-            (should (buffer-local-value 'agent-ui--pane-settled session))
-            ;; Once: not again.
-            (agent-ui--pane-settle (selected-window) session)
-            (should (= rebuilt 1)))
-        (advice-remove 'agent-ui--pane-attach 'test-rebuilt)))))
-
 (ert-deftest agent-ui-pane/scored-as-cut-at-its-most ()
   "Views needing more than the most Agent UI takes: its columns cut there,
 each line they hide a line more. Three views of 21, 25 and 39 lines in 33
@@ -856,8 +808,9 @@ at most, 205 columns: three columns (6 lines hidden), not two of 46 and 39
 split, the frame resized): its views planned again for its room once the
 resizing stops, each change moving it; laid out again if their columns
 don't fit or a layout is better (two views stacked in 40 columns, side by
-side in 80, stacked again in 40). Not for a change of what they show, nor
-the border between the conversation and them moved."
+side in 80, stacked again in 40), the view selected meanwhile selected
+still, in its new window. Not for a change of what they show, nor the
+border between the conversation and them moved."
   (agent-ui-test-aupn
     (let* ((window (selected-window))
            (other (split-window window nil 'right))
@@ -883,7 +836,8 @@ the border between the conversation and them moved."
             (agent-ui--pane-sync)
             (should (= (funcall replans) 0))
             ;; The pane beside it closed (not by tiling): 80 columns. Planned
-            ;; again once the resizing stops, not at once.
+            ;; again once the resizing stops, not at once. A view selected.
+            (select-window (get-buffer-window (agent-ui-test-aupn-canvas name "tests")))
             (delete-window other)
             (agent-ui--pane-sync)
             (should (= (window-total-width window) 80))
@@ -896,6 +850,8 @@ the border between the conversation and them moved."
             (should (= (funcall replans) 0))
             (should (= (length (agent-ui--pane-cells (selected-frame))) 2))
             (should (funcall side-by-side))
+            (should (eq (window-buffer (selected-window)) (agent-ui-test-aupn-canvas name "tests")))
+            (should (agent-ui-pane-window-p (selected-window)))
             (should (equal (buffer-local-value 'agent-ui--pane-planned-room session)
                            (agent-ui--pane-room window)))
             ;; Synced again, the room as planned: nothing more.
@@ -912,23 +868,6 @@ the border between the conversation and them moved."
           (cancel-timer agent-ui--pane-resize-timer))
         (setq agent-ui--pane-resize-timer nil
               agent-ui--pane-to-replan nil)))))
-
-(ert-deftest agent-ui-pane/resized-from-a-view-keeps-it-selected ()
-  "Laid out again for its pane's room while a view is selected: that view
-selected again after, in its new window."
-  (agent-ui-test-aupn
-    (let* ((window (selected-window))
-           (other (split-window window nil 'right)))
-      (agent-ui-test-aupn-show name)
-      (agent-ui-test-aupn-show (agent-ui-sub-canvas name "tests"))
-      (select-window (get-buffer-window (agent-ui-test-aupn-canvas name "tests")))
-      (delete-window other)
-      (agent-ui--pane-sync)
-      (agent-ui--pane-replan-now)
-      (pcase-let ((`(,a ,b) (agent-ui--pane-cells (selected-frame))))
-        (should (= (window-top-line a) (window-top-line b))))
-      (should (eq (window-buffer (selected-window)) (agent-ui-test-aupn-canvas name "tests")))
-      (should (agent-ui-pane-window-p (selected-window))))))
 
 (ert-deftest agent-ui-pane/planned-for-its-views-as-drawn-for-their-widths ()
   "Planned again while a view's window is being resized (its canvas drawn
@@ -951,29 +890,42 @@ width first, its pane fitted to it after, not planned for its old drawing
           (should (equal agent-ui--width (plist-get (agent-ui--context) :width))))
         (should (equal agent-ui--pane-to-fit (list session)))))))
 
-(ert-deftest agent-ui-pane/settled-from-a-view-keeps-it-selected ()
-  "Planned again once settled (the fit after a new view's redraw) while a
-view is selected: that view selected again after, in its new window (it
-was left to the window Emacs chose, a code buffer's often: keys typed
-went there)."
+(ert-deftest agent-ui-pane/planned-again-once-settled-the-view-kept-selected ()
+  "Laid out on a new view's size as drawn at the default width, the layout
+planned again once the views are drawn at theirs (the fit after the
+redraw): a better one made, once; not again until the views change.  A
+view selected meanwhile: selected again after, in its new window (it was
+left to the window Emacs chose, a code buffer's often: keys typed went
+there)."
   (agent-ui-test-aupn
-    ;; Two views stacked (a planner that knew no better), side by side the
-    ;; better.
-    (cl-letf (((symbol-function 'agent-ui--pane-plan)
-               (lambda (lines _widths width _most)
-                 (list (list (number-sequence 0 (1- (length lines)))) (list width) (apply #'+ lines)))))
-      (agent-ui-test-aupn-show name)
-      (agent-ui-test-aupn-show (agent-ui-sub-canvas name "tests")))
-    (let ((old (get-buffer-window (agent-ui-test-aupn-canvas name "tests"))))
-      (select-window old)
-      (should-not (buffer-local-value 'agent-ui--pane-settled session))
-      (agent-ui--pane-fit-now)
-      (should (buffer-local-value 'agent-ui--pane-settled session))
-      (should-not (window-live-p old)))
-    (pcase-let ((`(,a ,b) (agent-ui--pane-cells (selected-frame))))
-      (should (= (window-top-line a) (window-top-line b))))
-    (should (eq (window-buffer (selected-window)) (agent-ui-test-aupn-canvas name "tests")))
-    (should (agent-ui-pane-window-p (selected-window)))))
+    (let ((rebuilt 0))
+      ;; Two views laid out badly: one above the other (a planner that knew
+      ;; no better), side by side the best in 80 columns.
+      (cl-letf (((symbol-function 'agent-ui--pane-plan)
+                 (lambda (lines _widths width _most)
+                   (list (list (number-sequence 0 (1- (length lines)))) (list width) (apply #'+ lines)))))
+        (agent-ui-test-aupn-show name)
+        (agent-ui-test-aupn-show (agent-ui-sub-canvas name "tests")))
+      (pcase-let ((`(,a ,b) (agent-ui--pane-cells (selected-frame))))
+        (should (= (window-left-column a) (window-left-column b))))
+      (advice-add 'agent-ui--pane-attach :after (lambda (&rest _) (cl-incf rebuilt)) '((name . test-rebuilt)))
+      (unwind-protect
+          (let ((old (get-buffer-window (agent-ui-test-aupn-canvas name "tests"))))
+            (select-window old)
+            (should-not (buffer-local-value 'agent-ui--pane-settled session))
+            (agent-ui--pane-fit-now)
+            (should (= rebuilt 1))
+            (should (buffer-local-value 'agent-ui--pane-settled session))
+            (should-not (window-live-p old))
+            (pcase-let ((`(,a ,b) (agent-ui--pane-cells (selected-frame))))
+              (should (= (window-top-line a) (window-top-line b))))
+            (should (eq (window-buffer (selected-window)) (agent-ui-test-aupn-canvas name "tests")))
+            (should (agent-ui-pane-window-p (selected-window)))
+            ;; Once: not again.
+            (cl-pushnew session agent-ui--pane-to-fit)
+            (agent-ui--pane-fit-now)
+            (should (= rebuilt 1)))
+        (advice-remove 'agent-ui--pane-attach 'test-rebuilt)))))
 
 (ert-deftest agent-ui-pane/a-form-filled-in-kept-when-laid-out-again ()
   "A form being filled in in a view's window (in place of its canvas): laid
