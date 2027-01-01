@@ -398,8 +398,10 @@ the text draws it, in its line: stretched to HEIGHT beside a taller image
 \(a character is a line's height: the border had gaps), as thick as the
 others; a line where the font isn't known.  A line high: cut to it (its
 ink past its line made Emacs draw the lines around it again, images
-included, at every change in the window; see `agent-ui-panel--art').  CTX
-is the drawing's context."
+included, at every change in the window; see `agent-ui-panel--art').  Its
+image a copy of the one kept: nested panels' sides, side by side, were one
+image (Emacs shows characters whose display is the same object, `eq', as
+one).  CTX is the drawing's context."
   (let ((cw (plist-get ctx :char-width))
         (lh (plist-get ctx :line-height))
         (size (plist-get ctx :font-size))
@@ -407,20 +409,24 @@ is the drawing's context."
         (color (agent-ui-color 'agent-ui-muted))
         (family (agent-ui-svg-font))
         (height (round height)))
-    (agent-ui--cached
-     agent-ui-panel--sides
-     (list text height cw lh size ascent color family agent-ui-svg-font-weight)
-     (lambda ()
-       (let* ((at (string-match "[│╭╮╰╯]" text))
-              (glyph (substring text at (1+ at)))
-              (svg (svg-create (* cw (string-width text)) height)))
-         (if (and size ascent)
-             (svg-text svg glyph :x (* cw at) :y ascent :font-size size :font-family family
-                       :font-weight agent-ui-svg-font-weight
-                       :fill color :transform (format "scale(1 %.4f)" (/ height (float lh))))
-           (svg-line svg (+ (* cw at) (/ cw 2.0)) 0 (+ (* cw at) (/ cw 2.0)) height
-                     :stroke color :stroke-width 1))
-         (propertize text 'face 'agent-ui-muted 'display (agent-ui-svg-image svg)))))))
+    (propertize
+     text 'face 'agent-ui-muted
+     'display
+     (copy-sequence
+      (agent-ui--cached
+       agent-ui-panel--sides
+       (list text height cw lh size ascent color family agent-ui-svg-font-weight)
+       (lambda ()
+         (let* ((at (string-match "[│╭╮╰╯]" text))
+                (glyph (substring text at (1+ at)))
+                (svg (svg-create (* cw (string-width text)) height)))
+           (if (and size ascent)
+               (svg-text svg glyph :x (* cw at) :y ascent :font-size size :font-family family
+                         :font-weight agent-ui-svg-font-weight
+                         :fill color :transform (format "scale(1 %.4f)" (/ height (float lh))))
+             (svg-line svg (+ (* cw at) (/ cw 2.0)) 0 (+ (* cw at) (/ cw 2.0)) height
+                       :stroke color :stroke-width 1))
+           (agent-ui-svg-image svg))))))))
 
 (defun agent-ui-panel--shows-image-p (text)
   "Whether TEXT shows an image, or a slice of one.

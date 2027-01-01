@@ -759,6 +759,28 @@ not known, the font's glyphs."
       (should-not (get-text-property 0 'display (car lines)))
       (should-not (get-text-property 0 'display (cadr lines))))))
 
+;; doom-xe5m
+(ert-deftest agent-ui-components/panel-nested-each-side-its-own-image ()
+  "Bordered panels nested, an image in them, in the GUI: each one's sides
+an image of its own on every line.  The same object, `eq', on both, Emacs
+showed them as one: a side missing, the line two columns short."
+  (let* ((ctx (agent-ui-context :width 40 :graphic t :char-width 8 :line-height 16 :font-size 13 :font-ascent 12))
+         (lines (split-string (agent-ui-render '(:type "panel" :children
+                                                 ((:type "panel" :children
+                                                   ((:type "panel" :children ((:type "chart" :values (1 3 2))))))))
+                                               ctx)
+                              "\n"))
+         (body (seq-filter (lambda (line) (string-prefix-p "│ │ │ " (substring-no-properties line))) lines)))
+    (should (> (length body) 1))
+    (dolist (line body)
+      (let ((end (length line)))
+        (should (string-suffix-p " │ │ │" (substring-no-properties line)))
+        (dolist (at (list 0 2 4 (- end 6) (- end 4) (- end 2)))
+          (should (eq (car-safe (get-text-property at 'display line)) 'image))
+          ;; Two characters, the image's own run.
+          (should (= (next-single-property-change at 'display line end) (+ at 2))))
+        (should (= (agent-ui-panel--pixels line 8) (* 40 8)))))))
+
 (defun agent-ui-test-panel--frames (component ctx)
   "COMPONENT drawn in CTX as an animation's first three frames.
 Each in the same memo (`agent-ui--memo'), checked against its drawing
