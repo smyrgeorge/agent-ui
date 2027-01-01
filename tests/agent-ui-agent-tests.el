@@ -12,7 +12,7 @@
 (require 'agent-ui-test-helper)
 
 (require 'agent-shell)
-;; agent-shell-elicitation.el's (loaded with agent-shell, or not): special.
+;; agent-shell-elicitation.el's, in agent-shell's older versions: special.
 (defvar agent-shell-elicitation--experimental-feature-enabled)
 
 ;; ====== HELPERS ======
@@ -1156,18 +1156,38 @@ session's own canvas emptied: kept."
   "AskUserQuestion named only while agent-shell shows its forms (else the
 agent hasn't the tool), and to Claude Code only (another agent: its own
 tool), for a quick question only: the rest on the canvas."
-  (cl-letf (((symbol-function 'server-running-p) (lambda (&rest _) t)))
-    (let ((agent-shell-elicitation--experimental-feature-enabled t))
-      (should (string-search "Only a quick question (2 to 4 short options, nothing to show or compare) goes in the conversation instead, with AskUserQuestion"
-                             (agent-ui-agent-context))))
-    (let ((agent-shell-elicitation--experimental-feature-enabled nil))
-      (should-not (string-search "AskUserQuestion" (agent-ui-agent-context))))
-    ;; Another agent than Claude Code: its own tool, if it has one.
-    (let ((agent-shell-elicitation--experimental-feature-enabled t)
-          (agent-ui-agent-identifier 'codex))
-      (should-not (string-search "AskUserQuestion" (agent-ui-agent-context)))
-      (should (string-search "with your own tool for asking the user, if you have one"
-                             (agent-ui-agent-context))))))
+  (cl-flet ((told (identifier)
+              (let* ((agent-ui-agent-identifier identifier)
+                     (text (agent-ui-agent-context)))
+                (cond ((string-search "Only a quick question (2 to 4 short options, nothing to show or compare) goes in the conversation instead, with AskUserQuestion" text)
+                       'its-name)
+                      ((string-search "AskUserQuestion" text) 'its-name-elsewhere)
+                      ((string-search "with your own tool for asking the user, if you have one" text)
+                       'your-own)))))
+    (cl-letf (((symbol-function 'server-running-p) (lambda (&rest _) t)))
+      (ert-info ("An agent-shell that always shows its forms: no such variable")
+        ;; Unbound in the `let' only: as it was, after.
+        (let ((agent-shell-elicitation--experimental-feature-enabled nil))
+          (makunbound 'agent-shell-elicitation--experimental-feature-enabled)
+          (should (eq (told 'claude-code) 'its-name))
+          (should (eq (told nil) 'its-name))
+          (should (eq (told 'codex) 'your-own))))
+      (ert-info ("An older one, its forms on")
+        (let ((agent-shell-elicitation--experimental-feature-enabled t))
+          (should (eq (told 'claude-code) 'its-name))
+          (should (eq (told nil) 'its-name))
+          (should (eq (told 'codex) 'your-own))))
+      (ert-info ("An older one, its forms off")
+        (let ((agent-shell-elicitation--experimental-feature-enabled nil))
+          (should-not (told 'claude-code))
+          (should-not (told 'codex))))
+      (ert-info ("One from before the forms")
+        ;; `features' isn't special: a `let' of it would be lexical.
+        (cl-letf (((symbol-value 'features) (remq 'agent-shell-elicitation features)))
+          (let ((agent-shell-elicitation--experimental-feature-enabled nil))
+            (makunbound 'agent-shell-elicitation--experimental-feature-enabled)
+            (should-not (told 'claude-code))
+            (should-not (told 'codex))))))))
 
 
 ;; Appended to agent-shell's system prompt, for the agents that take one.
@@ -1180,8 +1200,8 @@ agent takes none."
     (with-temp-buffer
       (setq-local agent-shell--state (list (cons :supports-system-prompt t)
                                            (cons :agent-config '((:identifier . codex)))))
-      (let* ((agent-shell-elicitation--experimental-feature-enabled t)
-             (prompt (agent-ui--system-prompt-a "Keep answers short.")))
+      (let ((prompt (cl-letf (((symbol-function 'agent-ui--agent-forms-p) #'always))
+                      (agent-ui--system-prompt-a "Keep answers short."))))
         (should (string-prefix-p "Keep answers short.\n\nAgent UI: in this session's pane" prompt))
         (should (string-search "with your own tool for asking the user" prompt))
         (should-not (string-search "AskUserQuestion" prompt)))

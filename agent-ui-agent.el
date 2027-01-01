@@ -391,6 +391,15 @@ configs name it (`claude-code', `codex'...), or nil if not known.")
   "FILE as ~/..., if it's in the home folder."
   (abbreviate-file-name (expand-file-name file)))
 
+;; Its older versions have the forms behind a variable, off by default; the
+;; later ones show them always, without it.
+(defun agent-ui--agent-forms-p ()
+  "Return non-nil if `agent-shell' shows an agent's questions as forms.
+Else the agent hasn't its tool for asking (Claude Code's AskUserQuestion)."
+  (if (boundp 'agent-shell-elicitation--experimental-feature-enabled)
+      (symbol-value 'agent-shell-elicitation--experimental-feature-enabled)
+    (featurep 'agent-shell-elicitation)))
+
 (defun agent-ui-agent-context ()
   "Return what an agent starting in `agent-shell' is told of its canvas.
 
@@ -451,7 +460,7 @@ its reply's report, to show the user); then carry on with a workaround.%s"
               ;; Quick questions in the conversation, while agent-shell shows
               ;; them (its form); else the agent hasn't the tool.  Claude
               ;; Code's is AskUserQuestion; another agent's, its own, if any.
-              (cond ((not (bound-and-true-p agent-shell-elicitation--experimental-feature-enabled)) "")
+              (cond ((not (agent-ui--agent-forms-p)) "")
                     ((memq agent-ui-agent-identifier '(nil claude-code))
                      " Only a quick question (2 to 4 short options, nothing to \
 show or compare) goes in the conversation instead, with AskUserQuestion \

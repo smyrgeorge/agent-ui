@@ -230,9 +230,9 @@ The text has three parts:
   to pick from is a `choice` (or `select` on a table or files), alternatives to see side by side a `compare`,
   something risky a `confirm`, a plan to agree on `steps` with `approve`, proposed changes a `diff` with `accept`,
   several values a `form`, an order a `rank`, a number a `slider`. Then the agent ends its turn, and your answer is
-  its next prompt. When agent-shell's forms for agent questions are on, only a quick question (2 to 4 short options,
-  nothing to show or compare) goes in the conversation instead: with AskUserQuestion for Claude Code, or the agent's
-  own tool for asking, if it has one.
+  its next prompt. When agent-shell shows agents' questions as forms (its latest versions always do), only a quick
+  question (2 to 4 short options, nothing to show or compare) goes in the conversation instead: with AskUserQuestion
+  for Claude Code, or the agent's own tool for asking, if it has one.
 - **The command.** Its full path with an example, and the path of the skill to read before using it the first time.
   When Agent UI itself misbehaves, the agent is told to ask you and then report it with `agent-ui bug`
   ([Bugs in Agent UI](bugs.md)).
