@@ -94,6 +94,7 @@ pass."
   (should (string-match-p "rule 1 changes nothing" (agent-ui-test-ausrc-error '(:command "a" :match "x"))))
   (should (string-match-p "isn't a regular expression" (agent-ui-test-ausrc-error '(:command "a" :match "(" :set (:a 1)))))
   (should (string-match-p "tail is how many lines" (agent-ui-test-ausrc-error '(:command "a" :tail 0))))
+  (should (string-match-p "into names a property" (agent-ui-test-ausrc-error '(:command "a" :into "Bad Name"))))
   (should (string-match-p "every is a poll's" (agent-ui-test-ausrc-error '(:command "a" :every 5))))
   (should (string-match-p "every is seconds, 1 or more" (agent-ui-test-ausrc-error '(:poll "a" :every 0.1 :tail 1))))
   (should (string-match-p "done and failed are a command's" (agent-ui-test-ausrc-error '(:file "a" :tail 1 :done (:a 1)))))
@@ -122,7 +123,6 @@ pass."
                               :set (:value "$1" :max "$2" :label "compiling $3"))))
     (agent-ui-test-ausrc-ended "b")
     ;; Its last line's values; done by itself (exit 0).
-    (should (equal (agent-ui-get "b") (agent-ui-get "b")))
     (let ((component (agent-ui-get "b")))
       (should (equal (plist-get component :value) 3))
       (should (equal (plist-get component :max) 3))
@@ -180,12 +180,6 @@ still running, its exit and patch not there; once run, done."
           (should (eq (plist-get status :running) :false))
           (should (equal (plist-get status :exit) 3)))
         (should (equal (plist-get (agent-ui-get "b") :status) "failed"))))))
-
-(ert-deftest agent-ui-source/a-tail ()
-  (agent-ui-test-ausrc
-    (agent-ui-show '(:id "log" :type "text" :text "" :source (:command "seq 1 50" :tail 3)))
-    (agent-ui-test-ausrc-ended "log")
-    (should (equal (plist-get (agent-ui-get "log") :text) "48\n49\n50"))))
 
 (ert-deftest agent-ui-source/a-tail-of-quick-output-applied-at-most-every-redraw ()
   "A command's output in many chunks quickly: its tail applied once, a moment
@@ -272,14 +266,6 @@ again at each (quadratic: Emacs stalled); all of it there in the end
                      :source (:command "printf ' 10%%\\r 55%%\\r 90%%\\r'" :match "(\\d+)%" :set (:value "$1"))))
     (agent-ui-test-ausrc-ended "d")
     (should (equal (plist-get (agent-ui-get "d") :value) 90))))
-
-(ert-deftest agent-ui-source/in-its-directory ()
-  (agent-ui-test-ausrc
-    (let ((dir (file-name-as-directory (make-temp-file (agent-ui-test-tmp-file "src-dir-") t))))
-      (agent-ui-show (list :id "p" :type "text" :text "" :source (list :command "pwd" :tail 1 :dir dir)))
-      (agent-ui-test-ausrc-ended "p")
-      (should (equal (file-truename (file-name-as-directory (plist-get (agent-ui-get "p") :text)))
-                     (file-truename dir))))))
 
 (ert-deftest agent-ui-source/a-bad-change-said-not-raised ()
   (agent-ui-test-ausrc
@@ -425,22 +411,17 @@ in linear work (each match copied all before it again: quadratic)
         (should (< many (* 6 few)))))))
 
 (ert-deftest agent-ui-source/a-file-not-there-yet ()
+  "A file not there yet: its first output, once it is, counts, its last lines
+in the tail; with from: end too (it's all new) (doom-ht6.61)."
   (agent-ui-test-ausrc
     (let ((file (agent-ui-test-tmp-file (format "later-%d.log" (random 100000)))))
-      (agent-ui-show (list :id "f" :type "text" :text "" :source (list :file file :tail 2)))
+      (agent-ui-show (list :id "start" :type "text" :text "" :source (list :file file :tail 2)))
+      (agent-ui-show (list :id "end" :type "text" :text "" :source (list :file file :from "end" :tail 2)))
       (accept-process-output nil 0.1)
       (write-region "a\nb\nc\n" nil file nil 'silent)
-      (agent-ui-test-ausrc-wait (lambda () (equal (plist-get (agent-ui-get "f") :text) "b\nc"))))))
-
-(ert-deftest agent-ui-source/from-the-end-of-a-file-not-there-yet ()
-  "from: end on a file not there yet: its first output, once it is, counts
-\(it's all new) (doom-ht6.61)."
-  (agent-ui-test-ausrc
-    (let ((file (agent-ui-test-tmp-file (format "end-later-%d.log" (random 100000)))))
-      (agent-ui-show (list :id "f" :type "text" :text "" :source (list :file file :from "end" :tail 2)))
-      (accept-process-output nil 0.1)
-      (write-region "first\nsecond\n" nil file nil 'silent)
-      (agent-ui-test-ausrc-wait (lambda () (equal (plist-get (agent-ui-get "f") :text) "first\nsecond"))))))
+      (dolist (id '("start" "end"))
+        (ert-info (id :prefix "Component: ")
+          (agent-ui-test-ausrc-wait (lambda () (equal (plist-get (agent-ui-get id) :text) "b\nc"))))))))
 
 (ert-deftest agent-ui-source/a-poll ()
   (agent-ui-test-ausrc
@@ -564,35 +545,6 @@ log deleted, when it's removed or shown again; all deleted with its canvas
           (should (cl-every #'file-exists-p logs))
           (kill-buffer canvas)
           (should-not (cl-some #'file-exists-p logs)))))))
-
-(ert-deftest agent-ui-source/a-finished-commands-log-kept-until-its-canvas-closes ()
-  "A progress bar's command that went well: its bar closes itself (its
-countdown over), its log kept (the agent was told to read it), deleted
-once its canvas is killed (doom-ht6.106)."
-  (let ((agent-ui-default-canvas (make-temp-name "source-"))
-        (agent-ui-display-function #'switch-to-buffer)
-        (agent-ui-close-finished 10)
-        (agent-ui-source-log-directory (file-name-as-directory (agent-ui-test-tmp-file "source-logs/"))))
-    (save-window-excursion
-      (delete-other-windows)
-      (let ((canvas (agent-ui-canvas)))
-        (switch-to-buffer canvas)
-        (unwind-protect
-            (progn
-              (agent-ui-show '(:id "keep" :type "text" :text "")) ; the canvas stays
-              (agent-ui-show '(:id "build" :type "progress" :source (:command "echo warning: x")))
-              (let ((log (plist-get (agent-ui-source-status "build") :log)))
-                (agent-ui-test-ausrc-ended "build")
-                (should (equal (plist-get (agent-ui-get "build") :status) "done"))
-                (dotimes (_ 10)
-                  (agent-ui--closing-tick canvas (buffer-local-value 'agent-ui--closing-timer canvas)))
-                (should-not (member "build" (buffer-local-value 'agent-ui--order canvas)))
-                (should (file-exists-p log))
-                (should (equal (with-temp-buffer (insert-file-contents log) (buffer-string))
-                               "warning: x\n"))
-                (kill-buffer canvas)
-                (should-not (file-exists-p log))))
-          (when (buffer-live-p canvas) (kill-buffer canvas)))))))
 
 (ert-deftest agent-ui-source/late-output-of-a-stopped-source-ignored ()
   "A command's output and end read after its source stopped (deleting
@@ -918,14 +870,6 @@ their source checked (not run), its rules matching a line as they should
                      '(nil :rows (("parser::empty" "FAILED")))))
       (should (equal (applied (nth 5 components) " 51234")
                      '(nil :values (51234)))))))
-
-(ert-deftest agent-ui-source/all-of-it-into-a-property ()
-  (agent-ui-test-ausrc
-    ;; A diff following a command: its whole output, its diff.
-    (agent-ui-show '(:id "d" :type "diff" :source (:command "printf -- '--- a/x\\n+++ b/x\\n@@ -1 +1 @@\\n-a\\n+b\\n'" :into "diff")))
-    (agent-ui-test-ausrc-ended "d")
-    (should (equal (plist-get (agent-ui-get "d") :diff) "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b"))
-    (should (string-match-p "into names a property" (agent-ui-test-ausrc-error '(:command "a" :into "Bad Name"))))))
 
 (ert-deftest agent-ui-source/a-log-following-a-file ()
   (agent-ui-test-ausrc

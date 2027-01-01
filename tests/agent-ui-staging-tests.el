@@ -114,6 +114,8 @@ review, the agent told why."
                               (nth 1 (car agent-ui-test-aust-told)))))))
 
 (ert-deftest agent-ui-staging/wrong-code-refused ()
+  "Wrong code refused, why said, as it's staged or as it's kept: no type of it
+left either way, the types as they were."
   (agent-ui-test-aust
     (should (string-match-p "ends inside a form" (agent-ui-test-aust-refused "(agent-ui-define x \"X.\"")))
     (should (string-match-p "one type (one agent-ui-define), not 0"
@@ -140,17 +142,6 @@ review, the agent told why."
                             (agent-ui-test-aust-not-kept "(agent-ui-define x \"X.\" :text (lambda (_p _c) (error \"Boom\")) :example (:title nil))")))
     (should (string-match-p "kind numbr"
                             (agent-ui-test-aust-not-kept "(agent-ui-define x \"X.\" :props ((a numbr \"A\")) :text (lambda (_p _c) \"\") :example ())")))))
-
-(ert-deftest agent-ui-staging/a-wrong-one-not-kept-leaves-nothing ()
-  "A type that can't be kept: no type of it left, the types as they were."
-  (agent-ui-test-aust
-    (agent-ui-stage "(agent-ui-define dial \"G.\" :text (lambda (_p _c) (error \"no\")) :example (:title \"t\"))")
-    (should-error (agent-ui-keep 'dial) :type 'agent-ui-error)
-    (should-not (memq 'dial (agent-ui-types)))
-    ;; Fixed, staged again: kept.
-    (agent-ui-stage agent-ui-test-aust-dial)
-    (agent-ui-keep 'dial)
-    (should (equal (agent-ui-render '(:type "dial" :value 10) (agent-ui-context)) "[#.........] 10%"))))
 
 ;; The agent's code runs only once the user keeps it: a defvar's value,
 ;; eval-when-compile (run by the compiler), the example's drawing are all
@@ -191,8 +182,12 @@ example drawn (doom-ht6.127)."
 ;; ====== KEEPING, DISCARDING ======
 
 (ert-deftest agent-ui-staging/kept ()
+  "Kept after a restart (who made it forgotten, no session to tell): loaded,
+its file in the kept folder, loaded from there at the next start."
   (agent-ui-test-aust
-    (agent-ui-stage agent-ui-test-aust-dial)
+    (agent-ui-stage agent-ui-test-aust-dial "S")
+    ;; A restart: the file waits; who made it, forgotten.
+    (clrhash agent-ui--staged-by)
     (let* ((reply (agent-ui-keep 'dial))
            (kept (plist-get reply :file)))
       (should (equal kept (expand-file-name "dial.el" agent-ui-kept-directory)))
@@ -203,6 +198,8 @@ example drawn (doom-ht6.127)."
       (should-not (agent-ui-staged-p 'dial))
       (should (equal (agent-ui-type-file (agent-ui-type 'dial)) kept))
       (should (equal agent-ui-test-aust-kept (list (list 'dial kept))))
+      (should agent-ui-test-aust-told)
+      (should-not (nth 2 (car agent-ui-test-aust-told)))
       ;; At the next start: loaded from there.
       (agent-ui-undefine 'dial)
       (agent-ui-load-kept)
@@ -229,18 +226,6 @@ example drawn (doom-ht6.127)."
     (should (string-match-p "no staged type dial"
                             (agent-ui-error-message (should-error (agent-ui-discard 'dial)
                                                                   :type 'agent-ui-error))))))
-
-(ert-deftest agent-ui-staging/after-a-restart ()
-  (agent-ui-test-aust
-    (agent-ui-stage agent-ui-test-aust-dial "S")
-    ;; A restart: the file waits; who made it, forgotten.
-    (clrhash agent-ui--staged-by)
-    (should (agent-ui-staged-files))
-    (should (agent-ui-staged-p 'dial))
-    ;; Kept: loaded then; no session to tell.
-    (agent-ui-keep 'dial)
-    (should (agent-ui-type 'dial))
-    (should (equal (nth 2 (car agent-ui-test-aust-told)) nil))))
 
 (ert-deftest agent-ui-staging/the-agent-told-what-became-of-it ()
   "Kept: the agent that made it told (its session's canvas), its example drawn;
@@ -427,9 +412,6 @@ names cut, its key (R) kept, never wider than the window (74 columns in a
       (should (string-match-p "value must be from 0 to 100"
                               (agent-ui-error-message
                                (should-error (agent-ui-check "dial" '(:value 140)) :type 'agent-ui-error)))))))
-
-;; ====== THE CONFIG ======
-
 
 (ert-deftest agent-ui-staging/a-comment-after-the-last-form ()
   "A comment after a type's last form is a comment (it was read as one more
