@@ -189,23 +189,13 @@ the note wrapped."
                                             :rows (("Tabs squeeze columns" "doom-ht6.13")))
                                           :width 24))))
 
-(ert-deftest agent-ui-components/table-sorted-by-durations ()
-  "Durations sorted by their length, units and all (the leading numbers
-alone put 850ms between 41s and 2m 05s)."
-  (let ((text (agent-ui-test-aue-draw '(:type "table" :columns ("Test" "Time") :sort "Time" :descending t
-                                :rows (("a" "2m 05s") ("b" "41s") ("c" "850ms") ("d" "1.2s") ("e" "1h"))))))
-    (should (string-match-p "e .*1h\n.*a .*2m 05s\n.*b .*41s\n.*d .*1.2s\n.*c .*850ms" text)))
-  (should (= (agent-ui-table--duration "2m 05s") 125))
-  (should (= (agent-ui-table--duration "850ms") 0.85))
-  (should-not (agent-ui-table--duration "5 apples"))
-  (should-not (agent-ui-table--duration "12"))
-  ;; Plain numbers: as numbers still.
-  (should (string-match-p " 2\n.* 10" (agent-ui-test-aue-draw '(:type "table" :columns ("N") :sort "N" :rows (("10") ("2")))))))
-
-(ert-deftest agent-ui-components/table-sorted-dates-times-versions ()
-  "Dates, times and versions sorted by each of their numbers, both ways (by
-their leading number alone, ties left in their order: 2026-11-14 before
-2026-01-20, 1.2.10 before 1.2.9); numbers with a unit or % as numbers."
+(ert-deftest agent-ui-components/table-sorted-by-what-its-cells-are ()
+  "Sorted by what a column's cells are, both ways.  Dates, times and
+versions by each of their numbers (by their leading number alone, ties
+left in their order: 2026-11-14 before 2026-01-20, 1.2.10 before 1.2.9);
+numbers, with a unit or % too, as numbers; durations by their length,
+units and all (their leading numbers alone put 850ms between 41s and
+2m 05s)."
   (cl-flet ((sorted (cells &optional descending)
               (mapcar (lambda (line) (string-trim line))
                       (nthcdr 2 (split-string
@@ -215,13 +205,19 @@ their leading number alone, ties left in their order: 2026-11-14 before
     (dolist (case '(("2025-12-31" "2026-01-20" "2026-03-01" "2026-11-14")
                     ("9:59:59" "12:00:59" "12:01:03")
                     ("1.2.9" "1.2.10" "1.10.0" "2.0.0")
-                    ("2 %" "45%" "300 MB" "1,204 MB")))
+                    ("2 %" "45%" "300 MB" "1,204 MB")
+                    ("2" "10")
+                    ("850ms" "1.2s" "41s" "2m 05s" "1h")))
       (should (equal (sorted (reverse case)) case))
       (should (equal (sorted (append (cdr case) (list (car case))) t) (reverse case)))))
   (should (= (agent-ui-table--number "1,204") 1204))
   (should (= (agent-ui-table--number "0.4s") 0.4))
   (should-not (agent-ui-table--number "2026-11-14"))
-  (should-not (agent-ui-table--number "1.2.10")))
+  (should-not (agent-ui-table--number "1.2.10"))
+  (should (= (agent-ui-table--duration "2m 05s") 125))
+  (should (= (agent-ui-table--duration "850ms") 0.85))
+  (should-not (agent-ui-table--duration "5 apples"))
+  (should-not (agent-ui-table--duration "12")))
 
 (ert-deftest agent-ui-components/table-numbers-to-the-right-versions-and-dates-not ()
   "A column of numbers aligned right (a sign, decimals, commas, % maybe);
@@ -246,17 +242,6 @@ first)."
                                 :rows (("lexer" "passed" "0.4s" "me" "main" "abc123def") ("parser" "failed" "1.2s" "you" "dev" "def456abc")))
                               :width 40)))
     (should (string-match-p "…? ↓" (car (split-string text "\n"))))))
-
-(ert-deftest agent-ui-components/table-align-misspelt-refused ()
-  "A misspelt align is refused (it was taken as automatic, silently); left,
-right, center and null are taken."
-  (dolist (wrong '("rigth" "centre" "Right" "middle"))
-    (should (string-match-p "align is left, right, center or null"
-                            (agent-ui-test-aue-error `(:type "table" :columns ("A") :rows (("x")) :align (,wrong))))))
-  (should (equal (plist-get (agent-ui-check "table" '(:type "table" :columns ("A" "B" "C") :rows (("x" "y" "z"))
-                                                       :align ("right" nil "center")))
-                            :align)
-                 '(right nil center))))
 
 (ert-deftest agent-ui-components/table-cells-on-one-line ()
   "A cell's line breaks and tabs: on its line (they broke the table's lines,
@@ -289,20 +274,6 @@ and a panel's border around it)."
                          " yy │ false")))
   (should (equal (agent-ui-test-aue-draw '(:type "table" :columns ("A" "B")))
                  " A │ B\n───┼──\n no rows yet")))
-
-(ert-deftest agent-ui-components/table-fits-the-width ()
-  "Its lines within the width, a cell too long for its column wrapped in it
-\(cut with …, the rest of it was nowhere to be read)."
-  (let ((text (agent-ui-test-aue-draw '(:type "table" :columns ("Name" "Description")
-                                :rows (("a long name, longer than that" "a description much too long for the width it's given"))))))
-    (dolist (line (split-string text "\n"))
-      (should (<= (string-width line) 60)))
-    (should-not (string-search "…" text))
-    (should (string-match-p "a description much too long\n +│ for the width it's given\\'" text)))
-  ;; Too many rows: what's left out said.
-  (let ((agent-ui-max-rows 2))
-    (should (string-suffix-p "… 1 rows more"
-                             (agent-ui-test-aue-draw '(:type "table" :columns ("A") :rows (("1") ("2") ("3"))))))))
 
 (ert-deftest agent-ui-components/table-filled ()
   "FILL: as wide as its width though its cells are narrower, its line under
@@ -354,8 +325,8 @@ false, as without it."
 (ert-deftest agent-ui-components/table-long-cells-wrapped ()
   "A cell too long for its column wrapped onto more lines in it: the row as
 tall as its tallest cell, the others blank under theirs, the bars in line,
-every word shown (cut with …, most of a table of options and their costs
-was nowhere to be read)."
+every line within the width, every word shown (cut with …, most of a table
+of options and their costs was nowhere to be read)."
   (should (equal (agent-ui-test-aue-draw '(:type "table" :columns ("Option" "Costs")
                                    :rows (("Files" "a format to write and keep in step") ("DB" "more records")))
                                  :width 24)
@@ -402,13 +373,22 @@ ending with …; a long one (a log's) only as far as that."
                               "\n"))
                    '(" x │ word word word" "   │ word word word" "   │ word word word…")))))
 
-(ert-deftest agent-ui-components/table-appended-by-key ()
-  (dolist (key '(0 "Test"))
-    (let ((component (list :type "table" :columns '("Test" "Result") :key key
-                         :rows '(("lexer" "running") ("parser" "running")))))
-      (should (equal (plist-get (agent-ui-append-to component '(:rows (("parser" "failed") ("ast" "running"))))
-                                :rows)
-                     '(("lexer" "running") ("parser" "failed") ("ast" "running"))))))
+;; doom-ht6.117
+(ert-deftest agent-ui-components/table-appended-by-key-a-batch ()
+  "A batch appended by key, a column's index or its name: a row whose key
+is there (or earlier in the batch) replaces it in place, the first of those
+with it; the others after, in order; a row without its key cell keyed by an
+empty one, a number by its text; the rows given untouched.  Without a key,
+all after."
+  (dolist (key '(0 "K"))
+    (ert-info ((format "%S" key) :prefix "key: ")
+      (let* ((rows (list (list "a" "1") (list "b" "1") (list "c" "1")))
+             (component (list :type "table" :columns '("K" "V") :key key :rows rows)))
+        (should (equal (plist-get (agent-ui-append-to component '(:rows (("b" "2") ("d" "1") ("d" "2") ("a" "2")
+                                                                          ("e" "1") ("b" "3") ("e" "2"))))
+                                  :rows)
+                       '(("a" "2") ("b" "3") ("c" "1") ("d" "2") ("e" "2"))))
+        (should (equal rows '(("a" "1") ("b" "1") ("c" "1")))))))
   ;; No key: added.
   (should (equal (plist-get (agent-ui-append-to '(:type "table" :columns ("A") :rows (("x")))
                                                 '(:rows (("x"))))
@@ -418,21 +398,7 @@ ending with …; a long one (a log's) only as far as that."
   (should (equal (plist-get (agent-ui-append-to '(:type "table" :columns ("N" "V") :key 0 :rows ((1 "a")))
                                                 '(:rows ((1 "b"))))
                             :rows)
-                 '((1 "b")))))
-
-;; doom-ht6.117
-(ert-deftest agent-ui-components/table-appended-by-key-a-batch ()
-  "A batch appended by key: a row whose key is there (or earlier in the
-batch) replaces it in place, the first of those with it; the others after,
-in order; a row without its key cell keyed by an empty one; the rows given
-untouched."
-  (let* ((rows (list '("a" "1") '("b" "1") '("c" "1")))
-         (component (list :type "table" :columns '("K" "V") :key 0 :rows rows)))
-    (should (equal (plist-get (agent-ui-append-to component '(:rows (("b" "2") ("d" "1") ("d" "2") ("a" "2")
-                                                                      ("e" "1") ("b" "3") ("e" "2"))))
-                              :rows)
-                   '(("a" "2") ("b" "3") ("c" "1") ("d" "2") ("e" "2"))))
-    (should (equal rows '(("a" "1") ("b" "1") ("c" "1")))))
+                 '((1 "b"))))
   ;; Keys there twice: the first replaced.
   (should (equal (plist-get (agent-ui-append-to '(:type "table" :columns ("K" "V") :key 0
                                                   :rows (("x" "1") ("x" "2")))
@@ -464,7 +430,8 @@ once: not every row's for each appended."
 
 (ert-deftest agent-ui-components/table-many-rows-converts-the-drawn ()
   "A table of more rows than drawn converts only the drawn rows' cells
-\(sorted, its sort column's every cell too); what's drawn the same."
+\(sorted, its sort column's every cell too); what's drawn the same, how
+many are left out said (those past `agent-ui-max-rows')."
   (let* ((rows (mapcar (lambda (i) (list (format "test_%04d" i) "passed" (format "%ds" (% (* i 7919) 5000))))
                        (number-sequence 1 5000)))
          (component (list :type "table" :columns '("Test" "Result" "Time") :rows rows))
@@ -480,9 +447,15 @@ once: not every row's for each appended."
           (should (<= calls (+ 5000 (* 3 agent-ui-max-rows))))
           ;; The largest first: 4999s (row 2321), then 4998s (row 4642).
           (should (string-match-p "Time ↓\n.*\n test_2321 .* 4999s\n test_4642 .* 4998s\n" text))
-          (should (string-suffix-p "\n … 4500 rows more" text)))))))
+          (should (string-suffix-p "\n … 4500 rows more" text))))))
+  ;; Too many rows: what's left out said.
+  (let ((agent-ui-max-rows 2))
+    (should (string-suffix-p "… 1 rows more"
+                             (agent-ui-test-aue-draw '(:type "table" :columns ("A") :rows (("1") ("2") ("3"))))))))
 
 (ert-deftest agent-ui-components/table-wrong ()
+  "A wrong table refused, what's wrong said: its rows, cells, columns, key
+and align (left, right, center and null are taken)."
   (should (equal (agent-ui-test-aue-error '(:type "table" :columns ("A") :rows (("x" "y"))))
                  "table: row 1 has 2 cells, for 1 columns"))
   (should (equal (agent-ui-test-aue-error '(:type "table" :columns ("A") :rows ("x")))
@@ -495,8 +468,15 @@ once: not every row's for each appended."
                           (agent-ui-test-aue-error '(:type "table" :columns ("A") :key "B"))))
   (should (string-match-p "key must be a column"
                           (agent-ui-test-aue-error '(:type "table" :columns ("A") :key 1))))
-  (should (string-match-p "align is left, right, center or null"
-                          (agent-ui-test-aue-error '(:type "table" :columns ("A") :align ("middle")))))
+  ;; A misspelt align (it was taken as automatic, silently).
+  (dolist (wrong '("rigth" "centre" "Right" "middle"))
+    (ert-info (wrong :prefix "align: ")
+      (should (string-match-p "align is left, right, center or null"
+                              (agent-ui-test-aue-error `(:type "table" :columns ("A") :rows (("x")) :align (,wrong)))))))
+  (should (equal (plist-get (agent-ui-check "table" '(:type "table" :columns ("A" "B" "C") :rows (("x" "y" "z"))
+                                                       :align ("right" nil "center")))
+                            :align)
+                 '(right nil center)))
   (should (equal (agent-ui-test-aue-error '(:type "table"))
                  "table: columns is required")))
 
@@ -698,8 +678,9 @@ mark, all of it picking the row."
 
 (ert-deftest agent-ui-components/table-appended-draws-only-its-rows ()
   "Rows appended to a table: their lines after the others (before what's
-left out), not drawn whole, the same as drawn whole; drawn whole when a
-column widens, it's sorted, or its rows are more than drawn."
+left out), those whose cells wrap too, not drawn whole, the same as drawn
+whole; drawn whole when a column widens, it's sorted, or its rows are more
+than drawn."
   (agent-ui-test-aue-canvas
     (with-current-buffer canvas
       (agent-ui-show (list :id "t" :type "table" :columns '("Test" "Result" "Time")
@@ -737,24 +718,18 @@ column widens, it's sorted, or its rows are more than drawn."
         (agent-ui-append "s" '(:rows (("a"))))
         (agent-ui--flush)
         (should (equal whole '("s")))
-        (should (string-search " a\n b\n c" (substring-no-properties (agent-ui-test-aue--region "s"))))))))
-
-;; doom-s84
-(ert-deftest agent-ui-components/table-appended-wrapped-rows ()
-  "Rows appended whose cells wrap: their lines after the others, not drawn
-whole, the same as drawn whole."
-  (agent-ui-test-aue-canvas
-    (with-current-buffer canvas
-      (agent-ui-show (list :id "t" :type "table" :columns '("Option" "Costs")
+        (should (string-search " a\n b\n c" (substring-no-properties (agent-ui-test-aue--region "s")))))
+      ;; Cells that wrap: their lines after the others.
+      (agent-ui-show (list :id "o" :type "table" :columns '("Option" "Costs")
                            :rows (list (list "Files" (mapconcat #'identity (make-list 30 "a format to keep") " ")))))
       (agent-ui--flush)
       (agent-ui-test-aue--counting-whole-draws
-        (agent-ui-append "t" '(:rows (("DB" "more records to keep; no cycles, so retries need care, and every one of those takes a while"))))
+        (agent-ui-append "o" '(:rows (("DB" "more records to keep; no cycles, so retries need care, and every one of those takes a while"))))
         (agent-ui--flush)
         (should-not whole)
-        (should (agent-ui-test-aue--same-drawing-p (agent-ui-test-aue--region "t") (agent-ui-test-aue--drawn-whole "t")))
+        (should (agent-ui-test-aue--same-drawing-p (agent-ui-test-aue--region "o") (agent-ui-test-aue--drawn-whole "o")))
         (should (string-match-p "\n DB +│ more records to keep.*\n +│ [a-z]"
-                                (substring-no-properties (agent-ui-test-aue--region "t"))))))))
+                                (substring-no-properties (agent-ui-test-aue--region "o"))))))))
 
 (ert-deftest agent-ui-components/table-without-column-names ()
   ;; No column named: no header nor rule, the rows alone.
@@ -867,10 +842,7 @@ text."
     ;; No property of the cell's own string carried into the drawing.
     (should-not (text-property-not-all 0 (length text) 'agent-ui-table-button nil text))
     (let ((at (string-search "⏵" text)))
-      ;; Its icon not underlined, its label underlined.
-      (should (eq (get-text-property at 'face text) 'agent-ui-action-icon))
-      (should (eq (get-text-property (+ at 2) 'face text) 'agent-ui-action))
-      (should (eq (get-text-property (+ at 8) 'face text) 'agent-ui-action))
+      (agent-ui-test-button text "Plan it")
       (should-not (get-text-property (1- at) 'face text))
       (should (equal (get-text-property at 'help-echo text)
                      "RET: put into the prompt \"Plan alpha: Name: alpha, Size: S, Plan it\""))
@@ -964,21 +936,18 @@ row whose key another's is too answers with its cells, not its buttons."
 (ert-deftest agent-ui-components/table-button-list-cells ()
   "A cell can be a list of buttons: side by side in its column, two spaces
 apart, each its own (its face, hover text, prompt filled with its row's
-cells, submit), not the space between them; {Column} their labels, {row}
-without them."
+cells, submit), not the space between them; a row action beside them, as
+they are; {Column} their labels, {row} without them."
   (let* ((text (agent-ui-render agent-ui-table-tests--findings (agent-ui-context :width 79)))
          (sent nil)
          (agent-ui-action-function (lambda (prompt submit) (push (list prompt submit) sent))))
     (should (string-match-p "^ F1 │ Sent before the commit │ ⏵ Show  ⏵ ✎  ⏵ ✕ *⏵ Fix$" (substring-no-properties text)))
     (should (string-match-p "^ F2 │ No audit entry         │ ⏵ Show  ⏵ ✎ *⏵ Fix$" (substring-no-properties text)))
     (let ((show (string-search "⏵ Show" text))
-          (comment (string-search "⏵ ✎" text))
-          (dismiss (string-search "⏵ ✕" text)))
-      ;; Each its icon not underlined, its label underlined.
-      (dolist (at (list show (1+ show) comment (1+ comment) dismiss))
-        (should (eq (get-text-property at 'face text) 'agent-ui-action-icon)))
-      (dolist (at (list (+ show 2) (+ show 5) (+ comment 2) (+ dismiss 2)))
-        (should (eq (get-text-property at 'face text) 'agent-ui-action)))
+          (comment (string-search "⏵ ✎" text)))
+      ;; Each a button of its own, the row action too.
+      (dolist (label '("Show" "✎" "✕" "Fix"))
+        (agent-ui-test-button text label))
       ;; Between them: no button.
       (dolist (at (list (+ show 6) (+ show 7)))
         (should-not (get-text-property at 'face text))
@@ -1025,6 +994,8 @@ the width; in a still picture their labels alone."
     (should (string-match-p "^ F1 │ [^│]*│ ⏵ Show  *⏵ Fix\n[^\n]*│ ⏵ ✎  ⏵ ✕ *$" plain))
     (should (string-match-p "^ F2 │ [^│]*│ ⏵ Show  *⏵ Fix\n[^\n]*│ ⏵ ✎ *$" plain))
     (should-not (string-match-p "│ ⏵ *$" plain))
+    (dolist (label '("Show" "✕" "Fix"))
+      (agent-ui-test-button text label))
     (with-temp-buffer
       (insert text)
       (goto-char (point-min))
@@ -1062,35 +1033,6 @@ the width; in a still picture their labels alone."
   ;; A list of text isn't a cell.
   (should (string-match-p "a cell is text, a number, true, false, null, a button .* or a list of buttons"
                           (agent-ui-test-aue-error '(:type "table" :columns ("A") :rows ((("a" "b"))))))))
-
-(ert-deftest agent-ui-components/table-button-icon-not-underlined ()
-  "A table's button, a row action or a cell (of several too, wrapped): its
-icon and the space after it not underlined (`agent-ui-action-icon'), its
-label underlined (`agent-ui-action'), a click on either pressing it.  All
-underlined, the icon's line was thinner: it was from another font than
-the label's (⏵ from STIX Two Math, beside JetBrains Mono)."
-  (let* ((component '(:type "table" :columns ("Name" "Plan" "Do")
-                      :rows (("alpha" (:button "Plan it" :prompt "Plan {Name}")
-                              ((:button "Show" :prompt "Show {Name}") (:button "Edit" :prompt "Edit {Name}")
-                               (:button "Drop" :prompt "Drop {Name}"))))
-                      :row-actions ((:label "Fix it" :prompt "Fix {Name}"))))
-         (text (agent-ui-render component (agent-ui-context :width 38)))
-         (plain (substring-no-properties text))
-         (pressed nil)
-         (agent-ui-action-function (lambda (prompt _submit) (push prompt pressed))))
-    ;; The cell of three wrapped, its last button on a line of its own.
-    (should (string-match-p "⏵ Show  ⏵ Edit\n.*│ ⏵ Drop" plain))
-    (dolist (label '("Plan it" "Show" "Edit" "Drop" "Fix it"))
-      (let ((at (string-search (concat "⏵ " label) plain)))
-        (should (eq (get-text-property at 'face text) 'agent-ui-action-icon))
-        (should (eq (get-text-property (1+ at) 'face text) 'agent-ui-action-icon))
-        (should (eq (get-text-property (+ at 2) 'face text) 'agent-ui-action))
-        (should (eq (get-text-property (+ at 1 (length label)) 'face text) 'agent-ui-action))
-        (funcall (get-text-property at 'agent-ui-action text))
-        (funcall (get-text-property (+ at 2) 'agent-ui-action text))))
-    (should (equal (reverse pressed)
-                   '("Plan alpha" "Plan alpha" "Show alpha" "Show alpha" "Edit alpha" "Edit alpha"
-                     "Drop alpha" "Drop alpha" "Fix alpha" "Fix alpha")))))
 
 (ert-deftest agent-ui-components/table-button-icon-from-the-frame-s-font ()
   "In a graphical frame, a table button's icon is a glyph its font has: ▶

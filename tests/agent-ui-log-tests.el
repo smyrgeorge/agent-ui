@@ -52,18 +52,11 @@ syslog's, Datadog's and Java's names: a script passing Datadog's status
   ;; Alert, ok, fine in a line's text are no level.
   (should-not (agent-ui-log-level "alert: ok, all fine")))
 
-;; doom-nwj.75
-(ert-deftest agent-ui-components/log-level-public ()
-  "A line's level as a log finds it, for code of its own (a pane counting a
-script's errors): `agent-ui-log-level'."
-  (should (eq (agent-ui-log-level "ERROR: no such file") 'error))
-  (should (eq (agent-ui-log-level "warning: unused variable") 'warning))
-  (should-not (agent-ui-log-level "build: 0 errors, 0 warnings"))
-  (should-not (agent-ui-log-level "compiling")))
-
 (ert-deftest agent-ui-components/log-summaries-of-none-arent-errors ()
   "Success summaries aren't errors: a count of none (cargo's \"0 failed\",
-\"Errors: 0\") nor error_count (_ is part of a word); failures still are."
+\"Errors: 0\") nor error_count (_ is part of a word); failures still are.
+By `agent-ui-log-level', public: for code of its own, as a pane counting a
+script's errors."
   (dolist (line '("test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured"
                   "============================== 12 passed in 0.12s =============================="
                   "Tests:       12 passed, 12 total"
@@ -252,15 +245,16 @@ their end."
                    (concat "1 line\n"
                            "09:00  ✓  a  one two three\n"
                            "             four five six")))
-    ;; A source not in SOURCES: its colour by its name, the same each time.
+    ;; A source not in SOURCES: one of their colours, by its name.
     (let ((log '(:type "log" :lines ((:source "web" :text "up")))))
-      (should (eq (agent-ui-test-aue-face-at log "web") (agent-ui-test-aue-face-at log "web")))
       (should (memq (agent-ui-test-aue-face-at log "web") agent-ui-log-source-faces)))))
 
-(ert-deftest agent-ui-components/log-in-columns-appended ()
-  "Lines in columns appended (its extend): the same as drawn whole, its
-counts and their right again, a line's time shown once the one before it
-that had it is no longer shown, a wrapped one counted as drawn."
+(ert-deftest agent-ui-components/log-appended-edits-as-drawn-whole ()
+  "Lines appended, in columns or not (its extend's edits on its drawing):
+the same as drawn whole, its counts and their right again, a line's time
+shown once the one before it that had it is no longer shown, a wrapped
+line counted as drawn, gone whole when it's no longer shown (it left a
+piece behind)."
   (let* ((line (lambda (time text) (list :time time :mark "·" :source "a" :text text)))
          (long (mapconcat #'identity (make-list 12 "word") " "))
          (cases (list
@@ -275,24 +269,28 @@ that had it is no longer shown, a wrapped one counted as drawn."
                        (list (funcall line "09:00" "b")))
                  ;; A wider source: its column wider, each line again.
                  (list (list (funcall line "09:00" "a") (funcall line "09:01" "b"))
-                       (list (list :time "09:02" :source "a longer one" :text "c"))))))
+                       (list (list :time "09:02" :source "a longer one" :text "c")))
+                 ;; Not in columns, a wrapped line no longer shown.
+                 (list (list (concat "ERROR " long) "two" (concat "ERROR " long))
+                       (list "four" (concat "ERROR " long))))))
     (pcase-dolist (`(,before ,added) cases)
-      (let* ((old (list :type "log" :show 3 :right "a" :lines before))
-             (new (list :type "log" :show 3 :right "b" :lines (append before added)))
-             (ctx (agent-ui-context :width 40))
-             (edits (funcall (agent-ui-type-extend (agent-ui-type 'log))
-                             (agent-ui-check 'log (copy-sequence old)) (agent-ui-check 'log (copy-sequence new)) ctx)))
-        (should edits)
-        (with-temp-buffer
-          (insert (agent-ui-render old ctx))
-          (dolist (edit edits)
-            (pcase edit
-              (`(replace ,line ,text) (goto-char (point-min)) (forward-line line)
-               (delete-region (point) (line-end-position)) (insert text))
-              (`(delete ,line ,count) (goto-char (point-min)) (forward-line line)
-               (delete-region (point) (progn (forward-line count) (point))))
-              (`(insert ,_ ,text) (goto-char (point-max)) (insert "\n" text))))
-          (should (equal-including-properties (buffer-string) (agent-ui-render new ctx))))))))
+      (ert-info ((format "%S, then %S" before added))
+        (let* ((old (list :type "log" :show 3 :right "a" :lines before))
+               (new (list :type "log" :show 3 :right "b" :lines (append before added)))
+               (ctx (agent-ui-context :width 40))
+               (edits (funcall (agent-ui-type-extend (agent-ui-type 'log))
+                               (agent-ui-check 'log (copy-sequence old)) (agent-ui-check 'log (copy-sequence new)) ctx)))
+          (should edits)
+          (with-temp-buffer
+            (insert (agent-ui-render old ctx))
+            (dolist (edit edits)
+              (pcase edit
+                (`(replace ,line ,text) (goto-char (point-min)) (forward-line line)
+                 (delete-region (point) (line-end-position)) (insert text))
+                (`(delete ,line ,count) (goto-char (point-min)) (forward-line line)
+                 (delete-region (point) (progn (forward-line count) (point))))
+                (`(insert ,_ ,text) (goto-char (point-max)) (insert "\n" text))))
+            (should (equal-including-properties (buffer-string) (agent-ui-render new ctx)))))))))
 
 (ert-deftest agent-ui-components/log-in-columns-wrong ()
   "A line in columns: its mark's face, its indent and its text's pieces
@@ -310,29 +308,5 @@ checked; a pause given alone."
   (should (equal (plist-get (agent-ui-append-to '(:type "log" :lines ("a") :right "x") '(:lines ("b") :right "y")) :right) "y"))
   (should (string-match-p "only lines" (agent-ui-error-message
                                         (should-error (agent-ui-append-to '(:type "log") '(:unit "x")) :type 'agent-ui-error)))))
-
-(ert-deftest agent-ui-components/log-appended-wrapped-lines ()
-  "Lines appended to a log, drawn alone (its extend), its wrapped lines
-counted as drawn: the same as drawn whole, the lines no longer shown gone
-whole (a wrapped one left a piece behind)."
-  (let* ((long (concat "ERROR " (mapconcat #'identity (make-list 30 "word") " ")))
-         (old (list :type "log" :show 3 :lines (list long "two" long)))
-         (new (list :type "log" :show 3 :lines (list long "two" long "four" long)))
-         (ctx (agent-ui-context :width 40))
-         (old-p (agent-ui-check 'log (copy-sequence old)))
-         (new-p (agent-ui-check 'log (copy-sequence new)))
-         (edits (funcall (agent-ui-type-extend (agent-ui-type 'log)) old-p new-p ctx)))
-    (should edits)
-    ;; Applied to the old drawing: the new one.
-    (with-temp-buffer
-      (insert (substring-no-properties (agent-ui-render old ctx)))
-      (dolist (edit edits)
-        (pcase edit
-          (`(replace ,line ,text) (goto-char (point-min)) (forward-line line)
-           (delete-region (point) (line-end-position)) (insert (substring-no-properties text)))
-          (`(delete ,line ,count) (goto-char (point-min)) (forward-line line)
-           (delete-region (point) (progn (forward-line count) (point))))
-          (`(insert ,_ ,text) (goto-char (point-max)) (insert "\n" (substring-no-properties text)))))
-      (should (equal (buffer-string) (substring-no-properties (agent-ui-render new ctx)))))))
 
 ;;; agent-ui-log-tests.el ends here
