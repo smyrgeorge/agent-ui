@@ -367,9 +367,10 @@ inherits."
 (ert-deftest agent-ui-snapshot/a-session-s-canvas-as-a-pdf ()
   "SPC m e in a session's canvas (no notice there: only project dashboards have
 one): what it shows now, its components still, a PDF in its directory's
-.agent-shell/pdf/, named after it; said where."
+.agent-shell/pdf/, named after it, what a file name can't hold a dash; said
+where."
   (let* ((dir (file-name-as-directory (make-temp-file "canvas-pdf-" t)))
-         (canvas (let ((default-directory dir)) (agent-ui-canvas "Claude")))
+         (canvas (let ((default-directory dir)) (agent-ui-canvas "Claude / ask")))
          (calls nil) (svg-text nil))
     (unwind-protect
         (cl-letf (((symbol-function 'call-process)
@@ -386,7 +387,7 @@ one): what it shows now, its components still, a PDF in its directory's
           (agent-ui-test-clear-messages)
           (let ((pdf (with-current-buffer canvas (agent-ui-export-pdf))))
             (should (string-match-p (concat "\\`" (regexp-quote (expand-file-name ".agent-shell/pdf/" dir))
-                                            "Claude-[0-9]\\{8\\}-[0-9]\\{6\\}\\.pdf\\'")
+                                            "Claude-ask-[0-9]\\{8\\}-[0-9]\\{6\\}\\.pdf\\'")
                                     pdf))
             (should (file-exists-p pdf))
             (should (equal (butlast (car calls)) (list "rsvg-convert" "-f" "pdf" "-o" pdf)))
@@ -398,16 +399,7 @@ one): what it shows now, its components still, a PDF in its directory's
             ;; a picture's, not the terminal's column and line: its letters
             ;; were 1 pixel.
             (should (string-match-p "<svg [^>]*font-size=\"14\"" svg-text))
-            (should (= (agent-ui-test-messages "Agent UI: Claude exported: .*Claude-.*\\.pdf") 1))))
-      (kill-buffer canvas)
-      (delete-directory dir t))))
-
-(ert-deftest agent-ui-snapshot/a-canvas-s-pdf-named-after-it ()
-  "A canvas's PDF named after it, what a file name can't hold a dash."
-  (let* ((dir (file-name-as-directory (make-temp-file "canvas-pdf-" t)))
-         (canvas (let ((default-directory dir)) (agent-ui-canvas "Claude / ask"))))
-    (unwind-protect
-        (should (string-match-p "/\\.agent-shell/pdf/Claude-ask-[0-9-]+\\.pdf\\'" (agent-ui-pdf-file canvas)))
+            (should (= (agent-ui-test-messages "Agent UI: Claude / ask exported: .*Claude-ask-.*\\.pdf") 1))))
       (kill-buffer canvas)
       (delete-directory dir t))))
 

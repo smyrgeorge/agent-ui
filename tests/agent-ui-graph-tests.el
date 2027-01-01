@@ -12,8 +12,9 @@
 (defun agent-ui-test-aue-crossings (svg)
   "The edges of graph SVG (paths with an arrow) crossing a box (a rect): a
 list of (D . BOX), D the path's, BOX (X Y W H). Their points sampled along
-each line and curve; a box's own edge (2 px) not counted."
-  (let ((boxes nil) (crossings nil) (start 0))
+each line and curve; a box's own edge (2 px) not counted. Fails if it finds
+no box or no edge."
+  (let ((boxes nil) (edges 0) (crossings nil) (start 0))
     (while (string-match "<rect width=\"\\([0-9.]+\\)\" height=\"\\([0-9.]+\\)\" x=\"\\([0-9.-]+\\)\" y=\"\\([0-9.-]+\\)\"" svg start)
       (push (mapcar #'string-to-number (list (match-string 3 svg) (match-string 4 svg) (match-string 1 svg) (match-string 2 svg)))
             boxes)
@@ -23,9 +24,12 @@ each line and curve; a box's own edge (2 px) not counted."
       ;; Where it ended, first: reading the path changes the match data.
       (let ((d (match-string 1 svg)))
         (setq start (match-end 0))
+        (cl-incf edges)
         (dolist (box boxes)
           (when (seq-some (lambda (p) (agent-ui-test-graph-in-p p box)) (agent-ui-test-graph-points d))
             (push (cons d box) crossings)))))
+    (should boxes)
+    (should (> edges 0))
     crossings))
 
 (ert-deftest agent-ui-components/graph-a-long-chain ()
@@ -41,12 +45,22 @@ drawn as text, past no nesting limit (doom-ht6.70)."
 (ert-deftest agent-ui-components/graph-loops-and-cycles-shown ()
   "A self-loop drawn out into the corridor after its box; an edge going back
 (a cycle) routed round through the corridors and a lane, back to the first
-layer too: shown, crossing no box (they were lines under the boxes)."
-  (dolist (component '((:type "graph" :nodes ("alpha" "beta") :edges (("alpha" "alpha") ("alpha" "beta")))
-                     (:type "graph" :nodes ("alpha" "beta") :edges (("alpha" "beta") ("beta" "alpha")))
-                     (:type "graph" :nodes ("a" "b" "c" "d") :edges (("a" "b") ("a" "c") ("b" "d") ("c" "d") ("d" "b")))))
-    (let ((svg (agent-ui-test-aue-svg component 120)))
-      (should-not (agent-ui-test-aue-crossings svg))))
+layer too: shown, crossing no box (they were lines under the boxes).  An edge
+skipping a layer goes round likewise, whatever its ends' places in their
+layers (from or to a box not at a stack's edge, it went straight through the
+boxes there)."
+  (pcase-dolist (`(,name . ,component)
+                 '(("a loop" :type "graph" :nodes ("alpha" "beta") :edges (("alpha" "alpha") ("alpha" "beta")))
+                   ("back to the first layer" :type "graph" :nodes ("alpha" "beta") :edges (("alpha" "beta") ("beta" "alpha")))
+                   ("back to a later layer" :type "graph" :nodes ("a" "b" "c" "d")
+                    :edges (("a" "b") ("a" "c") ("b" "d") ("c" "d") ("d" "b")))
+                   ("past a layer, to a stack's second box" :type "graph" :nodes ("a" "b" "xxxx" "yyyy")
+                    :edges (("a" "b") ("b" "xxxx") ("b" "yyyy") ("a" "yyyy")))
+                   ("past a layer, from a stack's middle box" :type "graph" :nodes ("r" "p" "q" "s" "z" "w")
+                    :edges (("r" "p") ("r" "q") ("r" "s") ("p" "w") ("w" "z") ("q" "z") ("s" "z") ("q" "w")))
+                   ("past a layer, a box in each" :type "graph" :nodes ("a" "b" "c") :edges (("a" "b") ("b" "c") ("a" "c")))))
+    (ert-info (name :prefix "Edge: ")
+      (should-not (agent-ui-test-aue-crossings (agent-ui-test-aue-svg component 120)))))
   ;; The self-loop: past its box's end, not within it.
   (let* ((svg (agent-ui-test-aue-svg '(:type "graph" :nodes ("alpha" "beta") :edges (("alpha" "alpha") ("alpha" "beta"))) 120))
          (loop (progn (string-match "<path d=\"\\(M[^\"]*C[^\"]*\\)\"[^>]*marker-end" svg) (match-string 1 svg)))
@@ -55,44 +69,6 @@ layer too: shown, crossing no box (they were lines under the boxes)."
   ;; Back to the first layer: it ends at that box's start, from a corridor before it.
   (let ((svg (agent-ui-test-aue-svg '(:type "graph" :nodes ("alpha" "beta") :edges (("alpha" "beta") ("beta" "alpha"))) 120)))
     (should (string-match-p "<path d=\"M[^\"]* L[^\"]* L[^\"]* L[^\"]* L[^\"]* L[^\"]*\"" svg))))
-
-(ert-deftest agent-ui-components/graph-routed-labels-clear-of-boxes ()
-  "A routed edge's label on its lane, a loop's beside it: neither on a box
-(a skip edge's label sat on the node it skips, under its own label)."
-  (dolist (component '((:type "graph" :nodes ("a" "b" "c") :edges (("a" "b") ("b" "c") (:from "a" :to "c" :label "skip")))
-                     (:type "graph" :nodes ("a" "b") :edges (("a" "b") (:from "b" :to "a" :label "back")))
-                     (:type "graph" :nodes ("a" "b") :edges ((:from "a" :to "a" :label "again") ("a" "b")))))
-    (let* ((svg (agent-ui-test-aue-svg component 120))
-           (name (seq-some (lambda (e) (and (agent-ui--plist-p e) (plist-get e :label))) (plist-get component :edges)))
-           (boxes nil) (start 0))
-      (while (string-match "<rect width=\"\\([0-9.]+\\)\" height=\"\\([0-9.]+\\)\" x=\"\\([0-9.-]+\\)\" y=\"\\([0-9.-]+\\)\"" svg start)
-        (push (mapcar #'string-to-number (list (match-string 3 svg) (match-string 4 svg) (match-string 1 svg) (match-string 2 svg)))
-              boxes)
-        (setq start (match-end 0)))
-      (should (string-match (format "y=\"\\([0-9.-]+\\)\" x=\"\\([0-9.-]+\\)\">%s<" name) svg))
-      (let ((x (string-to-number (match-string 2 svg))) (y (string-to-number (match-string 1 svg))))
-        (should-not (seq-some (lambda (b) (pcase-let ((`(,bx ,by ,bw ,bh) b))
-                                            (and (< bx x (+ bx bw)) (< by y (+ by bh)))))
-                              boxes))))))
-
-(ert-deftest agent-ui-components/graph-edge-labels-whole ()
-  "An edge's label between two layers: its corridor wide enough for it, and
-drawn over the boxes (6 columns hid \"depends on\" but \"pends\" under them)."
-  (let* ((svg (agent-ui-test-aue-svg '(:type "graph" :nodes ("parser" "checker")
-                               :edges ((:from "parser" :to "checker" :label "depends on")))
-                             120))
-         (label-x (progn (string-match "x=\"\\([0-9.]+\\)\">depends on<" svg)
-                         (string-to-number (match-string 1 svg))))
-         (boxes (let ((all nil) (start 0))
-                  (while (string-match "<rect width=\"\\([0-9.]+\\)\" height=\"[0-9.]+\" x=\"\\([0-9.]+\\)\"" svg start)
-                    (push (cons (string-to-number (match-string 2 svg)) (string-to-number (match-string 1 svg))) all)
-                    (setq start (match-end 0)))
-                  (sort all (lambda (a b) (< (car a) (car b)))))))
-    ;; ~8 px a character, centred: between parser's box's end and checker's start.
-    (should (<= (+ (caar boxes) (cdar boxes)) (- label-x (* 0.5 8 10))))
-    (should (<= (+ label-x (* 0.5 8 10)) (car (cadr boxes))))
-    ;; Over the boxes: after them in the SVG.
-    (should (> (string-search ">depends on<" svg) (string-search "<rect" svg)))))
 
 (ert-deftest agent-ui-components/graph-down ()
   "Direction down: top to bottom (it was ignored, the same as right), its edges
@@ -199,33 +175,6 @@ broke the drawing: \"stringp, 42\")."
   (should (string-match-p "edge 1's label is text, not 7"
                           (agent-ui-test-aue-error '(:type "graph" :edges ((:from "a" :to "b" :label 7)))))))
 
-(ert-deftest agent-ui-components/graph-skip-edges-cross-no-box ()
-  "An edge skipping a layer goes round through the corridors between layers
-and a lane beside the stacks, whatever its ends' places in them (from or to
-a box not at a stack's edge, it went straight through the boxes there)."
-  (dolist (component '((:type "graph" :nodes ("a" "b" "xxxx" "yyyy")
-                      :edges (("a" "b") ("b" "xxxx") ("b" "yyyy") ("a" "yyyy")))
-                     (:type "graph" :nodes ("r" "p" "q" "s" "z" "w")
-                      :edges (("r" "p") ("r" "q") ("r" "s") ("p" "w") ("w" "z") ("q" "z") ("s" "z") ("q" "w")))
-                     (:type "graph" :nodes ("a" "b" "c") :edges (("a" "b") ("b" "c") ("a" "c")))))
-    (should-not (agent-ui-test-aue-crossings (agent-ui-test-aue-svg component 120)))))
-
-(ert-deftest agent-ui-components/graph-layout ()
-  (cl-flet ((layout (nodes edges)
-              (agent-ui-graph-layout (mapcar (lambda (id) (list :id id)) nodes)
-                                     (mapcar (lambda (e) (list :from (car e) :to (cadr e))) edges))))
-    ;; By the longest path: codegen after checker, not beside it.
-    (should (equal (layout '("lexer" "parser" "checker" "codegen")
-                           '(("lexer" "parser") ("parser" "checker") ("parser" "codegen") ("checker" "codegen")))
-                   '(("lexer") ("parser") ("checker") ("codegen"))))
-    ;; A cycle: its edge back left out, no loop.
-    (should (equal (layout '("a" "b" "c") '(("a" "b") ("b" "c") ("c" "a"))) '(("a") ("b") ("c"))))
-    ;; Unconnected nodes: the first layer.
-    (should (equal (layout '("x" "y") nil) '(("x" "y"))))
-    ;; Ordered by their parents' places (fewer crossings).
-    (should (equal (layout '("a" "b" "c" "d") '(("a" "d") ("b" "c")))
-                   '(("a" "b") ("d" "c"))))))
-
 (defun agent-ui-test-graph-order (component)
   "COMPONENT's texts from left to right in its SVG."
   (mapcar #'cdr
@@ -308,7 +257,8 @@ text its own arrow, on a line under the others'.  One without: as before."
 
 (ert-deftest agent-ui-components/graph-shapes ()
   "A diamond, a cycle, edges listed twice, nodes apart: laid out and drawn as
-by the longest path to each node, a cycle's edge back left out."
+by the longest path to each node, a cycle's edge back left out.  A layer's
+nodes are in the order of their parents' places (fewer crossings)."
   (pcase-dolist (`(,component ,layers ,text ,arrows)
                  '(((:type "graph" :nodes ("top" "left" "right" "bottom")
                      :edges (("top" "left") ("top" "right") ("left" "bottom") ("right" "bottom")))
@@ -328,6 +278,10 @@ by the longest path to each node, a cycle's edge back left out."
                    ((:type "graph" :nodes ("p" "q" "x" "y" "lonely") :edges (("y" "x") ("p" "q")))
                     (("p" "y" "lonely") ("q" "x"))
                     "p      ─▶ q\ny      ─▶ x\nlonely\nq\nx"
+                    2)
+                   ((:type "graph" :nodes ("a" "b" "c" "d") :edges (("a" "d") ("b" "c")))
+                    (("a" "b") ("d" "c"))
+                    "a ─▶ d\nb ─▶ c\nd\nc"
                     2)))
     (let ((checked (agent-ui-check "graph" component)))
       (should (equal (agent-ui-graph-layout (plist-get checked :nodes) (plist-get checked :edges)) layers))
@@ -726,7 +680,9 @@ line right beside it: its own the nearest."
 (ert-deftest agent-ui-components/graph-edge-labels-clear ()
   "Each edge's label is whole in the image, beside its own arrow, with no line
 through it, on no box: right, down, and in a narrow pane (those of edges back
-to an earlier node were over other arrows, and cut at the left edge)."
+to an earlier node were over other arrows, and cut at the left edge).  An edge
+between two layers, past one, back, a loop; many back or past layers, each
+label on a lane of its own."
   (dolist (direction '("right" "down"))
     (dolist (width '(120 36))
       (agent-ui-test-graph-check-labels (append agent-ui-test-graph-back (list :direction direction)) width))
@@ -734,11 +690,7 @@ to an earlier node were over other arrows, and cut at the left edge)."
     ;; Two into one node: beside their starts.
     (agent-ui-test-graph-check-labels
      (list :type "graph" :direction direction
-           :edges '((:from "a" :to "c" :label "from the first") (:from "b" :to "c" :label "from the second"))) 120)))
-
-(ert-deftest agent-ui-components/graph-edge-labels-back-many ()
-  "Many labelled edges back, or past layers: each label on a lane of its own."
-  (dolist (direction '("right" "down"))
+           :edges '((:from "a" :to "c" :label "from the first") (:from "b" :to "c" :label "from the second"))) 120)
     (agent-ui-test-graph-check-labels
      (list :type "graph" :direction direction
            :edges '(("a" "b") ("b" "c") ("c" "d") ("d" "e")

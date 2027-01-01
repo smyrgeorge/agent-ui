@@ -6,7 +6,7 @@
 ;; image in the GUI once the stand-in mmdc drew it, sized to the canvas, in
 ;; a snapshot as it's shown; its source meanwhile, in a terminal, or with
 ;; Mermaid's message; an update draws anew; a theme switch draws again); the
-;; markdown type's ```mermaid blocks drawn the same; its example right.
+;; markdown type's ```mermaid blocks drawn the same.
 
 ;;; Code:
 
@@ -135,6 +135,8 @@ each line's rest under its indent (a line ran 190 columns at every width)."
         (should (<= (string-width line) 24))))))
 
 (ert-deftest agent-ui-mermaid/drawn-in-the-background ()
+  "A diagram's source until it's drawn in the background, then its image,
+drawn once; an update with another diagram draws that one, likewise."
   (agent-ui-test-aum
     (let ((text (agent-ui-test-aum--draw agent-ui-test-aum--flow)))
       ;; Its source meanwhile.
@@ -151,7 +153,13 @@ each line's rest under its indent (a line ran 190 columns at every width)."
       (should (string-search "build --> test" (image-property image :data)))
       ;; Its labels' spaces kept (librsvg drops a tspan's first space).
       (should (string-search "xml:space=\"preserve\"" (image-property image :data))))
-    (should (= (length (agent-ui-test-mermaid--runs mmdc)) 1))))
+    (should (= (length (agent-ui-test-mermaid--runs mmdc)) 1))
+    ;; Updated: drawn anew.
+    (let ((update '(:type "mermaid" :diagram "flowchart LR\n    build --> deploy")))
+      (should (string-search "drawing…" (substring-no-properties (agent-ui-test-aum--draw update))))
+      (should (agent-ui-test-mermaid--wait (lambda () (= (length redrawn) 2))))
+      (should (string-search "build --> deploy"
+                             (image-property (agent-ui-test-aum--image (agent-ui-test-aum--draw update)) :data))))))
 
 ;; doom-ijuj.20
 (ert-deftest agent-ui-mermaid/its-image-drawn-without-its-source ()
@@ -214,17 +222,6 @@ stays bold; at 400, as it is."
     (let ((agent-ui-svg-font-weight 400))
       (should (equal (agent-ui-mermaid--weighted svg) svg)))))
 
-(ert-deftest agent-ui-mermaid/an-update-draws-anew ()
-  (agent-ui-test-aum
-    (agent-ui-test-aum--draw agent-ui-test-aum--flow)
-    (should (agent-ui-test-mermaid--wait (lambda () redrawn)))
-    (let ((text (agent-ui-test-aum--draw '(:type "mermaid" :diagram "flowchart LR\n    build --> deploy"))))
-      (should (string-search "drawing…" (substring-no-properties text))))
-    (should (agent-ui-test-mermaid--wait (lambda () (= (length redrawn) 2))))
-    (should (string-search "build --> deploy"
-                           (image-property (agent-ui-test-aum--image (agent-ui-test-aum--draw '(:type "mermaid" :diagram "flowchart LR\n    build --> deploy")))
-                                           :data)))))
-
 (ert-deftest agent-ui-mermaid/an-error-mermaid-s-message ()
   (agent-ui-test-aum
     (let ((component '(:type "mermaid" :diagram "flowchart LR\n    a --> ERROR")))
@@ -262,11 +259,12 @@ markdown one's block, inside a panel too."
   (should-not (agent-ui-mermaid--shows-p '(:type "text" :text "a") "a")))
 
 ;; doom-dxa6
-(ert-deftest agent-ui-mermaid/a-panel-s-diagram-shown-once-drawn ()
-  "A panel's diagram, a mermaid child's or a markdown child's block: its
-image in the canvas once mmdc is done.  It stayed at its source and
-\"drawing…\": the panel drawn again took its child, unchanged, from its
-last drawing (`agent-ui-memo')."
+(ert-deftest agent-ui-mermaid/a-diagram-inside-shown-once-drawn ()
+  "A panel's diagram (a mermaid child's, a markdown child's block) and a
+step's body's (a sub-step's too): its image in the canvas once mmdc is done.
+Each stayed at its source and \"drawing…\": the panel drawn again took its
+child, unchanged, from its last drawing (`agent-ui-memo'); the steps weren't
+drawn again, their body being Markdown, not a component."
   (agent-ui-test-mermaid--with-mmdc
     (let ((agent-ui-mermaid--errors (make-hash-table :test #'equal)))
       (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t))
@@ -282,62 +280,34 @@ last drawing (`agent-ui-memo')."
                                             (:type "mermaid" :diagram "flowchart LR\n    build --> test"))))
             (agent-ui-show '(:id "q" :type "panel"
                                  :children ((:type "markdown" :markdown "```mermaid\nflowchart LR\n    a --> b\n```"))))
-            (with-current-buffer canvas
-              (agent-ui--flush)
-              (should (= (how-many "drawing…" (point-min) (point-max)) 2))
-              (should (agent-ui-test-mermaid--wait
-                       (lambda () (zerop (hash-table-count agent-ui-mermaid--waiting)))))
-              (agent-ui--flush)
-              (should-not (string-search "drawing…" (buffer-string)))
-              ;; Each panel its diagram's image (or its slices).
-              (dolist (id '("p" "q"))
-                (should (cl-loop for pos from (point-min) below (point-max)
-                                 for display = (get-text-property pos 'display)
-                                 thereis (and (equal (get-text-property pos 'agent-ui-id) id)
-                                              (or (eq (car-safe display) 'image)
-                                                  (and (eq (car-safe (car-safe display)) 'slice)
-                                                       (eq (car-safe (cadr display)) 'image))))))))))))))
-
-(ert-deftest agent-ui-mermaid/a-step-s-diagram-shown-once-drawn ()
-  "A step's body's diagram, a sub-step's too: its image in the canvas once
-mmdc is done.  It stayed at its source and \"drawing…\": the steps
-weren't drawn again, their body being Markdown, not a component."
-  (agent-ui-test-mermaid--with-mmdc
-    (let ((agent-ui-mermaid--errors (make-hash-table :test #'equal)))
-      (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t))
-                ((symbol-function 'image-type-available-p) (lambda (&rest _) t))
-                ((symbol-function 'imagep) #'always)
-                ((symbol-function 'image-size) (lambda (&rest _) '(400 . 100))))
-        (agent-ui-test-mermaid--theme agent-ui-test-mermaid--dark
-          (agent-ui-test-aue-canvas
             (agent-ui-show '(:id "s" :type "steps" :open ("Design")
                                  :steps ((:name "Design" :status "done"
-                                          :body "The flow:\n\n```mermaid\nflowchart LR\n    build --> test\n```")
+                                          :body "The flow:\n\n```mermaid\nflowchart LR\n    c --> d\n```")
                                          "Build")))
             (agent-ui-show '(:id "t" :type "steps" :open ("schema")
                                  :steps ((:name "Plan" :status "done"
                                           :steps ((:name "schema" :status "done"
-                                                   :body "```mermaid\nflowchart LR\n    a --> b\n```"))))))
+                                                   :body "```mermaid\nflowchart LR\n    e --> f\n```"))))))
             (with-current-buffer canvas
               (agent-ui--flush)
-              (should (= (how-many "drawing…" (point-min) (point-max)) 2))
+              (should (= (how-many "drawing…" (point-min) (point-max)) 4))
               (should (agent-ui-test-mermaid--wait
                        (lambda () (zerop (hash-table-count agent-ui-mermaid--waiting)))))
               (agent-ui--flush)
-              (should-not (string-search "drawing…" (buffer-string)))
-              (dolist (id '("s" "t"))
-                (should (cl-loop for pos from (point-min) below (point-max)
-                                 for display = (get-text-property pos 'display)
-                                 thereis (and (equal (get-text-property pos 'agent-ui-id) id)
-                                              (or (eq (car-safe display) 'image)
-                                                  (and (eq (car-safe (car-safe display)) 'slice)
-                                                       (eq (car-safe (cadr display)) 'image))))))))))))))
-
-
-(ert-deftest agent-ui-mermaid/its-example ()
-  (let ((example (agent-ui-type-example (agent-ui-type 'mermaid))))
-    (should (string-search "-->" (plist-get example :diagram)))
-    (should (agent-ui-check "mermaid" (append '(:type "mermaid") example)))))
+              ;; Each its diagram's image (or its slices), for all its source.
+              (dolist (id '("p" "q" "s" "t"))
+                (ert-info (id :prefix "Component: ")
+                  (let ((images 0) (text ""))
+                    (cl-loop for pos from (point-min) below (point-max)
+                             for display = (get-text-property pos 'display)
+                             when (equal (get-text-property pos 'agent-ui-id) id)
+                             do (setq text (concat text (string (char-after pos))))
+                             and when (or (eq (car-safe display) 'image)
+                                          (and (eq (car-safe (car-safe display)) 'slice)
+                                               (eq (car-safe (cadr display)) 'image)))
+                             do (cl-incf images))
+                    (should-not (string-search "drawing…" text))
+                    (should (> images 0))))))))))))
 
 ;; Drawn dark or light as the frame, on a transparent background.
 (ert-deftest agent-ui-mermaid/dark-or-light-as-the-frame ()

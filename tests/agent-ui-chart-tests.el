@@ -80,10 +80,12 @@ whole (one line ran past the width, and the SVG's right edge)."
       ;; In the GUI: every legend name drawn inside the image.
       (let* ((svg (agent-ui-test-aue-svg component 30))
              (width (progn (string-match "<svg width=\"\\([0-9]+\\)\"" svg) (string-to-number (match-string 1 svg))))
-             (start 0))
+             (start 0) (names 0))
         (while (string-match "x=\"\\([0-9.]+\\)\">\\(compile\\|test\\|lint\\|package\\|p[0-9]+ latency\\)<" svg start)
           (should (< (+ (string-to-number (match-string 1 svg)) (* 8 (length (match-string 2 svg)))) (+ width 8)))
-          (setq start (match-end 0)))))))
+          (cl-incf names)
+          (setq start (match-end 0)))
+        (should (= names (length (plist-get component :series))))))))
 
 (ert-deftest agent-ui-components/chart-labels-and-figures-fit ()
   "Long units and values: a sparkline's figures left out from the end, bar
@@ -114,15 +116,17 @@ line left the image at the top and crossed the labels' row)."
 
 (ert-deftest agent-ui-components/chart-bars-start-at-min ()
   "A bar chart's min: its bars start at it (95 and 100 from 90: half and
-whole; it was ignored, both near the full width); stacked bars from 0."
-  (let* ((text (agent-ui-test-aue-draw '(:type "chart" :kind "bar" :min 90 :labels ("a" "b") :values (95 100)) :width 40))
-         (bars (mapcar (lambda (line) (cl-count-if (lambda (c) (memq c '(?█ ?▉ ?▊ ?▋ ?▌ ?▍ ?▎ ?▏))) line))
-                       (split-string text "\n"))))
-    (should (< (abs (- (* 2 (car bars)) (cadr bars))) 2)))
-  (let ((stacked (agent-ui-test-aue-draw '(:type "chart" :kind "bar" :stacked t :min 90 :labels ("a")
-                                   :series ((:name "x" :values (50)) (:name "y" :values (50))))
-                                 :width 40)))
-    (should (string-match-p "100" stacked))))
+whole; it was ignored, both near the full width); stacked bars from 0 (50
+and 100: half and whole)."
+  (cl-flet ((bars (&rest props)
+              (mapcar (lambda (line) (cl-count-if (lambda (c) (memq c '(?█ ?▉ ?▊ ?▋ ?▌ ?▍ ?▎ ?▏))) line))
+                      (split-string (agent-ui-test-aue-draw (append '(:type "chart" :kind "bar" :min 90 :labels ("a" "b")) props)
+                                                            :width 40)
+                                    "\n"))))
+    (dolist (bars (list (bars :values '(95 100))
+                        (seq-take (bars :stacked t :series '((:name "x" :values (25 50)) (:name "y" :values (25 50)))) 2)))
+      (should (> (car bars) 0))
+      (should (< (abs (- (* 2 (car bars)) (cadr bars))) 2)))))
 
 (ert-deftest agent-ui-components/chart-stacked-bars-not-too-long ()
   "A stacked bar no longer than its total says: 99.5 not longer than 100 (it
@@ -249,25 +253,12 @@ and GUI (it divided by 0: \"Arithmetic overflow error\")."
   (should (equal (substring-no-properties (agent-ui-render '(:type "chart") (agent-ui-context :graphic t)))
                  "no values yet")))
 
-(ert-deftest agent-ui-components/chart-live ()
-  ;; Values appended, the latest WINDOW kept.
-  (let* ((component '(:type "chart" :window 3 :values (1 2)))
-         (more (agent-ui-append-to component '(:values (3 4 5)))))
-    (should (equal (plist-get more :values) '(3 4 5)))
-    (should (equal (plist-get (car (plist-get (agent-ui-check "chart" more) :series)) :values) '(3 4 5))))
-  ;; Series by name; a new one added.
-  (let ((more (agent-ui-append-to '(:type "chart" :series ((:name "a" :values (1))))
-                                  '(:series ((:name "a" :values (2)) (:name "b" :values (9)))))))
-    (should (equal (plist-get more :series) '((:name "a" :values (1 2)) (:name "b" :values (9))))))
-  (should (string-match-p "only values, series, labels and times"
-                          (agent-ui-error-message
-                           (should-error (agent-ui-append-to '(:type "chart") '(:unit "x"))
-                                         :type 'agent-ui-error)))))
-
-(ert-deftest agent-ui-components/chart-window-keeps-only-its-values ()
+(ert-deftest agent-ui-components/chart-appended ()
   "Appending keeps only the window's latest values, a series' too, and as
 many labels and times (only those drawn were trimmed: 2000 appends to a
-window of 3 kept 2000, each append copying them all); no window: all."
+window of 3 kept 2000, each append copying them all); no window: all.  A
+series of a new name is added; anything else appended is refused.  A chart
+given more values than its window shows the latest."
   (let ((component '(:type "chart" :window 3 :values ())))
     (dotimes (i 2000)
       (setq component (agent-ui-append-to component (list :values (list i)))))
@@ -284,7 +275,18 @@ window of 3 kept 2000, each append copying them all); no window: all."
     (should (equal (plist-get component :labels) '("b" "c")))
     (should (equal (plist-get component :times) '(200 300))))
   (should (equal (plist-get (agent-ui-append-to '(:type "chart" :values (1 2)) '(:values (3))) :values)
-                 '(1 2 3))))
+                 '(1 2 3)))
+  (should (equal (plist-get (agent-ui-append-to '(:type "chart" :series ((:name "a" :values (1))))
+                                                '(:series ((:name "a" :values (2)) (:name "b" :values (9)))))
+                            :series)
+                 '((:name "a" :values (1 2)) (:name "b" :values (9)))))
+  (should (string-match-p "only values, series, labels and times"
+                          (agent-ui-error-message
+                           (should-error (agent-ui-append-to '(:type "chart") '(:unit "x"))
+                                         :type 'agent-ui-error))))
+  (should (equal (plist-get (car (plist-get (agent-ui-check "chart" '(:type "chart" :window 3 :values (1 2 3 4 5))) :series))
+                            :values)
+                 '(3 4 5))))
 
 (ert-deftest agent-ui-components/chart-without-window-keeps-what-it-draws ()
   "A live chart without a window keeps as many of its latest values as it
