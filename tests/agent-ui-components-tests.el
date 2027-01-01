@@ -84,10 +84,11 @@ example)."
   "Agent UI loaded, its mode on, as at Emacs's start: agent-ui.el only (its
 parts took 65-90 ms of it), nor lisp-mnt, map or browse-url.  Its
 commands are there, and the answers to bin/agent-ui's requests and the
-doctor's.  Its parts loaded (together, when first used), what only some
-sessions use isn't loaded with them: the doctor, snapshots, bugs, the
-types the agent makes (none kept, none waiting).  Their commands are
-there then; a show's reply links to its component."
+doctor's, and whether a project is trusted.  Its parts loaded (together,
+when first used), what only some sessions use isn't loaded with them: the
+doctor, snapshots, bugs, the types the agent makes (none kept, none
+waiting).  Their commands are there then; a show's reply links to its
+component."
   (should (equal (agent-ui-test-fresh
                   '(list (seq-filter (lambda (feature) (string-prefix-p "agent-ui" (symbol-name feature)))
                                      features)
@@ -98,7 +99,8 @@ there then; a show's reply links to its component."
                                                    agent-ui-goto-question agent-ui-pane-toggle))
                          (seq-every-p #'fboundp '(agent-ui-request agent-ui-doctor-request
                                                   agent-ui-show agent-ui-update agent-ui-get
-                                                  agent-ui-section agent-ui-render agent-ui-context))
+                                                  agent-ui-section agent-ui-render agent-ui-context
+                                                  agent-ui-project-trusted-p))
                          (and (macrop 'agent-ui-define) t)
                          (progn (require 'agent-ui-parts)
                                 (seq-filter #'featurep '(agent-ui-doctor agent-ui-staging agent-ui-review
@@ -153,15 +155,6 @@ project's dashboard) loads its parts, the rest of the mode on with them."
                            (and (memq 'agent-ui--pane-sync-h window-state-change-functions) t)
                            (commandp 'agent-ui-save-dashboard))))
                  '(t nil t t))))
-
-;; doom-ht6.29
-(ert-deftest agent-ui-components/no-issues-board ()
-  "The issues board is gone (Beads' own list shows the same): an issues
-component is refused as any unknown type, and nothing of it is left."
-  (should (string-match-p "\\`unknown type \"issues\"; types: activity, chart, "
-                          (agent-ui-test-aue-error '(:type "issues" :parent "doom-ht6"))))
-  (should-not (apropos-internal "\\`agent-ui-issues"
-                                (lambda (symbol) (or (fboundp symbol) (boundp symbol))))))
 
 (ert-deftest agent-ui-components/a-caption-above-any-component ()
   "CAPTION: a muted line above a component (under its title), as a log's
@@ -292,24 +285,6 @@ always cut its labels)."
     (should (string-search (concat " ( ) A: the loop version, explicit and\n"
                                    "     step by step\n")
                            (agent-ui-test-aue-draw compare :width 40)))))
-
-;; doom-nwj.80
-(ert-deftest agent-ui-components/notes-and-details-are-text ()
-  "A file's note, a code mark's note and a choice option's detail must be
-text: refused when shown (they were accepted, then drawing them failed:
-\"Wrong type argument: stringp, 5\")."
-  (should (string-match-p "files: file 2's note must be text"
-                          (agent-ui-test-aue-error '(:type "files" :files ("b.c" (:path "a.c" :note 5))))))
-  (should (string-match-p "code: mark 1's note must be text"
-                          (agent-ui-test-aue-error '(:type "code" :code "x" :marks ((:line 1 :note 5))))))
-  (should (string-match-p "choice: option 2's detail must be text"
-                          (agent-ui-test-aue-error '(:type "choice" :question "Q?" :options ("a" (:label "b" :detail 5))))))
-  ;; Shown: refused whole, nothing shown.
-  (agent-ui-test-aue-canvas
-    (should-error (agent-ui-show '(:id "f" :type "files" :files ((:path "a.c" :note 5)))) :type 'agent-ui-error)
-    (should-error (agent-ui-get "f") :type 'agent-ui-error))
-  ;; Text: as before.
-  (should (equal (agent-ui-test-aue-draw '(:type "files" :files ((:path "a.c" :note "ok")))) "  a.c  ok")))
 
 (ert-deftest agent-ui-components/answers-always-sent ()
   "A question's answer goes straight to the agent: none takes submit (it

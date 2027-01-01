@@ -124,6 +124,9 @@ without a detail was never cut nor wrapped: 66 columns at 30)."
                           (agent-ui-test-aue-error '(:type "choice" :question "Q?" :options ("a" "b") :selected ("c")))))
   (should (string-match-p "one option only"
                           (agent-ui-test-aue-error '(:type "choice" :question "Q?" :options ("a" "b") :selected ("a" "b")))))
+  ;; Accepted once, then drawing it failed (doom-nwj.80).
+  (should (string-match-p "choice: option 2's detail must be text"
+                          (agent-ui-test-aue-error '(:type "choice" :question "Q?" :options ("a" (:label "b" :detail 5))))))
   ;; Its buttons, outside a canvas (a render): said.
   (let ((text (agent-ui-render '(:type "choice" :question "Q?" :options ("a")) (agent-ui-context))))
     (with-temp-buffer

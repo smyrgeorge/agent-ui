@@ -251,6 +251,9 @@ each in its kind's colour (the first mark only was shown)."
   (should (string-match-p "from is a line" (agent-ui-test-aue-error '(:type "code" :code "x" :from 0))))
   (should (string-match-p "to is before from" (agent-ui-test-aue-error '(:type "code" :file "a" :from 5 :to 2))))
   (should (string-match-p "mark 1's kind" (agent-ui-test-aue-error '(:type "code" :code "x" :marks ((:line 1 :kind "bad"))))))
-  (should (string-match-p "mark 1 must be" (agent-ui-test-aue-error '(:type "code" :code "x" :marks ((:kind "error")))))))
+  (should (string-match-p "mark 1 must be" (agent-ui-test-aue-error '(:type "code" :code "x" :marks ((:kind "error"))))))
+  ;; Accepted once, then drawing it failed (doom-nwj.80).
+  (should (string-match-p "code: mark 1's note must be text"
+                          (agent-ui-test-aue-error '(:type "code" :code "x" :marks ((:line 1 :note 5)))))))
 
 ;;; agent-ui-code-tests.el ends here

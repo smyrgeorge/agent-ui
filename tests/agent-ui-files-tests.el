@@ -176,6 +176,9 @@ was a file without a name: a blank row)."
   (should (string-match-p "file 2 has no path" (agent-ui-test-aue-error '(:type "files" :files ("a" (:status "added"))))))
   (should (string-match-p "status \"edited\"" (agent-ui-test-aue-error '(:type "files" :files ((:path "a" :status "edited"))))))
   (should (string-match-p "file 1's added must be a count" (agent-ui-test-aue-error '(:type "files" :files ((:path "a" :added -1))))))
-  (should (string-match-p "has \"size\"" (agent-ui-test-aue-error '(:type "files" :files ((:path "a" :size 3)))))))
+  (should (string-match-p "has \"size\"" (agent-ui-test-aue-error '(:type "files" :files ((:path "a" :size 3))))))
+  ;; Accepted once, then drawing it failed (doom-nwj.80).
+  (should (string-match-p "files: file 2's note must be text"
+                          (agent-ui-test-aue-error '(:type "files" :files ("b.c" (:path "a.c" :note 5)))))))
 
 ;;; agent-ui-files-tests.el ends here

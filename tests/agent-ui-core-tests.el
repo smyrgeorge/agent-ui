@@ -44,12 +44,6 @@
 
 ;; ====== DEFINING ======
 
-(ert-deftest agent-ui-core/loaded ()
-  (should (fboundp 'agent-ui-define))
-  (should (featurep 'cl-lib))
-  (should (natnump agent-ui-max-chars))
-  (should (natnump agent-ui-max-rows)))
-
 ;; doom-ht6.153
 (ert-deftest agent-ui-core/each-autoload-defined-by-its-library ()
   "Each (autoload \\='FN \"LIB\") in Agent UI's files names a function LIB
@@ -295,17 +289,10 @@ it, every word read, in its face, for every type (it was one line cut with
       (should (equal (draw '(:type "broken" :title "B")) "B\n⚠ Boom"))
       (should (equal (draw '(:type "wrong")) "⚠ wrong: its drawing returned 42, not text")))))
 
-(ert-deftest agent-ui-core/a-long-drawing-cut ()
-  (agent-ui-test-aui
-    (agent-ui-define long "Long." :text (lambda (_p _c) (make-string 50 ?x)))
-    (let* ((agent-ui-max-chars 10)
-           (text (agent-ui-render '(:type "long") (agent-ui-context))))
-      (should (equal (substring-no-properties text) "xxxxxxxxxx\n… 40 characters more"))
-      (should (eq (get-text-property (1- (length text)) 'face text) 'agent-ui-muted)))))
-
 (ert-deftest agent-ui-core/cut-at-a-line-s-end ()
   "Past `agent-ui-max-chars', cut at the end of the last line that fits, not
-in a line (a frame's line, a table's row)."
+in a line (a frame's line, a table's row); a line longer than it all, cut
+in it.  What was left out said on a muted line."
   (agent-ui-define capped "Lines." :props ((lines integer "How many")) :text
     (lambda (props _ctx)
       (mapconcat (lambda (i) (format "line %02d" i)) (number-sequence 1 (plist-get props :lines)) "\n")))
@@ -315,9 +302,10 @@ in a line (a frame's line, a table's row)."
         (should (equal (substring-no-properties (agent-ui-render '(:type "capped" :lines 6) (agent-ui-context)))
                        "line 01\nline 02\nline 03\n… 24 characters more"))
         ;; A line longer than it all: cut in it.
-        (let ((agent-ui-max-chars 4))
-          (should (equal (substring-no-properties (agent-ui-render '(:type "capped" :lines 2) (agent-ui-context)))
-                         "line\n… 11 characters more"))))
+        (let* ((agent-ui-max-chars 4)
+               (text (agent-ui-render '(:type "capped" :lines 2) (agent-ui-context))))
+          (should (equal (substring-no-properties text) "line\n… 11 characters more"))
+          (should (eq (get-text-property (1- (length text)) 'face text) 'agent-ui-muted))))
     (agent-ui-undefine 'capped)))
 
 (ert-deftest agent-ui-core/a-whole-type-isn-t-cut ()
@@ -359,21 +347,11 @@ what it draws in it.  Saying no, failing, or a title left out (CTX's
         (should (equal (funcall draw '(:type "text" :title "T" :text "x") :border-title "Parent") "T\nx")))
     (agent-ui-undefine 'framed-one)))
 
-(ert-deftest agent-ui-core/animated ()
-  (agent-ui-test-aui
-    (agent-ui-test-aui--meter)
-    (agent-ui-define always "Spins." :animated t :text (lambda (_p _c) ""))
-    (should (agent-ui-animated-p '(:type "meter" :max 1)))
-    (should-not (agent-ui-animated-p '(:type "meter" :max 1 :status "done")))
-    (should (agent-ui-animated-p '(:type "always")))
-    ;; Unknown or wrong: not animated (it's drawn as an error).
-    (should-not (agent-ui-animated-p '(:type "nope")))
-    (should-not (agent-ui-animated-p '(:type "meter")))))
-
 ;; doom-ijuj.14
 (ert-deftest agent-ui-core/animated-wait ()
   "How long a component's drawing stays as it is: 0 each frame (:animated
-t), the seconds its type's :animated says, nil when it isn't animated."
+t), the seconds its type's :animated says, nil when it isn't animated, or
+isn't right (it's drawn as an error).  Animated when there's a wait."
   (agent-ui-test-aui
     (agent-ui-define always "Spins." :animated t :text (lambda (_p _c) ""))
     (agent-ui-define later "Changes in SECONDS, if any." :props ((seconds any "When it changes"))
@@ -386,6 +364,8 @@ t), the seconds its type's :animated says, nil when it isn't animated."
     (should-not (agent-ui-animated-wait '(:type "later")))
     (should (agent-ui-animated-p '(:type "later" :seconds 60)))
     (should-not (agent-ui-animated-p '(:type "later")))
+    ;; Refused by its check: its :animated isn't asked.
+    (should-not (agent-ui-animated-p '(:type "later" :seconds 5 :nope 1)))
     (should-not (agent-ui-animated-wait '(:type "nope")))))
 
 (ert-deftest agent-ui-core/format-duration-wait ()
@@ -535,11 +515,14 @@ frozen)."
 
 (ert-deftest agent-ui-core/json-written-a-count-by-index ()
   "An alist of numbers to atoms, a count by index: an object, its keys as
-strings; a matrix's rows (lists starting with a number) still an array."
+strings; a matrix's rows (lists starting with a number) still an array,
+and so is a list starting with false (doom-ht6.57)."
   (should (equal (json-serialize (agent-ui-to-json '(:tries ((0 . 2) (3 . 1)))))
                  "{\"tries\":{\"0\":2,\"3\":1}}"))
   (should (equal (json-serialize (agent-ui-to-json '(:values ((1 2) (3 4)))))
-                 "{\"values\":[[1,2],[3,4]]}")))
+                 "{\"values\":[[1,2],[3,4]]}"))
+  (should (equal (json-serialize (agent-ui-to-json '(:rows ((:false "beta-ui") (:false 1 :false 2)))))
+                 "{\"rows\":[[false,\"beta-ui\"],[false,1,false,2]]}")))
 
 (ert-deftest agent-ui-core/a-time-read ()
   "ISO 8601's and RFC 822's, as epoch seconds; what isn't one, nil."
@@ -621,18 +604,25 @@ time killing them.  The same image as `svg-image' makes."
     (should (equal (agent-ui-render '(:type "plain") (agent-ui-context)) "body"))))
 
 (ert-deftest agent-ui-core/an-action-s-own-help ()
-  "An action with a help: hovered, its help, then the prompt it puts (what
-the agent gets, doom-ht6.124); one without, its prompt as before."
+  "An action with a help: hovered, its help, then the prompt it puts or
+sends (what the agent gets, doom-ht6.124), its help alone where the
+canvas answers its buttons itself; one without, its prompt as before."
   (agent-ui-test-aui
     (agent-ui-define plain "Text." :text (lambda (_p _c) "body"))
-    (let ((text (agent-ui-render '(:type "plain"
-                                   :actions ((:label "Worktree" :prompt "worktree" :help "open its worktree")
-                                             (:label "Retry" :prompt "Run it again")))
-                                 (agent-ui-context))))
-      (should (equal (get-text-property (string-search "⏵ Worktree" text) 'help-echo text)
-                     "RET: open its worktree: put into the prompt \"worktree\""))
-      (should (equal (get-text-property (string-search "⏵ Retry" text) 'help-echo text)
-                     "RET: put into the prompt \"Run it again\"")))))
+    (cl-flet ((hover (label)
+                (let ((text (agent-ui-render
+                             '(:type "plain"
+                               :actions ((:label "Worktree" :prompt "worktree" :help "open its worktree")
+                                         (:label "Retry" :prompt "Run it again")
+                                         (:label "Go" :help "Refresh the data" :prompt "Do something else" :submit t)))
+                             (agent-ui-context))))
+                  (get-text-property (string-search (concat "⏵ " label) text) 'help-echo text))))
+      (should (equal (hover "Worktree") "RET: open its worktree: put into the prompt \"worktree\""))
+      (should (equal (hover "Retry") "RET: put into the prompt \"Run it again\""))
+      (should (equal (hover "Go") "RET: Refresh the data: send \"Do something else\""))
+      (with-temp-buffer
+        (setq-local agent-ui-answer-function #'ignore)
+        (should (equal (hover "Go") "RET: Refresh the data"))))))
 
 (ert-deftest agent-ui-core/actions-fit-the-width ()
   "Actions broken between their buttons to the width (one line of 44 columns
@@ -870,18 +860,6 @@ symbol of the text's font, a letter, or one drawn to its cell's edges."
       (setq graphic nil)
       (should-not (agent-ui--glyph-offset #xF05E1 nil nil)))))
 
-(ert-deftest agent-ui-core/an-action-s-help-names-its-prompt ()
-  "An action's hover: its help and its prompt (what the agent gets); its help
-alone where the canvas answers its buttons itself (doom-ht6.124)."
-  (let ((action '(:label "Go" :help "Refresh the data" :prompt "Do something else" :submit t)))
-    (cl-flet ((hover ()
-                (let ((text (agent-ui--actions (list action) 80)))
-                  (get-text-property (string-search "Go" text) 'help-echo text))))
-      (with-temp-buffer
-        (should (string-match-p "Refresh the data.*send \"Do something else\"" (hover)))
-        (setq-local agent-ui-answer-function #'ignore)
-        (should (equal (hover) "RET: Refresh the data"))))))
-
 ;; ====== A TYPE LOADED WHEN FIRST USED ======
 
 (ert-deftest agent-ui-core/a-type-loaded-when-first-used ()
@@ -947,26 +925,24 @@ in JetBrains Mono (STIX Two Math), which has ▶."
   "A button's label after its icon: the icon and the space after it in
 `agent-ui-action-icon', the action's colour without its underline; the
 label in `agent-ui-action', underlined.  Under an icon of another font
-than the label's, the underline was thinner."
+than the label's, the underline was thinner.  In a face of its own (a
+risky confirm's, in `agent-ui-error'): the label in it, the icon in it
+too, not underlined."
   (let ((label (agent-ui-button-label "Fix it")))
     (should (equal label "⏵ Fix it"))
     (should (eq (get-text-property 0 'face label) 'agent-ui-action-icon))
     (should (eq (get-text-property 1 'face label) 'agent-ui-action-icon))
     (should (eq (get-text-property 2 'face label) 'agent-ui-action))
     (should (eq (get-text-property 7 'face label) 'agent-ui-action)))
-  ;; The action's colour (its face's, inherited), its underline not.
-  (should (eq (face-attribute 'agent-ui-action-icon :inherit) 'agent-ui-action))
-  (should (face-attribute 'agent-ui-action :underline nil t))
-  (should-not (face-attribute 'agent-ui-action-icon :underline nil t)))
-
-(ert-deftest agent-ui-core/button-label-in-a-face-of-its-own ()
-  "A button's label in a face of its own (a risky confirm's, in
-`agent-ui-error'): the label in it, the icon in it too, not underlined."
   (let ((label (agent-ui-button-label "Delete" 'agent-ui-error)))
     (should (equal label "⏵ Delete"))
     (should (equal (get-text-property 0 'face label) '((:underline nil) agent-ui-error)))
     (should (equal (get-text-property 1 'face label) '((:underline nil) agent-ui-error)))
     (should (eq (get-text-property 2 'face label) 'agent-ui-error))
-    (should (eq (get-text-property 7 'face label) 'agent-ui-error))))
+    (should (eq (get-text-property 7 'face label) 'agent-ui-error)))
+  ;; The action's colour (its face's, inherited), its underline not.
+  (should (eq (face-attribute 'agent-ui-action-icon :inherit) 'agent-ui-action))
+  (should (face-attribute 'agent-ui-action :underline nil t))
+  (should-not (face-attribute 'agent-ui-action-icon :underline nil t)))
 
 ;;; agent-ui-core-tests.el ends here

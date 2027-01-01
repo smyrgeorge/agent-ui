@@ -77,12 +77,4 @@ agent-ui-forget-project: the trusted ones to pick from; none: said."
       (should-not (agent-ui-project-trusted-p root))
       (should-error (call-interactively #'agent-ui-forget-project) :type 'user-error))))
 
-(ert-deftest agent-ui-trust/loaded-when-first-used ()
-  "Not with Emacs: its functions autoloaded, its commands too."
-  (should (equal (agent-ui-test-fresh '(list (featurep 'agent-ui-trust)
-                                             (and (fboundp 'agent-ui-project-trusted-p) t)
-                                             (and (commandp 'agent-ui-trust-project) t)
-                                             (and (commandp 'agent-ui-forget-project) t)))
-                 '(nil t t t))))
-
 ;;; agent-ui-trust-tests.el ends here
