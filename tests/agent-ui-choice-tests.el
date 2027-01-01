@@ -10,6 +10,9 @@
 (require 'agent-ui-components-test-helper)
 
 (ert-deftest agent-ui-components/choice-one ()
+  "One to pick: another replaces it, itself again: none; a wrong selection
+given by an update, refused.  Answered: the answer sent at once, then
+shown, locked."
   (agent-ui-test-aue-canvas
     (let* ((sent nil)
            (agent-ui-action-function (lambda (prompt submit) (push (list prompt submit) sent))))
@@ -28,7 +31,12 @@
         (agent-ui-test-aue-press "Revert")
         (should (equal (plist-get (agent-ui-get "fix") :selected) '("Revert")))
         (agent-ui--flush)
-        (should (string-match-p "(•) Revert" (buffer-string)))
+        (should (string-match-p "( ) Change the test.*\n (•) Revert" (buffer-string)))
+        (agent-ui-test-aue-press "Revert")
+        (should-not (plist-get (agent-ui-get "fix") :selected))
+        (agent-ui-test-aue-press "Revert")
+        ;; A wrong selection given: refused.
+        (should-error (agent-ui-update "fix" '(:selected ("Change the test" "Revert"))) :type 'agent-ui-error)
         (agent-ui-test-aue-press "⏵ Answer")
         (should (equal sent '(("Answer to choice fix (Which fix?): Revert" t))))
         ;; Answered: said, no more buttons.
@@ -116,19 +124,21 @@ without a detail was never cut nor wrapped: 66 columns at 30)."
                            " ⏵ Answer")))))
 
 (ert-deftest agent-ui-components/choice-wrong ()
+  "What's wrong said: its options, a selection that isn't one of them or is
+several for one only; its buttons pressed outside a canvas."
   ;; None, or an empty list (JSON's []: the same): required.
   (should (string-match-p "options is required" (agent-ui-test-aue-error '(:type "choice" :question "Q?" :options ()))))
   (should (string-match-p "option 2 must be" (agent-ui-test-aue-error '(:type "choice" :question "Q?" :options ("a" 3)))))
   (should (string-match-p "same label" (agent-ui-test-aue-error '(:type "choice" :question "Q?" :options ("a" "a")))))
-  (should (string-match-p "selected \"c\" isn't an option"
+  (should (string-match-p "choice: selected \"c\" isn't an option"
                           (agent-ui-test-aue-error '(:type "choice" :question "Q?" :options ("a" "b") :selected ("c")))))
-  (should (string-match-p "one option only"
+  (should (string-match-p "choice: one option only can be selected (multiple is false)"
                           (agent-ui-test-aue-error '(:type "choice" :question "Q?" :options ("a" "b") :selected ("a" "b")))))
   ;; Accepted once, then drawing it failed (doom-nwj.80).
   (should (string-match-p "choice: option 2's detail must be text"
                           (agent-ui-test-aue-error '(:type "choice" :question "Q?" :options ("a" (:label "b" :detail 5))))))
-  ;; Its buttons, outside a canvas (a render): said.
-  (let ((text (agent-ui-render '(:type "choice" :question "Q?" :options ("a")) (agent-ui-context))))
+  ;; Its buttons, outside a canvas (a render, its id given): said.
+  (let ((text (agent-ui-render '(:type "choice" :question "Q?" :options ("a")) (agent-ui-context :id "q"))))
     (with-temp-buffer
       (insert text)
       (goto-char (point-min))

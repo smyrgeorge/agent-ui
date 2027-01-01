@@ -98,15 +98,6 @@ of 400 lines, a plan of 1000 steps, a rank of 500 items."
         (should (string-match-p "characters more" text))
         (should (<= (length text) (+ agent-ui-max-chars 200)))))))
 
-(ert-deftest agent-ui-ask/the-selection-checked ()
-  (cl-flet ((err (selected items multiple)
-              (agent-ui-error-message
-               (should-error (agent-ui-ask-check "it" selected items multiple) :type 'agent-ui-error))))
-    (should (equal (err '("c") '("a" "b") t) "it: selected \"c\" isn't an option"))
-    (should (equal (err '("a" "b") '("a" "b") nil) "it: one option only can be selected (multiple is false)"))
-    (should-not (agent-ui-ask-check "it" '("a" "b") '("a" "b") t))
-    (should-not (agent-ui-ask-check "it" nil '("a") nil))))
-
 (ert-deftest agent-ui-ask/toggled-one-or-several ()
   "Several: added in the order picked, taken out again; one: it alone, or
 none if it was it."
@@ -132,13 +123,6 @@ none if it was it."
   (should (equal (agent-ui-ask-answered-text '("a" "b") "why") "a, b · note: why"))
   (should (equal (agent-ui-ask-answered-text nil "why") "note: why"))
   (should (equal (agent-ui-ask-answered-text '("a") nil) "a")))
-
-(ert-deftest agent-ui-ask/only-in-a-canvas ()
-  "Its buttons change their component in its canvas: elsewhere (a render's
-text), said."
-  (with-temp-buffer
-    (should-error (agent-ui-ask-change '(:id "x") '(:selected ("a"))) :type 'user-error))
-  (should-error (agent-ui-ask-change nil '(:selected ("a"))) :type 'user-error))
 
 ;; ====== A CANVAS ASKING ======
 
@@ -196,19 +180,6 @@ and in its saved JSON."
     (should (equal (plist-get (agent-ui-get "q") :answered) "gamma · note: only gamma"))
     (should (string-search "✓ Answered: gamma · note: only gamma" (agent-ui-test-auask-text)))
     (should-not (string-search "⏵" (agent-ui-test-auask-text)))))
-
-(ert-deftest agent-ui-ask/one-only ()
-  "One to pick: another replaces it, itself again: none."
-  (agent-ui-test-auask-canvas
-    (agent-ui-show '(:id "q" :type "asker" :question "Which?" :items ("a" "b")))
-    (agent-ui-test-auask-press "( ) a")
-    (agent-ui-test-auask-press "( ) b")
-    (should (equal (plist-get (agent-ui-get "q") :selected) '("b")))
-    (should (string-search "( ) a\n(•) b" (agent-ui-test-auask-text)))
-    (agent-ui-test-auask-press "(•) b")
-    (should-not (plist-get (agent-ui-get "q") :selected))
-    ;; A wrong selection given: refused.
-    (should-error (agent-ui-update "q" '(:selected ("a" "b"))) :type 'agent-ui-error)))
 
 ;; ====== REVIEW COMMENTS (doom-ord.10) ======
 
@@ -376,19 +347,37 @@ button."
     (should (equal (agent-ui-button-row nil 10) ""))))
 
 (ert-deftest agent-ui-ask/button-icons-not-underlined ()
-  "Answer, All, None (a select's), Answer (a choice's), Send the review and
-Discard: each its icon not underlined, its label underlined, a click on
-either pressing it (`agent-ui-test-button')."
+  "The buttons of each type that asks: each its icon not underlined, its
+label underlined, a click on either pressing it (`agent-ui-test-button').
+A risky confirm's Proceed in red, its icon too, not underlined."
   (let ((ctx (agent-ui-context :width 60 :id "x")))
+    ;; A component, then its buttons' labels: LABEL, or (LABEL FACE).
     (dolist (case '(((:type "table" :columns ("Name") :rows (("a") ("b"))
                       :select (:question "Which?" :multiple t))
                      "Answer (0 chosen)" "All" "None")
                     ((:type "choice" :question "Which?" :options ("A" "B"))
                      "Answer")
                     ((:type "code" :code "int x;" :comments ((:line 1 :text "why?")))
-                     "Send the review (1 comment)" "Discard")))
+                     "Send the review (1 comment)" "Discard")
+                    ((:type "confirm" :question "Deploy?" :proceed "Deploy" :cancel "Not now")
+                     "Deploy" "Not now")
+                    ((:type "confirm" :question "Push?" :danger "high" :word "main")
+                     ("Proceed" agent-ui-error) "Cancel")
+                    ((:type "form" :fields ((:name "title")))
+                     "Fill in")
+                    ((:type "slider" :label "Timeout" :min 0 :max 120 :value 30)
+                     "Set")
+                    ((:type "todo" :items ("Fix the parser")
+                      :changes ((:label "Fix the parser" :change "done")))
+                     "Send your changes (1)")
+                    ((:type "diff" :accept t
+                      :diff "--- a/x.c\n+++ b/x.c\n@@ -1 +1 @@\n-a\n+b\n")
+                     "Send (1 accepted, 0 rejected)" "Accept all" "Reject all")
+                    ((:type "steps" :steps ("Fix the parser") :approve t)
+                     "Approve" "Reject")))
       (let ((text (agent-ui-render (car case) ctx)))
         (dolist (label (cdr case))
-          (agent-ui-test-button text label))))))
+          (ert-info ((format "%s: %s" (plist-get (car case) :type) label))
+            (apply #'agent-ui-test-button text (ensure-list label))))))))
 
 ;;; agent-ui-ask-tests.el ends here

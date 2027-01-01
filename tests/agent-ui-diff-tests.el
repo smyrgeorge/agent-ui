@@ -14,7 +14,7 @@
 index 1111111..2222222 100644
 --- a/src/parser.c
 +++ b/src/parser.c
-@@ -40,4 +40,5 @@ parse_expr
+@@ -40,3 +40,4 @@ parse_expr
    int depth = 0;
 -  return NULL;
 +  if (!p) return NULL;
@@ -31,13 +31,18 @@ new file mode 100644
 ")
 
 (ert-deftest agent-ui-components/diff ()
+  "Its files, each with its counts, its hunks' lines numbered and marked;
+git's \"\\ No newline at end of file\", past its hunk's counts, a line of it:
+its mark, one space, its words (it had two spaces, doom-nwj.87).  RET on a
+line opens its file there; in the GUI, its lines on a tint; none, and too
+many, said."
   (let* ((opened nil)
          (agent-ui-open-file-function (lambda (f) (push f opened) (set-buffer (get-buffer-create " *opened*"))))
          (component (list :type "diff" :diff agent-ui-test-aue-diff :dir "/work/"))
          (text (agent-ui-render component (agent-ui-context :width 60))))
     (should (equal (substring-no-properties text)
                    (concat "▾ src/parser.c  +2 −1\n"
-                           "  @@ -40,4 +40,5 @@ parse_expr\n"
+                           "  @@ -40,3 +40,4 @@ parse_expr\n"
                            "     40     int depth = 0;\n"
                            "        −   return NULL;\n"
                            "     41 +   if (!p) return NULL;\n"
@@ -51,9 +56,10 @@ new file mode 100644
     (should (eq (agent-ui-test-aue-face-at component "+2 −1") 'agent-ui-success))
     (should (eq (get-text-property (string-search "−   return" text) 'face text) 'agent-ui-error))
     ;; RET on an added line: its file, at its line.
+    (with-current-buffer (get-buffer-create " *opened*") (erase-buffer) (insert (make-string 200 ?\n)))
     (funcall (get-text-property (string-search "if (!p)" text) 'agent-ui-action text))
     (should (equal (car opened) "/work/src/parser.c"))
-    (should (= (with-current-buffer " *opened*" (line-number-at-pos)) 1))
+    (should (= (with-current-buffer " *opened*" (line-number-at-pos)) 41))
     (kill-buffer " *opened*")
     ;; In the GUI: added and removed lines on a tint as wide as the pane.
     (let ((gui (agent-ui-render component (agent-ui-context :width 60 :graphic t))))
@@ -277,18 +283,6 @@ index 1,2..3
                            "▾ g.c  +0 −2\n  @@@ -1,3 -1,3 +1,2 @@@\n"
                            "      1   x\n        − y\n        − z\n      2   w")))))
 
-;; doom-nwj.87
-(ert-deftest agent-ui-components/diff-no-newline-note-aligned ()
-  "git's \"\\ No newline at end of file\" is drawn like other lines: its
-mark, one space, its words (it had two spaces)."
-  (let ((lines (split-string (agent-ui-test-aue-draw '(:type "diff" :diff "--- a/f\n+++ b/f\n@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+b\n\\ No newline at end of file\n"))
-                             "\n")))
-    (should (equal (nthcdr 2 lines)
-                   '("        − a" "        \\ No newline at end of file"
-                     "      1 + b" "        \\ No newline at end of file")))
-    ;; Its words start where other lines' do.
-    (should (= (string-search "No" (nth 3 lines)) (string-search "a" (nth 2 lines))))))
-
 (ert-deftest agent-ui-components/diff-dir-the-agents ()
   ;; Its dir: the agent's directory, when shown (relative names resolve there).
   (let ((agent-ui-file-directory "/proj/")
@@ -419,21 +413,15 @@ so.  It sent them as accepted, the agent applying changes nobody saw."
         (let ((prompt (car (car sent))))
           (should (string-match-p "rejected: src/a.c @@ -1000,50 \\+1000,50 @@" prompt))
           (should (string-match-p "not shown to the user (neither accepted nor rejected): .*src/a.c @@ -8000,50 \\+8000,50 @@" prompt))
-          (should-not (string-match-p "accepted: [^.]*@@ -8000" prompt)))))))
+          ;; What's accepted, the prompt's first part: one shown, not the last.
+          (let ((accepted (car (split-string prompt "\\. rejected: "))))
+            (should (string-search "accepted: src/a.c @@ -2000,50 +2000,50 @@" accepted))
+            (should-not (string-search "@@ -8000" accepted))))))))
 
 (ert-deftest agent-ui-components/diff-hunks-wrong ()
   (should (string-match-p "accept is true, or"
                           (agent-ui-test-aue-error '(:type "diff" :diff "" :accept (:ask "x")))))
   (should (string-match-p "rejected is"
                           (agent-ui-test-aue-error '(:type "diff" :diff "" :accept t :rejected ((:file "a")))))))
-
-(ert-deftest agent-ui-components/diff-button-icons-not-underlined ()
-  "A diff to accept: Send, Accept all and Reject all, each its icon not
-underlined, its label underlined, a click on either pressing it
-\(`agent-ui-test-button')."
-  (let ((text (agent-ui-render (list :type "diff" :accept t :diff agent-ui-test-aue-two-hunks)
-                               (agent-ui-context :width 80))))
-    (dolist (label '("Send (2 accepted, 0 rejected)" "Accept all" "Reject all"))
-      (agent-ui-test-button text label))))
 
 ;;; agent-ui-diff-tests.el ends here

@@ -41,8 +41,9 @@ user changed something; none of its buttons in a still picture."
 
 (ert-deftest agent-ui-components/todo-the-user-ticks-and-adds ()
   "The user ticks (the item theirs), unticks, adds: the changes kept, a
-tick undone no change; Send puts them into the prompt, then they're
-cleared; it goes on, never locked."
+tick undone no change; Send puts them into the prompt, sent at once (they
+waited there for the user, doom-ik2), then they're cleared; it goes on,
+never locked."
   (agent-ui-test-aue-canvas
     (let* ((sent nil)
            (agent-ui-action-function (lambda (prompt submit) (push (list prompt submit) sent))))
@@ -79,17 +80,6 @@ cleared; it goes on, never locked."
         (agent-ui-test-aue-press "Fix it")
         (agent-ui-test-aue-press "Send your changes (1)")
         (should (equal (car sent) '("Changes to todo plan by the user: done: Fix it." t)))))))
-
-(ert-deftest agent-ui-components/todo-sent-at-once ()
-  "The user's changes go straight to the agent (doom-ik2)."
-  (agent-ui-test-aue-canvas
-    (let* ((sent nil)
-           (agent-ui-action-function (lambda (prompt submit) (push (list prompt submit) sent))))
-      (agent-ui-show '(:id "plan" :type "todo" :items ("a" "b")))
-      (with-current-buffer canvas
-        (agent-ui-test-aue-press "b")
-        (agent-ui-test-aue-press "Send your changes (1)")
-        (should (equal sent '(("Changes to todo plan by the user: done: b." t))))))))
 
 (ert-deftest agent-ui-components/todo-the-agent-ticks-by-appending ()
   "The agent's append: an item there changes in its place (the agent's tick),
@@ -151,22 +141,5 @@ now (doom-ht6.111)."
   (should (string-match-p "same label" (agent-ui-test-aue-error '(:type "todo" :items ("a" "a")))))
   (should (string-match-p "change 1 must be"
                           (agent-ui-test-aue-error '(:type "todo" :items ("a") :changes ((:label "a" :change "gone")))))))
-
-(ert-deftest agent-ui-components/todo-kept-as-json ()
-  "Saved with the session as JSON, and back: the same component."
-  (let* ((component '(:id "plan" :type "todo"
-                    :items ((:label "a" :done t :by "user") (:label "b" :done nil :added t))
-                    :changes ((:label "a" :change "done") (:label "b" :change "added"))))
-         (back (agent-ui-parse-json (json-serialize (agent-ui-to-json component)))))
-    (should (equal (agent-ui-test-aue-draw back) (agent-ui-test-aue-draw component)))
-    (should (equal (plist-get (agent-ui-check "todo" back) :changes) (plist-get component :changes)))))
-
-(ert-deftest agent-ui-components/todo-button-icon-not-underlined ()
-  "Send your changes: its icon not underlined, its label underlined, a
-click on either pressing it (`agent-ui-test-button')."
-  (agent-ui-test-button (agent-ui-render '(:type "todo" :items ("Fix the parser")
-                                           :changes ((:label "Fix the parser" :change "done")))
-                                         (agent-ui-context :width 60))
-                        "Send your changes (1)"))
 
 ;;; agent-ui-todo-tests.el ends here
