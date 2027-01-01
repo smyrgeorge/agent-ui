@@ -305,6 +305,8 @@ parsed."
       (kill-buffer output))))
 
 (ert-deftest agent-ui-mcp/the-server ()
+  "The server as an agent runs it, a process asking this Emacs: a reply for
+each request, text beyond ASCII whole both ways (sent, and in a reply)."
   (let* ((agent-ui-default-canvas (make-temp-name "mcp-"))
          (agent-ui-display-function #'ignore)
          (server-socket-dir (make-temp-file "/tmp/aui-mcp-" t))
@@ -346,6 +348,8 @@ parsed."
 
 
 (ert-deftest agent-ui-mcp/for-each-session ()
+  "The server in `agent-shell-mcp-servers': its command and environment, once
+however often it's registered, and out of it again."
   (should agent-ui-mcp)
   (should agent-ui-agent-mcp)
   (let ((server (seq-find (lambda (s) (equal (alist-get 'name s) "agent-ui")) agent-shell-mcp-servers)))
@@ -368,16 +372,12 @@ parsed."
   (let ((agent-shell-mcp-servers (list '((name . "other")))))
     (agent-ui--mcp-register)
     (agent-ui--mcp-register)
-    (should (equal (mapcar (lambda (s) (alist-get 'name s)) agent-shell-mcp-servers) '("other" "agent-ui"))))
+    (should (equal (mapcar (lambda (s) (alist-get 'name s)) agent-shell-mcp-servers) '("other" "agent-ui")))
+    ;; The mode off: taken out, the others kept.
+    (agent-ui--mcp-unregister)
+    (should (equal agent-shell-mcp-servers '(((name . "other"))))))
   ;; Its system prompt says so.
   (cl-letf (((symbol-function 'server-running-p) (lambda (&rest _) t)))
     (should (string-match-p "MCP tools too" (agent-ui-agent-context)))))
-
-;; The mode off: taken out.
-(ert-deftest agent-ui-mcp/unregistered ()
-  (let ((agent-shell-mcp-servers (list '((name . "other")))))
-    (agent-ui--mcp-register)
-    (agent-ui--mcp-unregister)
-    (should (equal agent-shell-mcp-servers '(((name . "other")))))))
 
 ;;; agent-ui-mcp-tests.el ends here

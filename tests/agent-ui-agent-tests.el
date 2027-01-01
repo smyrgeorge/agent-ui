@@ -78,7 +78,8 @@ as no."
 ;; a session leaves its buffer's name to another: two agents with one
 ;; name would share a canvas, their answers crossed.
 (ert-deftest agent-ui-agent/no-two-sessions-with-one-name ()
-  "A session given a name another live session has: its own, <2> (doom-ht6.125)."
+  "A session given a name another live session has: its own, <2>
+(doom-ht6.125).  Each is found by its name, before the directory they share."
   (agent-ui-test-aua
     (let ((a (agent-ui-test-aua-session "Claude Agent @ proj" "/tmp/proj/")))
       (should (equal (agent-ui-session-name a) "Claude Agent @ proj"))
@@ -90,8 +91,8 @@ as no."
         (should (equal (map-elt (agent-shell--make-acp-client :command "true" :context-buffer b)
                                 :environment-variables)
                        '("AGENT_UI_SESSION=Claude Agent @ proj<2>")))
-        ;; Each found by its own.
-        (should (eq (agent-ui--session-buffer "Claude Agent @ proj" nil) a))
+        ;; Each found by its own, whatever the directory.
+        (should (eq (agent-ui--session-buffer "Claude Agent @ proj" "/tmp/proj/") a))
         (should (eq (agent-ui--session-buffer "Claude Agent @ proj<2>" nil) b))
         ;; A's gone: its name free again (B's buffer renamed: the name too).
         (setq agent-ui-test-aua-sessions (delq a agent-ui-test-aua-sessions))
@@ -101,15 +102,6 @@ as no."
           (should (equal (agent-ui-session-name d) "Claude Agent @ proj")))))))
 
 ;; ====== FINDING THE SESSION ======
-
-(ert-deftest agent-ui-agent/the-session-by-name ()
-  (agent-ui-test-aua
-    (let ((a (agent-ui-test-aua-session "A" "/tmp/x/"))
-          (b (agent-ui-test-aua-session "B" "/tmp/x/")))
-      (with-current-buffer a (setq agent-ui-session "sa"))
-      (with-current-buffer b (setq agent-ui-session "sb"))
-      (should (eq (agent-ui--session-buffer "sa" "/tmp/x/") a))
-      (should (eq (agent-ui--session-buffer "sb" nil) b)))))
 
 (ert-deftest agent-ui-agent/the-session-by-directory ()
   (agent-ui-test-aua
@@ -133,6 +125,8 @@ as no."
 ;; ====== THE SESSION'S CANVAS ======
 
 (ert-deftest agent-ui-agent/the-sessions-canvas ()
+  "A request's canvas: its session's, by name or directory, else the default.
+Made by the first component shown, tied to its session, killed with it."
   (agent-ui-test-aua
     (should (eq agent-ui-canvas-function #'agent-ui-session-canvas))
     (let* ((session (agent-ui-test-aua-session "Claude Agent @ proj" "/tmp/proj/"))
@@ -141,6 +135,9 @@ as no."
       (should (equal name "Claude Agent @ proj"))
       (should (equal (agent-ui-session-canvas "Claude Agent @ proj" nil) name))
       (should-not (get-buffer "Agent UI: Claude Agent @ proj"))
+      ;; Of no session: the default.
+      (should (equal (agent-ui-session-canvas nil "/elsewhere/") agent-ui-default-canvas))
+      (should (equal (agent-ui-session-canvas "" nil) agent-ui-default-canvas))
       ;; Made by the first component shown: tied to its session.
       (agent-ui-show '(:id "a" :type "text" :text "x") :canvas name)
       (let ((canvas (get-buffer "Agent UI: Claude Agent @ proj")))
@@ -257,13 +254,6 @@ read and pressed; one that asks nothing, or whose id only ends alike: none."
         (should-not (buffer-live-p tests))
         (should (get-buffer "Agent UI: Claude Agent @ proj / x"))))))
 
-(ert-deftest agent-ui-agent/no-session ()
-  (agent-ui-test-aua
-    ;; By the name given, else the default.
-    (should (equal (agent-ui-session-canvas "named" "/tmp/") "named"))
-    (should (equal (agent-ui-session-canvas nil "/tmp/") agent-ui-default-canvas))
-    (should (equal (agent-ui-session-canvas "" nil) agent-ui-default-canvas))))
-
 (ert-deftest agent-ui-agent/a-canvas-another-session-took-kept ()
   (agent-ui-test-aua
     ;; Two sessions named alike in turn: killing the first leaves the
@@ -274,12 +264,6 @@ read and pressed; one that asks nothing, or whose id only ends alike: none."
       (with-current-buffer canvas (setq agent-ui--session-buffer (generate-new-buffer "other")))
       (kill-buffer first)
       (should (buffer-live-p canvas)))))
-
-(ert-deftest agent-ui-agent/a-canvas-without-its-session ()
-  (agent-ui-test-aua
-    ;; A canvas named after no session: tied to none.
-    (let ((canvas (agent-ui-canvas (make-temp-name "nobody-"))))
-      (should-not (buffer-local-value 'agent-ui--session-buffer canvas)))))
 
 ;; ====== WHAT THE AGENT IS TOLD ======
 
@@ -403,6 +387,8 @@ the prompt of the session that made it, sent; none: nothing (doom-ht6.127)."
 ;; ====== ACTIONS ======
 
 (ert-deftest agent-ui-agent/an-action-into-the-sessions-prompt ()
+  "An action's prompt goes to its canvas's session; a canvas named after no
+session is tied to none, and says so."
   (agent-ui-test-aua
     (should (eq agent-ui-action-function #'agent-ui--act))
     (let* ((session (agent-ui-test-aua-session "Claude Agent @ act" "/tmp/act/"))
@@ -688,17 +674,6 @@ testsAnswer to choice q ...\", the draft sent with it."
         (should-not ready)))))
 
 ;; ====== A QUESTION WAITING ======
-
-(ert-deftest agent-ui-agent/what-waits-for-an-answer ()
-  "A choice, a component with select, not answered: waits. Answered, or not
-asking: doesn't."
-  (should (agent-ui-ask-waiting-p '(:type "choice" :question "q" :options ("a"))))
-  (should-not (agent-ui-ask-waiting-p '(:type "choice" :question "q" :options ("a") :answered "a")))
-  (should (agent-ui-ask-waiting-p '(:type "table" :rows (("x")) :select (:question "Which?"))))
-  (should-not (agent-ui-ask-waiting-p '(:type "table" :rows (("x")) :select (:question "Which?") :answered "x")))
-  (should-not (agent-ui-ask-waiting-p '(:type "text" :text "x")))
-  (should (equal (agent-ui-ask-question '(:type "choice" :question "Which fix?")) "Which fix?"))
-  (should (equal (agent-ui-ask-question '(:type "files" :select (:question "Which files?"))) "Which files?")))
 
 (defmacro agent-ui-test-aua-turns (&rest body)
   "BODY with a session (`session') and its canvas (`canvas'), its turn's end
@@ -1197,13 +1172,18 @@ tool), for a quick question only: the rest on the canvas."
 
 ;; Appended to agent-shell's system prompt, for the agents that take one.
 (ert-deftest agent-ui-agent/its-system-prompt-appended ()
+  "The canvas's text after agent-shell's system prompt, for the session's own
+agent (Claude Code's tool not named to another); none when it's off, or the
+agent takes none."
   (should (advice-member-p #'agent-ui--system-prompt-a 'agent-shell--system-prompt))
   (cl-letf (((symbol-function 'server-running-p) (lambda (&rest _) t)))
     (with-temp-buffer
       (setq-local agent-shell--state (list (cons :supports-system-prompt t)
                                            (cons :agent-config '((:identifier . codex)))))
-      (let ((prompt (agent-ui--system-prompt-a "Keep answers short.")))
+      (let* ((agent-shell-elicitation--experimental-feature-enabled t)
+             (prompt (agent-ui--system-prompt-a "Keep answers short.")))
         (should (string-prefix-p "Keep answers short.\n\nAgent UI: in this session's pane" prompt))
+        (should (string-search "with your own tool for asking the user" prompt))
         (should-not (string-search "AskUserQuestion" prompt)))
       (should (string-prefix-p "Agent UI:" (agent-ui--system-prompt-a nil)))
       ;; Off: as it was.

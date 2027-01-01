@@ -117,12 +117,16 @@ none if it was it."
   (should (eq (get-text-property 0 'face (agent-ui-ask-mark nil t)) 'agent-ui-muted)))
 
 (ert-deftest agent-ui-ask/the-answers-text ()
+  "The answer's text, for the agent and on the component; the question's, a
+component's own or its select's."
   (should (equal (agent-ui-ask-answer-text "bugs" "Which?" '("doom-1" "doom-2") "the small ones")
                  "Answer to bugs (Which?): doom-1, doom-2. Note: the small ones"))
   (should (equal (agent-ui-ask-answer-text "choice q" "Which?" nil "") "Answer to choice q (Which?): (none chosen)"))
   (should (equal (agent-ui-ask-answered-text '("a" "b") "why") "a, b · note: why"))
   (should (equal (agent-ui-ask-answered-text nil "why") "note: why"))
-  (should (equal (agent-ui-ask-answered-text '("a") nil) "a")))
+  (should (equal (agent-ui-ask-answered-text '("a") nil) "a"))
+  (should (equal (agent-ui-ask-question '(:type "choice" :question "Which fix?")) "Which fix?"))
+  (should (equal (agent-ui-ask-question '(:type "files" :select (:question "Which files?"))) "Which files?")))
 
 ;; ====== A CANVAS ASKING ======
 

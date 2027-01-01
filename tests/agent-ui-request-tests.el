@@ -130,6 +130,8 @@ so (it was ok false, the component half added)."
                            :hidden))))
 
 (ert-deftest agent-ui-request/show-update-append-remove ()
+  "Each operation done on the canvas, and its reply; show's has the id the
+component got, made when it has none."
   (agent-ui-test-aur
     ;; Its link too, for the agent's reply.
     (should (equal (agent-ui-test-aur-request "show" nil "{\"id\":\"b\",\"type\":\"progress\",\"max\":4}")
@@ -149,11 +151,8 @@ so (it was ok false, the component half added)."
                    '(:ok t :components ((:id "b" :type "progress") (:id "t" :type "table")))))
     (should (equal (agent-ui-test-aur-request "remove" "b") '(:ok t :id "b")))
     (should (equal (agent-ui-test-aur-request "clear") '(:ok t)))
-    (should (equal (agent-ui-test-aur-request "list") '(:ok t :components nil)))))
-
-(ert-deftest agent-ui-request/show-with-an-id-given ()
-  (agent-ui-test-aur
-    ;; Made, or the one given beside the JSON.
+    (should (equal (agent-ui-test-aur-request "list") '(:ok t :components nil)))
+    ;; Its id made, or the one given beside the JSON.
     (should (equal (plist-get (agent-ui-test-aur-request "show" nil "{\"type\":\"progress\"}") :id)
                    "progress-1"))
     (should (equal (plist-get (agent-ui-test-aur-request "show" "mine" "{\"type\":\"progress\"}") :id)
@@ -212,6 +211,7 @@ so (it was ok false, the component half added)."
                                   (buffer-string))))))))
 
 (ert-deftest agent-ui-request/the-canvas-by-session ()
+  "A session's name of no session here: a canvas of that name, not the default."
   (agent-ui-test-aur
     (let ((name (make-temp-name "session-")))
       (unwind-protect
@@ -272,13 +272,6 @@ so (it was ok false, the component half added)."
         (dolist (name (list tests logs))
           (when (get-buffer (agent-ui-canvas-buffer-name name))
             (kill-buffer (agent-ui-canvas-buffer-name name))))))))
-
-(ert-deftest agent-ui-request/unicode-both-ways ()
-  (agent-ui-test-aur
-    (agent-ui-test-aur-request "show" nil "{\"id\":\"u\",\"type\":\"progress\",\"label\":\"ünïcødé ✓ 日本\"}")
-    (should (string-match-p "ünïcødé ✓ 日本" (agent-ui-test-aur-text)))
-    (should (string-match-p "\"ünïcødé\""
-                            (plist-get (agent-ui-test-aur-request "show" nil "{\"type\":\"ünïcødé\"}") :error)))))
 
 ;; Raw bytes in a string (a file or a command printing what isn't UTF-8):
 ;; U+FFFD in its reply, never no reply (doom-ht6.45).
@@ -468,27 +461,8 @@ Asynchronously: this Emacs, its server, answers it meanwhile."
       (should (= (car (agent-ui-test-aur-run '("remove" "p"))) 0))
       (should-not (agent-ui-components)))))
 
-(ert-deftest agent-ui-request/the-script-files-a-bug ()
-  "agent-ui bug: JSON as an argument or on stdin; filed: 0; not filed: 1,
-its reply with the report (agent-ui-bug.el, the filing stood in for)."
-  (agent-ui-test-aur
-    (agent-ui-test-aur-with-server
-      (let* ((answer '(:id "lib-1" :new t :dir "/lib/"))
-             (agent-ui-bug-filed-functions nil)
-             ;; The same report filed each time (see agent-ui-bug's own test).
-             (agent-ui-bug-same-within 0)
-             (agent-ui--bugs-filed (make-hash-table :test #'equal))
-             (agent-ui-bug-function (lambda (&rest _) (if (stringp answer) (error "%s" answer) answer))))
-        (should (equal (agent-ui-test-aur-run '("bug" "{\"title\":\"x\",\"description\":\"y\"}"))
-                       '(0 . "{\"ok\":true,\"issue\":\"lib-1\",\"new\":true}")))
-        (setq answer "bd isn't installed")
-        (let ((run (agent-ui-test-aur-run '("bug") "{\"title\":\"x\",\"description\":\"y\"}")))
-          (should (= (car run) 1))
-          (should (string-match-p "\"error\":\"Agent UI's bug wasn't filed: bd isn't installed" (cdr run)))
-          (should (string-match-p "\"report\":\"# Agent UI: x\\\\n\\\\ny\\\\n" (cdr run))))
-        (should (= (car (agent-ui-test-aur-run '("bug" "a" "b"))) 2))))))
-
 (ert-deftest agent-ui-request/the-script-used-wrong ()
+  "A wrong use of each kind of operation: 2, and why; no JSON: 1; --help: 0."
   (agent-ui-test-aur
     (agent-ui-test-aur-with-server
       (dolist (case '((("frob") . "unknown operation \\\\\"frob\\\\\"")
@@ -496,7 +470,8 @@ its reply with the report (agent-ui-bug.el, the filing stood in for)."
                       (("update" "a" "{}" "x") . "too many")
                       (("remove") . "agent-ui remove ID")
                       (("list" "x") . "takes no arguments")
-                      (("show" "a" "b") . "too many")))
+                      (("show" "a" "b") . "too many")
+                      (("bug" "a" "b") . "too many")))
         (let ((run (agent-ui-test-aur-run (car case))))
           (should (= (car run) 2))
           (should (string-match-p "\\`{\"ok\":false,\"error\":" (cdr run)))

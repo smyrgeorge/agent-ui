@@ -7,8 +7,7 @@
 ;; its own issues. The report (what's wrong, the repro drawn, the live
 ;; component, the environment); filing it through `agent-ui-bug-function'
 ;; (stood in for); not filed, the report given back; the agent's way (a
-;; request) and the user's (b on a component). Then filing into real Beads
-;; issues: bd, in temp repos with a temp HOME (never this config's issues).
+;; request) and the user's (b on a component).
 
 ;;; Code:
 
@@ -241,21 +240,5 @@ report, filed (doom-ht6.146)."
     ;; Nothing said: nothing filed.
     (cl-letf (((symbol-function 'read-string) (lambda (&rest _) " ")))
       (should-error (call-interactively #'agent-ui-report-bug) :type 'user-error))))
-
-;; ====== INTO REAL ISSUES ======
-
-
-(defun agent-ui-test-aub-issues (dir &rest args)
-  "DIR's issues (bd list --json ARGS, run there without the BEADS_DIR a test
-set for another project's session)."
-  (let ((default-directory dir)
-        (process-environment (seq-remove (lambda (v) (string-prefix-p "BEADS_DIR=" v)) process-environment)))
-    (json-parse-string (with-temp-buffer
-                         (apply #'call-process "bd" nil '(t nil) nil "list" "--json" "--all" "--limit" "0" args)
-                         (buffer-string))
-                       :object-type 'plist :array-type 'list :null-object nil)))
-
-
-
 
 ;;; agent-ui-bug-tests.el ends here
