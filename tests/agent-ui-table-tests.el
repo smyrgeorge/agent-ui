@@ -87,6 +87,38 @@ between them gone, the count left as it was."
             (should (> (string-to-number (replace-regexp-in-string "[^0-9]" "" (car (last after))))
                        (string-to-number (replace-regexp-in-string "[^0-9]" "" (car (last before))))))))))))
 
+(ert-deftest agent-ui-components/table-short-row-appended-past-its-cut ()
+  "A short row appended to a table already cut: drawn whole again, cut.
+Cut at the end of its last long line that fits, the drawing is well under
+`agent-ui-max-chars': the row fitted in what was left, and went after the
+\"… N characters more\"."
+  (agent-ui-test-aue-canvas
+    (with-current-buffer canvas
+      (cl-flet ((drawing ()
+                  (agent-ui--flush)
+                  (substring-no-properties (agent-ui-test-aue--region "t")))
+                (left-out (text)
+                  (should (string-match "\n… \\([0-9]+\\) characters more\\'" text))
+                  (string-to-number (match-string 1 text))))
+        (agent-ui-show (list :id "t" :type "table" :columns '("N" "What")
+                             :rows (cl-loop for i from 10 to 29 collect (list (number-to-string i) (make-string 60 ?x)))))
+        ;; A character too few for the row 20: cut at the end of the one before.
+        (let* ((whole (drawing))
+               (agent-ui-max-chars (1- (string-search "\n 21 " whole))))
+          (agent-ui-canvas-redraw)
+          (let* ((before (drawing))
+                 (count (left-out before)))
+            (should (string-search "\n 19 " before))
+            (should-not (string-search "\n 20 " before))
+            ;; Room left for the row's line.
+            (should (> (- agent-ui-max-chars (length before)) 20))
+            (agent-ui-append "t" '(:rows (("30" ""))))
+            (let ((after (drawing)))
+              (should (> (left-out after) count))
+              (should-not (string-search "\n 30 " after))
+              (should (agent-ui-test-aue--same-drawing-p (agent-ui-test-aue--region "t")
+                                                         (agent-ui-test-aue--drawn-whole "t"))))))))))
+
 (ert-deftest agent-ui-components/table-widths-cut-a-level-at-a-time ()
   "Columns cut to fit a level at a time, as a column at a time cut them (the
 widest, the leftmost of those as wide, to its narrowest, then to 3): the

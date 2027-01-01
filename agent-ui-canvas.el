@@ -1241,7 +1241,11 @@ its type can't (then it's drawn whole)."
          ;; Cut already, or past the cap (`agent-ui-max-chars') once edited:
          ;; drawn whole, cut where it should be (a table's rows appended went
          ;; after its "… N characters more", the rows between them gone).
+         ;; Cut already is asked of its drawing, not of its size: cut at a
+         ;; line's end, it can be a long line under the cap.
          (edits (and edits
+                     (not (text-property-any (agent-ui--entry-start entry) (agent-ui--entry-end entry)
+                                             'agent-ui-cut t))
                      (or (agent-ui-type-whole type)
                          (<= (+ (- (agent-ui--entry-end entry) (agent-ui--entry-start entry))
                                 (cl-loop for edit in edits

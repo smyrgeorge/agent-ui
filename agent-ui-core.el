@@ -809,14 +809,16 @@ Its footer: its last lines marked by `agent-ui-footer', blanks between."
 
 (defun agent-ui--cut (text max)
   "TEXT cut at MAX characters with a line saying what was left out.
-At the end of the last line that fits (a line longer than it all: in it)."
+At the end of the last line that fits (a line longer than it all: in it).
+That line is marked, `agent-ui-cut': its drawing isn't all there, so it
+can't be edited in its place (`agent-ui--extend')."
   (if (<= (length text) max)
       text
     (let ((end (or (cl-position ?\n text :end (1+ max) :from-end t) max)))
       (concat (substring text 0 end)
               "\n"
               (propertize (format "… %d characters more" (- (length text) end))
-                          'face 'agent-ui-muted)))))
+                          'face 'agent-ui-muted 'agent-ui-cut t)))))
 
 (defun agent-ui--cap (text)
   "TEXT, cut at `agent-ui-max-chars' with a line saying what was left out.
