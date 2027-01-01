@@ -207,12 +207,6 @@ it. It alone is nothing shown (`agent-ui-canvas-shows-p')."
     (should (equal (agent-ui-test-auc-text) ""))
     (should-not agent-ui-test-auc-displayed)))
 
-(ert-deftest agent-ui-canvas/a-failing-drawing-in-its-place ()
-  (agent-ui-test-auc
-    (agent-ui-show '(:id "a" :type "broken"))
-    (agent-ui-show '(:id "b" :type "meter"))
-    (should (equal (agent-ui-test-auc-text) "⚠ Boom\n\n0/10\n\n"))))
-
 (ert-deftest agent-ui-canvas/at-most-so-many ()
   (agent-ui-test-auc
     (let ((agent-ui-max-components 2))
@@ -378,6 +372,7 @@ shown all the same, drawn, its sources started (`agent-ui-shown-functions'),
 said; its pane tried again at the next change, opened once there's room
 (it was half added: in the canvas's order, not drawn, its source never
 started, every later component failing the same way)."
+  (agent-ui-test-clear-messages)
   (agent-ui-test-auc
     (let* ((room nil)
            (shown nil)
@@ -412,20 +407,6 @@ started, every later component failing the same way)."
       (setq room t)
       (agent-ui-canvas-redraw canvas)
       (should (= (length agent-ui-test-auc-displayed) 2)))))
-
-(ert-deftest agent-ui-canvas/drawn-at-its-windows-width ()
-  (agent-ui-test-auc
-    ;; In no window: `agent-ui-default-width'.
-    (let ((agent-ui-default-width 33))
-      (agent-ui-show '(:id "a" :type "meter" :wide t)))
-    (should (equal (agent-ui-test-auc-text) "0/10 w33\n\n"))
-    (save-window-excursion
-      (delete-other-windows)
-      (switch-to-buffer canvas)
-      (agent-ui-canvas-redraw)
-      ;; A column short of the window's.
-      (should (equal (agent-ui-test-auc-text)
-                     (format "0/10 w%d\n\n" (1- (window-max-chars-per-line))))))))
 
 (ert-deftest agent-ui-canvas/out-of-its-window-drawn-for-it ()
   "A canvas no window shows (another tab in its pane) still changes, a
@@ -475,9 +456,16 @@ one fewer in a terminal (a line as wide as it ends in its cut's $)."
       (should (= (agent-ui-window-columns (selected-window)) 99)))))
 
 (ert-deftest agent-ui-canvas/updated-later-together ()
+  "A component updated: drawn again later, once, with all its updates by
+then, the last ones' values.  A thousand of them are quick, as none draws."
   (agent-ui-test-auc
     (agent-ui-show '(:id "a" :type "meter" :value 1))
     (setq agent-ui-test-auc-draws 0)
+    ;; A thousand updates: well under a second.
+    (let ((start (float-time)))
+      (dotimes (i 1000)
+        (agent-ui-update "a" (list :value i)))
+      (should (< (- (float-time) start) 1.0)))
     (should (equal (agent-ui-update "a" '(:value 2)) "a"))
     (agent-ui-update "a" '(:value 3 :max 5))
     ;; Not yet.
@@ -496,7 +484,8 @@ one fewer in a terminal (a line as wide as it ends in its cut's $)."
   "An update or an append leaving a component as it was (a poll's output
 the same as last time), a panel's child's too: not redrawn, nor
 `agent-ui-changed-hook' run.  Each was a redraw, a save of the whole canvas
-and its pane's views measured again, every second a poll ran."
+and its pane's views measured again, every second a poll ran.  One that
+changes it, an append's items after its own: redrawn, the hook run."
   (let ((panel (agent-ui-type 'panel)))
     (agent-ui-test-auc
       (puthash 'panel panel agent-ui--types)
@@ -608,8 +597,9 @@ GUI's, now a terminal's): all of it drawn again, not only what changed."
       (should (equal (sort (copy-sequence agent-ui--dirty) #'string<) '("a" "b"))))))
 
 (ert-deftest agent-ui-canvas/redrawn-when-its-text-is-scaled ()
-  "Its text scaled (C-x C-+): drawn again at its window's new width, for its
-cells as scaled (no window size changed: drawn for the old ones until g r)."
+  "A canvas in a window: drawn at its width, a column short of it.  Its text
+scaled (C-x C-+): drawn again at its window's new width, for its cells as
+scaled (no window size changed: drawn for the old ones until g r)."
   (agent-ui-test-auc
     (with-current-buffer canvas (should (memq #'agent-ui--text-scaled text-scale-mode-hook)))
     (save-window-excursion
@@ -637,7 +627,8 @@ settles, `agent-ui--resize-delay' after its last change, not at each
 width it goes through (all of it was drawn at each, every chart's SVG
 made again).  Its updates meanwhile, and one waiting as it started, drawn
 then, with the rest; its pane fitted to it then (it measured the old
-drawing).  Its height alone changed: nothing waits."
+drawing).  Its height alone changed: nothing waits, an update drawn by
+its timer, gone then."
   (agent-ui-test-auc
     (let ((columns 61)
           (agent-ui-redraw-delay 0.01)
@@ -679,31 +670,8 @@ drawing).  Its height alone changed: nothing waits."
           (should-not (buffer-local-value 'agent-ui--resize-timer canvas))
           (agent-ui-update "b" '(:value 3))
           (should (agent-ui-test-wait-for (lambda () (equal (agent-ui-test-auc-text) "2/10 w65\n\n3/10\n\n")) 2))
+          (should-not (buffer-local-value 'agent-ui--redraw-timer canvas))
           (should (= agent-ui-test-auc-draws 3)))))))
-
-(ert-deftest agent-ui-canvas/redrawn-by-its-timer ()
-  (agent-ui-test-auc
-    (let ((agent-ui-redraw-delay 0.01))
-      (agent-ui-show '(:id "a" :type "meter"))
-      (agent-ui-update "a" '(:value 4))
-      (with-timeout (2 (ert-fail "Not redrawn"))
-        (while (not (equal (agent-ui-test-auc-text) "4/10\n\n"))
-          (accept-process-output nil 0.01)))
-      (should-not (buffer-local-value 'agent-ui--redraw-timer canvas)))))
-
-(ert-deftest agent-ui-canvas/many-updates-quick ()
-  (agent-ui-test-auc
-    (agent-ui-show '(:id "a" :type "meter"))
-    (setq agent-ui-test-auc-draws 0)
-    (let ((start (float-time)))
-      (dotimes (i 1000)
-        (agent-ui-update "a" (list :value i)))
-      ;; A thousand updates: well under a second, nothing drawn yet.
-      (should (< (- (float-time) start) 1.0)))
-    (should (= agent-ui-test-auc-draws 0))
-    (agent-ui-test-auc-flush)
-    (should (= agent-ui-test-auc-draws 1))
-    (should (equal (agent-ui-test-auc-text) "999/10\n\n"))))
 
 (ert-deftest agent-ui-canvas/a-wrong-update-refused ()
   (agent-ui-test-auc
@@ -718,28 +686,6 @@ drawing).  Its height alone changed: nothing waits."
                             (agent-ui-test-auc-message #'agent-ui-update "a" '(:type "spinner"))))
     ;; Unchanged.
     (should (equal (agent-ui-get "a") '(:id "a" :type "meter" :value 1)))))
-
-(ert-deftest agent-ui-canvas/appended-to ()
-  (agent-ui-test-auc
-    (agent-ui-show '(:id "a" :type "meter" :marks ("x")))
-    (should (equal (agent-ui-append "a" '(:marks ("y" "z"))) "a"))
-    (agent-ui-test-auc-flush)
-    (should (equal (agent-ui-test-auc-text) "0/10 x,y,z\n\n"))
-    (should (string-match-p "only lists"
-                            (agent-ui-test-auc-message #'agent-ui-append "a" '(:value 3))))))
-
-(ert-deftest agent-ui-canvas/point-kept ()
-  (agent-ui-test-auc
-    (agent-ui-show '(:id "a" :type "meter"))
-    (agent-ui-show '(:id "b" :type "meter" :value 2))
-    (with-current-buffer canvas
-      ;; On b's text; a grows before it.
-      (goto-char (point-min))
-      (search-forward "2/")
-      (agent-ui-update "a" '(:value 123456 :marks ("long" "marks")))
-      (agent-ui--flush)
-      (should (looking-at "10\n"))
-      (should (looking-back "2/" 2)))))
 
 (ert-deftest agent-ui-canvas/the-mark-kept-in-a-redrawn-component ()
   "The mark inside a component drawn again: kept at its line and column (its
@@ -772,7 +718,8 @@ selected, stretched to it), as active as it was (doom-8gh)."
 (ert-deftest agent-ui-canvas/point-kept-in-a-redrawn-component ()
   "Point, a window's point and its start inside a component drawn again:
 kept at their line and column in it (its text replaced, they went to its
-start); past its new end, at its end."
+start); past its new end, at its end.  A component before it drawn again,
+longer: point on the same text."
   (agent-ui-test-auc
     (agent-ui-define lines "Its text." :props ((text string "The text")) :text (lambda (p _c) (plist-get p :text)))
     (agent-ui-show '(:id "intro" :type "lines" :text "hello"))
@@ -783,6 +730,10 @@ start); past its new end, at its end."
       (search-forward "three")
       (backward-char 2)
       (agent-ui-update "t" '(:text "ONE\nTWO\nTHREE\nFOUR"))
+      (agent-ui--flush)
+      (should (looking-at "EE"))
+      ;; The one before it grows: on the same text.
+      (agent-ui-update "intro" '(:text "hello\nto all"))
       (agent-ui--flush)
       (should (looking-at "EE"))
       ;; Shorter: on its last line.
@@ -950,40 +901,24 @@ emptied (fresh), it stays."
 
 ;; ====== ANIMATION ======
 
-(ert-deftest agent-ui-canvas/animated-while-there-are ()
-  (agent-ui-test-auc
-    (agent-ui-show '(:id "a" :type "meter"))
-    (should-not (buffer-local-value 'agent-ui--animation-due canvas))
-    (should-not agent-ui--clock)
-    (agent-ui-show '(:id "s" :type "spinner"))
-    (should (eql (buffer-local-value 'agent-ui--animation-due canvas) 0))
-    (should (memq agent-ui--clock timer-list))
-    ;; A frame: drawn only while the canvas is in a window.
-    (agent-ui--frame canvas)
-    (should (equal (agent-ui-test-auc-text) "0/10\n\nspin 0\n\n"))
-    (save-window-excursion
-      (switch-to-buffer canvas)
-      (agent-ui--frame canvas)
-      (agent-ui--frame canvas))
-    (should (equal (agent-ui-test-auc-text) "0/10\n\nspin 2\n\n"))
-    ;; None left: not animated, the clock stopped.
-    (agent-ui-remove "s")
-    (should-not (buffer-local-value 'agent-ui--animation-due canvas))
-    (should-not agent-ui--clock)))
-
 (ert-deftest agent-ui-canvas/animation-stopped-while-hidden ()
-  "A frame checks only the components animated, not every one; in no window,
-the canvas's animation stops, and starts again once it's shown
-\(doom-ht6.113)."
+  "A canvas is animated while a component of it is, the clock running: not
+before one is shown, nor once it's removed.  A frame checks only the
+components animated, not every one; in no window, the canvas's animation
+stops, and starts again once it's shown (doom-ht6.113)."
   (agent-ui-test-auc
     (agent-ui-define blinker "Animated while ON." :props ((on boolean "Animated"))
       :animated (lambda (props) (eq (plist-get props :on) t))
       :text (lambda (_props _ctx) "blink"))
     (dotimes (i 3)
       (agent-ui-show (list :id (format "m%d" i) :type "meter")))
+    ;; None animated.
+    (should-not (buffer-local-value 'agent-ui--animation-due canvas))
+    (should-not agent-ui--clock)
     (agent-ui-show '(:id "b" :type "blinker"))
     (agent-ui-show '(:id "s" :type "spinner"))
-    (should (buffer-local-value 'agent-ui--animation-due canvas))
+    (should (eql (buffer-local-value 'agent-ui--animation-due canvas) 0))
+    (should (memq agent-ui--clock timer-list))
     (save-window-excursion
       (switch-to-buffer canvas)
       (let ((checked nil))
@@ -1007,7 +942,11 @@ the canvas's animation stops, and starts again once it's shown
         (run-hook-with-args 'window-buffer-change-functions (selected-window)))
       (should (buffer-local-value 'agent-ui--animation-due canvas))
       (agent-ui--frame canvas)
-      (should (string-suffix-p "spin 3\n\n" (agent-ui-test-auc-text))))))
+      (should (string-suffix-p "spin 3\n\n" (agent-ui-test-auc-text)))
+      ;; None left: not animated, the clock stopped.
+      (agent-ui-remove "s")
+      (should-not (buffer-local-value 'agent-ui--animation-due canvas))
+      (should-not agent-ui--clock))))
 
 ;; doom-ijuj.19
 (ert-deftest agent-ui-canvas/no-frame-on-a-frame-not-seen ()
@@ -1153,35 +1092,54 @@ Drawn as without the frames' memo."
           (agent-ui--frame canvas)
           (should (> checked 0))))))))
 
+;; doom-ht6.172
 (ert-deftest agent-ui-canvas/a-slow-animation-drawn-less-often ()
   "A component whose frame takes long is drawn less often: its next frame
 waits until its last one's time is `agent-ui-animation-share' of the time
-since, a second at most; changed, it's drawn at once."
-  (agent-ui-test-auc
-    (let ((now 100.0) (agent-ui-animation-share 0.1) (drawn 0))
-      (agent-ui-define slow "Takes 50 ms a frame." :animated t
-        :text (lambda (_props ctx) (cl-incf drawn) (cl-incf now 0.05) (format "slow %d" (plist-get ctx :tick))))
-      (agent-ui-show '(:id "s" :type "slow"))
-      (save-window-excursion
-        (switch-to-buffer canvas)
-        (cl-letf (((symbol-function 'float-time) (lambda (&optional _) now)))
-          (setq drawn 0)
-          (agent-ui--frame canvas)
-          (should (= drawn 1))
-          ;; 50 ms: the next no sooner than 0.5 s after it began.
-          (cl-incf now 0.15)
-          (agent-ui--frame canvas)
-          (should (= drawn 1))
-          (cl-incf now 0.35)
-          (agent-ui--frame canvas)
-          (should (= drawn 2))
-          ;; Changed: drawn at the next frame.
-          (agent-ui-update "s" '(:title "x"))
-          (agent-ui-test-auc-flush)
-          (setq drawn 0)
-          (cl-incf now 0.01)
-          (agent-ui--frame canvas)
-          (should (= drawn 1)))))))
+since, a second at most; changed, it's drawn at once.  Its time is:
+- its drawing's;
+- Emacs's redisplay of it too, done in the frame, only when one is drawn: a
+  spinner beside a chart's slices took 1 ms to draw, 15 to show, and was
+  never drawn less often;
+- not a garbage collection's that comes in it: Emacs's (120 ms in a big
+  one, every few seconds) held its animation a second after each."
+  ;; Each: the seconds its drawing takes, those of them a collection's, those
+  ;; its redisplay takes; the frames drawn by its first, one 0.15 s after it,
+  ;; one 0.35 s later.
+  (pcase-dolist (`(,case ,drawing ,collecting ,showing ,frames)
+                 '(("its drawing" 0.05 0 0 (1 1 2))
+                   ("its redisplay" 0 0 0.05 (1 1 2))
+                   ("a garbage collection" 0.13 0.125 0 (1 2 3))))
+    (ert-info (case :prefix "Its time in: ")
+      (agent-ui-test-auc
+        (let ((now 100.0) (agent-ui-animation-share 0.1) (drawn 0) (shown 0)
+              ;; No collection of Emacs's own in a frame: its time would be
+              ;; taken off the faked clock's.
+              (gc-cons-threshold most-positive-fixnum)
+              (gc-elapsed gc-elapsed))
+          (agent-ui-define slow "Takes its time." :animated t
+            :text (lambda (_props ctx)
+                    (cl-incf drawn) (cl-incf now drawing) (cl-incf gc-elapsed collecting)
+                    (format "slow %d" (plist-get ctx :tick))))
+          (agent-ui-show '(:id "s" :type "slow"))
+          (save-window-excursion
+            (switch-to-buffer canvas)
+            (cl-letf (((symbol-function 'float-time) (lambda (&optional _) now))
+                      ((symbol-function 'redisplay) (lambda (&optional _) (cl-incf shown) (cl-incf now showing) t)))
+              (setq drawn 0)
+              (cl-loop for wait in '(0 0.15 0.35)
+                       for count in frames
+                       do (cl-incf now wait)
+                       (agent-ui--frame canvas)
+                       (should (= drawn count))
+                       (should (= shown count)))
+              ;; Changed: drawn at the next frame.
+              (agent-ui-update "s" '(:title "x"))
+              (agent-ui-test-auc-flush)
+              (setq drawn 0)
+              (cl-incf now 0.01)
+              (agent-ui--frame canvas)
+              (should (= drawn 1)))))))))
 
 (ert-deftest agent-ui-canvas/a-frame-replaces-the-lines-that-changed ()
   "A frame puts in only the lines that changed (a spinner's), the others
@@ -1238,57 +1196,6 @@ drawing has it."
                 (should (equal (get-text-property (match-beginning 0) 'agent-ui-id) "t")))
               (agent-ui--draw (gethash "t" agent-ui--entries) (agent-ui--context)))
             (should (equal (agent-ui-test-auc-text) framed))))))))
-
-(ert-deftest agent-ui-canvas/a-garbage-collection-isnt-a-frames-time ()
-  "A garbage collection that comes in a frame isn't counted as its time:
-Emacs's (120 ms in a big one, every few seconds) held its animation a
-second after each."
-  (agent-ui-test-auc
-    (let ((now 100.0) (agent-ui-animation-share 0.1) (drawn 0))
-      (agent-ui-define collected "A garbage collection in each frame." :animated t
-        :text (lambda (_props ctx)
-                (cl-incf drawn) (cl-incf now 0.13) (cl-incf gc-elapsed 0.125)
-                (format "frame %d" (plist-get ctx :tick))))
-      (agent-ui-show '(:id "c" :type "collected"))
-      (save-window-excursion
-        (switch-to-buffer canvas)
-        (let ((gc-elapsed gc-elapsed))
-          (cl-letf (((symbol-function 'float-time) (lambda (&optional _) now)))
-            (setq drawn 0)
-            (agent-ui--frame canvas)
-            ;; 5 ms its own: the next frame drawn.
-            (cl-incf now 0.15)
-            (agent-ui--frame canvas)
-            (should (= drawn 2))))))))
-
-;; doom-ht6.172
-(ert-deftest agent-ui-canvas/a-frames-redisplay-is-its-time-too ()
-  "A frame's time counts Emacs's redisplay of it, not only its drawing:
-a spinner beside a chart's slices took 1 ms to draw, 15 to show, and was
-never drawn less often.  Its redisplay done in the frame, and timed; none
-when nothing was drawn."
-  (agent-ui-test-auc
-    (let ((now 100.0) (agent-ui-animation-share 0.1) (drawn 0) (shown 0))
-      (agent-ui-define quick "Drawn at once, shown in 50 ms." :animated t
-        :text (lambda (_props ctx) (cl-incf drawn) (format "quick %d" (plist-get ctx :tick))))
-      (agent-ui-show '(:id "q" :type "quick"))
-      (save-window-excursion
-        (switch-to-buffer canvas)
-        (cl-letf (((symbol-function 'float-time) (lambda (&optional _) now))
-                  ((symbol-function 'redisplay) (lambda (&optional _) (cl-incf shown) (cl-incf now 0.05) t)))
-          (setq drawn 0)
-          (agent-ui--frame canvas)
-          (should (= drawn 1))
-          (should (= shown 1))
-          ;; 50 ms to show: the next no sooner than 0.5 s after it began.
-          (cl-incf now 0.15)
-          (agent-ui--frame canvas)
-          (should (= drawn 1))
-          (should (= shown 1))
-          (cl-incf now 0.35)
-          (agent-ui--frame canvas)
-          (should (= drawn 2))
-          (should (= shown 2)))))))
 
 ;; doom-ijuj.14
 (ert-deftest agent-ui-canvas/a-frame-that-changes-nothing-isnt-shown ()
@@ -1712,6 +1619,10 @@ flushed (the same to the image cache), and no longer kept to flush."
   "A panel: a, and b in a panel in it.")
 
 (ert-deftest agent-ui-canvas/a-panels-children-by-id ()
+  "A panel's children, one in a panel in it too, by their own ids: listed,
+got, updated, appended to, shown again, removed, each on its text.  An id
+of theirs is taken for another panel's child; a wrong change to one is
+refused, the panel as it was."
   (agent-ui-test-auc
     (agent-ui-test-auc-with-panels)
     (agent-ui-show agent-ui-test-auc-panel)
@@ -1721,6 +1632,21 @@ flushed (the same to the image cache), and no longer kept to flush."
                    '((:id "dash" :type "panel") (:id "a" :type "meter" :panel "dash")
                      (:id "dash.2" :type "panel" :panel "dash") (:id "b" :type "meter" :panel "dash"))))
     (should (equal (agent-ui-get "b") '(:id "b" :type "meter" :value 2)))
+    ;; Its text knows it, the innermost.
+    (with-current-buffer canvas
+      (agent-ui--flush)
+      (goto-char (point-min))
+      (search-forward "2/10")
+      (should (equal (get-text-property (match-beginning 0) 'agent-ui-child) "b"))
+      (should (equal (get-text-property (match-beginning 0) 'agent-ui-id) "dash"))
+      ;; Its link, its start.
+      (should (equal (get-text-property (agent-ui--component-start canvas "b") 'agent-ui-child) "b")))
+    ;; Its id taken.
+    (should (string-match-p "the id \"b\" is taken"
+                            (agent-ui-test-auc-message #'agent-ui-show '(:id "other" :type "panel" :children ((:id "b" :type "meter"))))))
+    ;; A wrong change to it: refused, the panel as it was.
+    (should (string-match-p "must be a number" (agent-ui-test-auc-message #'agent-ui-update "b" '(:value "x"))))
+    (should (equal (plist-get (agent-ui-get "b") :value) 2))
     ;; Updated by its own id: its panel redrawn.
     (agent-ui-update "b" '(:value 7))
     (agent-ui-test-auc-flush)
@@ -1740,29 +1666,6 @@ flushed (the same to the image cache), and no longer kept to flush."
     (should-not (agent-ui--find-child (agent-ui-get "dash") "a"))
     (should (string-match-p "7/10" (agent-ui-test-auc-text)))
     (should (string-match-p "no component \"a\"" (agent-ui-test-auc-message #'agent-ui-get "a")))))
-
-(ert-deftest agent-ui-canvas/a-childs-id-taken ()
-  (agent-ui-test-auc
-    (agent-ui-test-auc-with-panels)
-    (agent-ui-show agent-ui-test-auc-panel)
-    (should (string-match-p "the id \"b\" is taken"
-                            (agent-ui-test-auc-message #'agent-ui-show '(:id "other" :type "panel" :children ((:id "b" :type "meter"))))))
-    ;; A wrong change to a child: refused, the panel as it was.
-    (should (string-match-p "must be a number" (agent-ui-test-auc-message #'agent-ui-update "b" '(:value "x"))))
-    (should (equal (plist-get (agent-ui-get "b") :value) 2))))
-
-(ert-deftest agent-ui-canvas/a-childs-text-knows-it ()
-  (agent-ui-test-auc
-    (agent-ui-test-auc-with-panels)
-    (agent-ui-show agent-ui-test-auc-panel)
-    (with-current-buffer canvas
-      (agent-ui--flush)
-      (goto-char (point-min))
-      (search-forward "2/10")
-      (should (equal (get-text-property (match-beginning 0) 'agent-ui-child) "b"))
-      (should (equal (get-text-property (match-beginning 0) 'agent-ui-id) "dash"))
-      ;; Its link, its start.
-      (should (equal (get-text-property (agent-ui--component-start canvas "b") 'agent-ui-child) "b")))))
 
 (ert-deftest agent-ui-canvas/drawn-in-its-own-buffer-whatever-is-current ()
   "A component drawn while another buffer is current (what showed its canvas
