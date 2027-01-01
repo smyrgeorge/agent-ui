@@ -762,24 +762,40 @@ not known, the font's glyphs."
 ;; doom-xe5m
 (ert-deftest agent-ui-components/panel-nested-each-side-its-own-image ()
   "Bordered panels nested, an image in them, in the GUI: each one's sides
-an image of its own on every line.  The same object, `eq', on both, Emacs
-showed them as one: a side missing, the line two columns short."
-  (let* ((ctx (agent-ui-context :width 40 :graphic t :char-width 8 :line-height 16 :font-size 13 :font-ascent 12))
-         (lines (split-string (agent-ui-render '(:type "panel" :children
-                                                 ((:type "panel" :children
-                                                   ((:type "panel" :children ((:type "chart" :values (1 3 2))))))))
-                                               ctx)
-                              "\n"))
-         (body (seq-filter (lambda (line) (string-prefix-p "│ │ │ " (substring-no-properties line))) lines)))
-    (should (> (length body) 1))
-    (dolist (line body)
-      (let ((end (length line)))
-        (should (string-suffix-p " │ │ │" (substring-no-properties line)))
-        (dolist (at (list 0 2 4 (- end 6) (- end 4) (- end 2)))
-          (should (eq (car-safe (get-text-property at 'display line)) 'image))
-          ;; Two characters, the image's own run.
-          (should (= (next-single-property-change at 'display line end) (+ at 2))))
-        (should (= (agent-ui-panel--pixels line 8) (* 40 8)))))))
+an image of its own on every line, as tall as the line: a text line high
+\(a chart, cut into slices), or taller (a scaled image, never cut).  The
+same object, `eq', on both, Emacs showed them as one: a side missing, the
+line two columns short."
+  (let ((agent-ui--types (copy-hash-table agent-ui--types)))
+    (agent-ui-define picture "An SVG, 80 by 78, at half its size."
+      :text (lambda (_props _ctx)
+              (propertize "pic" 'display '(image :type svg :scale 0.5 :ascent center
+                                                 :data "<svg width=\"80\" height=\"78\"/>"))))
+    (let* ((ctx (agent-ui-context :width 40 :graphic t :char-width 8 :line-height 16 :font-size 13 :font-ascent 12))
+           (body (lambda (child)
+                   (seq-filter (lambda (line) (string-prefix-p "│ │ │ " (substring-no-properties line)))
+                               (split-string (agent-ui-render
+                                              `(:type "panel" :children
+                                                ((:type "panel" :children ((:type "panel" :children (,child))))))
+                                              ctx)
+                                             "\n"))))
+           (check (lambda (line height)
+                    (let ((end (length line)))
+                      (should (string-suffix-p " │ │ │" (substring-no-properties line)))
+                      (dolist (at (list 0 2 4 (- end 6) (- end 4) (- end 2)))
+                        (let ((side (get-text-property at 'display line)))
+                          (should (eq (car-safe side) 'image))
+                          (should (equal (agent-ui-panel--image-size side) (cons 16 height))))
+                        ;; Two characters, the image's own run.
+                        (should (= (next-single-property-change at 'display line end) (+ at 2))))
+                      (should (= (agent-ui-panel--pixels line 8) (* 40 8))))))
+           (chart (funcall body '(:type "chart" :values (1 3 2))))
+           (picture (funcall body '(:type "picture"))))
+      (should (> (length chart) 1))
+      (dolist (line chart)
+        (funcall check line 16))
+      (should (= (length picture) 1))
+      (funcall check (car picture) 39))))
 
 (defun agent-ui-test-panel--frames (component ctx)
   "COMPONENT drawn in CTX as an animation's first three frames.
