@@ -55,7 +55,8 @@
 
 ;; The canvas's (agent-ui-canvas.el), loaded where a component is shown.
 (defvar agent-ui--in-section)
-(declare-function agent-ui-get "agent-ui-canvas" (id &rest args))
+;; Its arglist unsaid: `check-declare' counts a `cl-defun's &key as an argument.
+(declare-function agent-ui-get "agent-ui-canvas" t)
 (declare-function agent-ui--resolve "agent-ui-canvas" (id))
 (declare-function agent-ui--redraw-anew "agent-ui-canvas" (entry))
 (declare-function agent-ui--redraw-showing "agent-ui-canvas" (shows-p))
