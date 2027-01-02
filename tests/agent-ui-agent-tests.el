@@ -10,6 +10,7 @@
 ;;; Code:
 
 (require 'agent-ui-test-helper)
+(require 'agent-ui-handler)
 
 (require 'agent-shell)
 ;; agent-shell-elicitation.el's, in agent-shell's older versions: special.
@@ -344,9 +345,12 @@ rest in references it points to, each read when the task needs it
 right, and does what it says on a canvas, in order."
   (agent-ui-test-aua
     (let ((agent-ui-default-canvas (make-temp-name "skill-"))
+          (agent-ui-handler--registry (make-hash-table :test #'equal))
           (skill (agent-ui-test-aua-skill))
           (pos 0)
           (count 0))
+      ;; The handler its examples name, the user having kept it.
+      (agent-ui-define-handler knot-spin "Spin." #'ignore)
       ;; A question's on a canvas of its own (--canvas ask): all on this one here.
       (while (string-match "^agent-ui \\(show\\|update\\|append\\)\\(?: --canvas [a-z]+\\)? \\(?:\\([a-z]+\\) \\)?'\\({.*}\\)'$"
                            skill pos)

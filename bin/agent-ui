@@ -33,9 +33,11 @@
 #   agent-ui snapshot ID         the component as an image (SVG) in
 #                                .agent-shell/images/: {"file", "markdown"},
 #                                a link for your reply (shown inline)
-#   agent-ui define [FILE]       a type of your own: its Emacs Lisp code
-#                                (one agent-ui-define), from FILE or stdin;
-#                                staged for the user to keep or discard
+#   agent-ui define [FILE]       a type or a handler of your own: its Emacs
+#                                Lisp code (one agent-ui-define, or one
+#                                agent-ui-define-handler), from FILE or
+#                                stdin; staged for the user to keep or
+#                                discard
 #   agent-ui dashboards          the project's dashboards (.agent-ui/
 #                                dashboards/): {"dashboards": [{"name",
 #                                "open"}]}

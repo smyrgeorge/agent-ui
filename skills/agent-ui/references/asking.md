@@ -76,6 +76,11 @@ take): `label`, `min`, `max`, `step` (default 1), `unit`, `value` (where it star
 "Answer to slider ID (LABEL): 42 ms" comes into your prompt. With `"live": true`, no Set: each value comes, once the
 knob rests, as "Slider ID (LABEL) set to 42 ms", for something you redraw from it (a chart's threshold).
 
+To control something in the user's Emacs, not to ask you: `"handler": "NAME"`, an Emacs Lisp function called with each
+value as they move it (nothing comes into your prompt, no Set, never locked). A button (`actions`, on any component)
+takes one too, instead of `prompt`: `{"label": "Reset", "handler": "knot-spin", "value": 0}`. Only a name, never code: a
+handler the user has, or one you write ([custom-types.md](custom-types.md)). One not defined is said on the component.
+
 ```sh
 agent-ui show --canvas ask '{"id":"timeout","type":"slider","label":"Timeout","min":0,"max":120,"step":5,"unit":"s","value":30}'
 ```

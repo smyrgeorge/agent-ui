@@ -69,7 +69,7 @@
 
 (defconst agent-ui-mcp--component-schema
   '(:type "object"
-    :description "A component: \"type\" (one of the types below), \"id\" (yours, to change it later), an optional \"title\", the type's properties, optionally a \"source\" (a command, file or poll it follows), \"actions\" (buttons putting a prompt into your session's prompt: [{\"label\", \"prompt\", \"submit\"}]) on steps, todo and progress, \"close\" (finished well, it closes itself 10 s after: seconds, or false to keep it), and \"with\" (the id of the question it's shown with: it goes when that's answered)."
+    :description "A component: \"type\" (one of the types below), \"id\" (yours, to change it later), an optional \"title\", the type's properties, optionally a \"source\" (a command, file or poll it follows), \"actions\" (buttons putting a prompt into your session's prompt: [{\"label\", \"prompt\", \"submit\"}], or calling an Emacs Lisp handler by its name, nothing sent: {\"label\", \"handler\", \"value\"}), on steps, todo and progress, \"close\" (finished well, it closes itself 10 s after: seconds, or false to keep it), and \"with\" (the id of the question it's shown with: it goes when that's answered)."
     :properties (:type (:type "string") :id (:type "string") :title (:type "string")
                  :source (:type "object"))
     :required ["type"]
@@ -162,7 +162,7 @@ show's description."
                            :required ["name"]))
       (list :name "doctor" :description "Is everything Agent UI needs here? Its checks, the command's side (an emacsclient, a server answering, your session) and the user's Emacs's: Emacs and the packages it needs at their versions, the package's files, Emacs's server, agent-ui-mode, its MCP server, and the tools some components use (mmdc for mermaid, MathJax or LaTeX for math, curl, rsvg-convert, SVG support). Each check's status (ok, warn, fail), what it found and its fix. Run it when the canvas can't be reached or a component says something is missing, and tell the user the fixes."
             :inputSchema '(:type "object"))
-      (list :name "define" :description "A type of your own: Emacs Lisp code with one agent-ui-define and its definitions, each named agent-ui-NAME-... (see the agent-ui skill). Its code is checked and staged, nothing of it run: the user reviews it, and keeping it runs it (compiled, loaded, its example drawn). You're told in your prompt once they keep or discard it; don't show it until then."
+      (list :name "define" :description "A type of your own, or a handler (what a slider's or an action's \"handler\" calls): Emacs Lisp code with one agent-ui-define, or one agent-ui-define-handler, and its definitions, each named agent-ui-NAME-... (see the agent-ui skill). Its code is checked and staged, nothing of it run: the user reviews it, and keeping it runs it (compiled, loaded, a type's example drawn). You're told in your prompt once they keep or discard it; don't show a type until then."
             :inputSchema '(:type "object" :properties (:code (:type "string")) :required ["code"])))))))
 
 ;; ====== DOING A CALL ======

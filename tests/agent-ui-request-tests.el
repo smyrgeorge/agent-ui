@@ -359,9 +359,15 @@ render: as ever."
         (agent-ui-keep 'dots))
       (should (equal (plist-get (agent-ui-test-aur-request "show" nil "{\"id\":\"d\",\"type\":\"dots\",\"n\":2}") :id)
                      "d"))
-      (should (string-match-p "one type (one agent-ui-define), not 0"
+      ;; A handler's code too (doom-dzvr).
+      (let ((reply (agent-ui-test-aur-request
+                    "define" nil "(agent-ui-define-handler knot \"Spin.\" (lambda (value _component) value))")))
+        (should (eq (plist-get reply :ok) t))
+        (should (equal (plist-get reply :handler) "knot"))
+        (should (equal (plist-get reply :status) "waiting")))
+      (should (string-match-p "one type (one agent-ui-define) or one handler (one agent-ui-define-handler), not 0"
                               (plist-get (agent-ui-test-aur-request "define" nil "(setq x 1)") :error)))
-      (should (string-match-p "define: no JSON given\\|give a type's code"
+      (should (string-match-p "define: no JSON given\\|give a type's or a handler's code"
                               (plist-get (agent-ui-test-aur-request "define" nil "  ") :error))))))
 
 ;; ====== THE SCRIPT ======

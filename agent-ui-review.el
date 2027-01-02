@@ -23,10 +23,10 @@
 
 ;;; Commentary:
 
-;; Agent UI's review of the types the agent made (agent-ui-staging.el): a list of
-;; them, a preview of each (what it is, its properties, its example, its
-;; code: read, nothing of it run), keep (its code then compiled, loaded and
-;; run, the user's yes) or discard.
+;; Agent UI's review of the types and the handlers the agent made
+;; (agent-ui-staging.el): a list of them, a preview of each (what it is, a
+;; type's properties and its example, its code: read, nothing of it run), keep
+;; (its code then compiled, loaded and run, the user's yes) or discard.
 ;;
 ;; M-x agent-ui-review, or R in a canvas (whose header says when types wait).
 ;;   RET  its preview          a  keep it          x  discard it
@@ -66,11 +66,11 @@ again.")
   "v" #'agent-ui-review-source)
 
 (define-derived-mode agent-ui-review-mode tabulated-list-mode "Agent UI review"
-  "Major mode for the component types the agent made, waiting for review.
+  "Major mode for the types and handlers the agent made, waiting for review.
 They wait for you to keep or discard them.
 
 \\{agent-ui-review-mode-map}"
-  (setq tabulated-list-format [("Type" 18 t) ("Made" 17 t) ("What it is" 0 nil)]
+  (setq tabulated-list-format [("Name" 18 t) ("Kind" 7 t) ("Made" 17 t) ("What it is" 0 nil)]
         tabulated-list-padding 1
         ;; The columns' names in the buffer: the header line says the keys.
         tabulated-list-use-header-line nil)
@@ -81,11 +81,11 @@ They wait for you to keep or discard them.
   (add-hook 'tabulated-list-revert-hook #'agent-ui-review--entries nil t))
 
 (defun agent-ui-review--define (code)
-  "The `agent-ui-define' form of a type's CODE, read (never evaluated).
+  "The form of CODE defining its type or its handler, read (never evaluated).
 Its strings without their text properties: one staged before they were
 refused (or written into the folder) would run code as it's shown."
   (let ((forms (ignore-error agent-ui-error (agent-ui--read-forms code))))
-    (agent-ui-review--plain (seq-find (lambda (f) (eq (car-safe f) 'agent-ui-define)) forms))))
+    (agent-ui-review--plain (agent-ui--define-form forms))))
 
 (defun agent-ui-review--plain (form)
   "FORM, its strings without their text properties (a copy where it has some)."
@@ -114,13 +114,14 @@ refused (or written into the folder) would run code as it's shown."
                   (let ((name (intern (file-name-base file))))
                     (list name
                           (vector (symbol-name name)
+                                  (agent-ui-staged-kind file)
                                   (format-time-string "%Y-%m-%d %H:%M"
                                                       (file-attribute-modification-time (file-attributes file)))
                                   (agent-ui-review--doc file)))))
                 (agent-ui-staged-files))))
 
 (defun agent-ui-review ()
-  "List the component types the agent made, to keep or discard."
+  "List the types and handlers the agent made, to keep or discard."
   (interactive)
   (let ((buffer (get-buffer-create agent-ui-review-buffer)))
     (with-current-buffer buffer
@@ -195,9 +196,21 @@ refused (or written into the folder) would run code as it's shown."
            (format "  %S (not a property: it'll be refused)\n" entry)))
        props ""))))
 
+(defun agent-ui-review--type-text (name keys)
+  "What the preview says of the type NAME: its properties, its example.
+KEYS are its define's (:props ... :example ...)."
+  (let ((example (plist-get keys :example)))
+    (concat (agent-ui-review--heading "Properties")
+            (agent-ui-review--props name keys)
+            "\n" (agent-ui-review--heading "Its example")
+            (or (ignore-error (json-error wrong-type-argument) (json-serialize (agent-ui-to-json example)))
+                (format "%S" example))
+            "\n" (propertize "Drawn once you keep it: its code runs then (compiled, loaded, at each start)."
+                             'face 'agent-ui-muted))))
+
 (defun agent-ui-review-preview (&optional name)
-  "Preview the type NAME (at point), as its file says.
-What it is, its properties, its example, its code: its file read once,
+  "Preview the type or the handler NAME (at point), as its file says.
+What it is, a type's properties and example, its code: its file read once,
 its sha256 remembered, what a keep keeps (`agent-ui-review--seen').
 Nothing of it is run: it's read, not loaded (its code runs once kept:
 compiled, loaded, its example drawn)."
@@ -209,9 +222,8 @@ compiled, loaded, its example drawn)."
          (code (decode-coding-string bytes 'utf-8))
          (define (agent-ui-review--define code))
          (doc (nth 2 define))
-         (keys (and (proper-list-p define) (nthcdr 3 define)))
-         (example (plist-get keys :example))
-         (buffer (get-buffer-create (format "Agent UI type: %s" name))))
+         (kind (agent-ui--forms-kind (list define)))
+         (buffer (get-buffer-create (format "Agent UI %s: %s" kind name))))
     (display-buffer buffer '(nil (inhibit-same-window . t)))
     (with-current-buffer buffer
       (agent-ui-review-preview-mode)
@@ -222,12 +234,10 @@ compiled, loaded, its example drawn)."
         (erase-buffer)
         (insert (agent-ui-review--heading (format "%s, made by the agent" name))
                 (if (stringp doc) doc "") "\n\n"
-                (agent-ui-review--heading "Properties")
-                (agent-ui-review--props name keys)
-                "\n" (agent-ui-review--heading "Its example")
-                (or (ignore-error (json-error wrong-type-argument) (json-serialize (agent-ui-to-json example))) (format "%S" example))
-                "\n" (propertize "Drawn once you keep it: its code runs then (compiled, loaded, at each start)."
-                                 'face 'agent-ui-muted)
+                (if (equal kind "handler")
+                    (propertize "A handler: what a slider or an action naming it calls, once you keep it (compiled, loaded, at each start)."
+                                'face 'agent-ui-muted)
+                  (agent-ui-review--type-text name (and (proper-list-p define) (nthcdr 3 define))))
                 "\n\n" (agent-ui-review--heading (format "Its code (%s)" (abbreviate-file-name file)))
                 (agent-ui-review--code code))
         (goto-char (point-min))))
@@ -243,9 +253,10 @@ compiled, loaded, its example drawn)."
 ;; ====== KEEP, DISCARD ======
 
 (defun agent-ui-review--close-preview (name)
-  "Close the preview window of the type NAME."
-  (when-let* ((buffer (get-buffer (format "Agent UI type: %s" name))))
-    (quit-windows-on buffer t)))
+  "Close the preview window of NAME, a type or a handler."
+  (dolist (kind '("type" "handler"))
+    (when-let* ((buffer (get-buffer (format "Agent UI %s: %s" kind name))))
+      (quit-windows-on buffer t))))
 
 (defun agent-ui-review-keep (&optional name)
   "Keep the type NAME (at point), asked first: as you saw it.
@@ -267,7 +278,8 @@ doesn't draw): said, the agent told why, its file left here."
                     "Agent UI: see %s first: shown, keep it from there")
                   name))
     (when (or (not (called-interactively-p 'any))
-              (y-or-n-p (format "Keep the type %s, as you saw it, its code run in Emacs (now, and at each start)? " name)))
+              (y-or-n-p (format "Keep the %s %s, as you saw it, its code run in Emacs (now, and at each start)? "
+                                (agent-ui-staged-kind (agent-ui--staged-file name)) name)))
       (let ((kept (condition-case err
                       (agent-ui-keep name hash)
                     (agent-ui-error
@@ -286,7 +298,8 @@ Its file is deleted, the agent that made it told (`agent-ui-discard')."
   (interactive)
   (let ((name (or name (agent-ui-review--name))))
     (when (or (not (called-interactively-p 'any))
-              (y-or-n-p (format "Discard the type %s (its file deleted)? " name)))
+              (y-or-n-p (format "Discard the %s %s (its file deleted)? "
+                                (agent-ui-staged-kind (agent-ui--staged-file name)) name)))
       (agent-ui-discard name)
       (agent-ui-review--close-preview name)
       (agent-ui-review--refresh)
@@ -296,18 +309,22 @@ Its file is deleted, the agent that made it told (`agent-ui-discard')."
 ;; ====== THE CANVAS SAYS SO ======
 
 (defun agent-ui-review--header ()
-  "A canvas's header while types the agent made wait for review (nil else):
+  "A canvas's header while what the agent made waits for review (nil else):
 fitted to its window's width as it's drawn (`agent-ui-review--header-line')."
   (when-let* ((files (agent-ui-staged-files)))
     `(:eval (agent-ui-review--header-line ',(mapcar #'file-name-base files)
-                                          (1- (window-max-chars-per-line nil 'header-line))))))
+                                          (1- (window-max-chars-per-line nil 'header-line))
+                                          ;; "item" for some of each.
+                                          ,(let ((kinds (delete-dups (mapcar #'agent-ui-staged-kind files))))
+                                             (if (cdr kinds) "item" (car kinds)))))))
 
-(defun agent-ui-review--header-line (names width)
-  "The header saying NAMES, the types made by the agent, wait for review.
+(defun agent-ui-review--header-line (names width &optional kind)
+  "The header saying NAMES, made by the agent, wait for review.
+KIND says what they are: \"type\" (the default), \"handler\", \"item\".
 It is WIDTH columns wide: shortened as it must be, their names cut, its
 key kept (it was cut off in a narrow pane)."
   (let* ((key (substitute-command-keys "\\<agent-ui-canvas-mode-map>\\[agent-ui-review]"))
-         (count (format "%d type%s" (length names) (if (cdr names) "s" "")))
+         (count (format "%d %s%s" (length names) (or kind "type") (if (cdr names) "s" "")))
          (list (string-join names ", "))
          (fit (lambda (text hint)
                 (and (<= (+ 1 (string-width text) (string-width hint)) width)
@@ -333,7 +350,8 @@ key kept (it was cut off in a narrow pane)."
 (defun agent-ui-review--staged (name)
   "The agent staged NAME: said, the list and the headers redrawn."
   (agent-ui-review--refresh)
-  (message "Agent UI: the agent made a type, %s; review it with M-x agent-ui-review (R in its canvas): it runs once you keep it" name))
+  (message "Agent UI: the agent made a %s, %s; review it with M-x agent-ui-review (R in its canvas): it runs once you keep it"
+           (agent-ui-staged-kind (agent-ui--staged-file name)) name))
 
 
 

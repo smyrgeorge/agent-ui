@@ -2,7 +2,7 @@
 
 ;;; Commentary:
 
-;; agent-ui-staging.el and review.el: types the agent makes. Staged (checked,
+;; agent-ui-staging.el and review.el: types and handlers the agent makes. Staged (checked,
 ;; written, nothing of it run), refused when wrong (nothing left of it);
 ;; reviewed: listed, previewed (read, not run), kept (compiled, loaded, its
 ;; example drawn: refused when wrong; loaded from its new folder at the next
@@ -12,6 +12,7 @@
 ;;; Code:
 
 (require 'agent-ui-test-helper)
+(require 'agent-ui-handler)
 
 ;; ====== HELPERS ======
 
@@ -42,6 +43,7 @@ after (the tests' forgotten), no window shown, a canvas of its own."
   `(let* ((agent-ui-staging-directory (file-name-as-directory (make-temp-file (agent-ui-test-tmp-file "staged-") t)))
           (agent-ui-kept-directory (file-name-as-directory (make-temp-file (agent-ui-test-tmp-file "kept-") t)))
           (agent-ui--types (copy-hash-table agent-ui--types))
+          (agent-ui-handler--registry (copy-hash-table agent-ui-handler--registry))
           (agent-ui-default-canvas (make-temp-name "staging-"))
           (agent-ui-display-function #'ignore)
           (agent-ui-kept-functions (list (lambda (&rest args) (push args agent-ui-test-aust-kept))))
@@ -118,9 +120,9 @@ review, the agent told why."
 left either way, the types as they were."
   (agent-ui-test-aust
     (should (string-match-p "ends inside a form" (agent-ui-test-aust-refused "(agent-ui-define x \"X.\"")))
-    (should (string-match-p "one type (one agent-ui-define), not 0"
+    (should (string-match-p "one type (one agent-ui-define) or one handler (one agent-ui-define-handler), not 0"
                             (agent-ui-test-aust-refused "(defun agent-ui-x--a () 1)")))
-    (should (string-match-p "one type (one agent-ui-define), not 2"
+    (should (string-match-p "one type (one agent-ui-define) or one handler (one agent-ui-define-handler), not 2"
                             (agent-ui-test-aust-refused "(agent-ui-define a \"A.\" :text #'ignore) (agent-ui-define b \"B.\" :text #'ignore)")))
     (should (string-match-p "only definitions belong in a type's code, not (setq foo 1)"
                             (agent-ui-test-aust-refused "(setq foo 1) (agent-ui-define x \"X.\" :text #'ignore)")))
@@ -242,6 +244,145 @@ discarded: told too (doom-ht6.127)."
     (agent-ui-discard 'meter)
     (should (equal (car agent-ui-test-aust-told)
                    '(meter "Agent UI: the user discarded your type meter." "Other")))))
+
+;; ====== A HANDLER ======
+
+(defvar agent-ui-test-aust-ran nil "What the handler spin did, the latest first.")
+
+(defconst agent-ui-test-aust-spin
+  "(defvar agent-ui-spin--loaded (push 'loaded agent-ui-test-aust-ran))
+(agent-ui-define-handler spin
+  \"Spin of the knot.\"
+  (lambda (value component) (push (list value (plist-get component :id)) agent-ui-test-aust-ran)))
+"
+  "A right handler's code.")
+
+(ert-deftest agent-ui-staging/a-handler-staged-and-kept ()
+  "A handler's code: staged, nothing of it run, the component naming it
+saying it isn't defined, its button calling nothing; kept: loaded, not
+called, in the kept folder, the agent told, what names it drawn again;
+loaded at each start."
+  (agent-ui-test-aust
+    (let* ((agent-ui-test-aust-ran nil)
+           (reply (agent-ui-stage agent-ui-test-aust-spin "S"))
+           (file (expand-file-name "spin.el" agent-ui-staging-directory)))
+      (should (equal (plist-get reply :handler) "spin"))
+      (should-not (plist-member reply :type))
+      (should (equal (plist-get reply :status) "waiting"))
+      (should (string-match-p "isn't defined until then" (plist-get reply :note)))
+      (should (equal (agent-ui-staged-files) (list file)))
+      (should (equal (agent-ui-staged-kind file) "handler"))
+      (should (string-prefix-p ";;; spin.el --- Agent UI handler spin, made by the agent -*- lexical-binding: t; -*-"
+                               (with-temp-buffer (insert-file-contents file) (buffer-string))))
+      (agent-ui-show '(:id "t" :type "text" :text "x" :actions ((:label "Spin" :handler "spin" :value 3))))
+      (with-current-buffer (agent-ui-canvas)
+        (cl-flet ((press ()
+                    (agent-ui--flush)
+                    (goto-char (point-min))
+                    (search-forward "⏵ Spin")
+                    (goto-char (match-beginning 0))
+                    (agent-ui-button-press)))
+          (press)
+          (should (string-search "⚠ Handler spin isn't defined" (buffer-string)))
+          (should-not agent-ui-test-aust-ran)
+          (let ((kept (agent-ui-keep 'spin)))
+            (should (equal (plist-get kept :file) (expand-file-name "spin.el" agent-ui-kept-directory)))
+            (should-not (plist-member kept :preview))
+            (should (equal (plist-get kept :warnings) nil)))
+          ;; Loaded, not called.
+          (should (equal agent-ui-test-aust-ran '(loaded)))
+          (should-not (agent-ui-staged-files))
+          (should (equal (mapcar #'car agent-ui-test-aust-kept) '(spin)))
+          (should (equal (nth 2 (car agent-ui-test-aust-told)) "S"))
+          (should (string-match-p "\\`Agent UI: the user kept your handler spin: it's loaded"
+                                  (nth 1 (car agent-ui-test-aust-told))))
+          (press)
+          (should-not (string-search "⚠" (buffer-string)))
+          (should (equal (car agent-ui-test-aust-ran) '(3 "t")))
+          ;; At the next start.
+          (agent-ui-undefine-handler 'spin)
+          (makunbound 'agent-ui-spin--loaded)
+          (agent-ui-load-kept)
+          (should (agent-ui-handler-p 'spin))
+          (should (equal (car agent-ui-test-aust-ran) 'loaded)))))
+    (makunbound 'agent-ui-spin--loaded)))
+
+(ert-deftest agent-ui-staging/a-handler-discarded ()
+  "Discarded: its file deleted, nothing of it run, the agent told."
+  (agent-ui-test-aust
+    (let ((agent-ui-test-aust-ran nil))
+      (agent-ui-stage agent-ui-test-aust-spin "S")
+      (agent-ui-discard 'spin)
+      (should-not (agent-ui-staged-files))
+      (should-not (agent-ui-handler-p 'spin))
+      (should-not agent-ui-test-aust-ran)
+      (should (equal (car agent-ui-test-aust-told)
+                     '(spin "Agent UI: the user discarded your handler spin." "S"))))))
+
+(ert-deftest agent-ui-staging/a-wrong-handler-refused ()
+  "A handler's code held to what a type's is; a name a type or a handler
+has, refused, as it's staged and as it's kept."
+  (agent-ui-test-aust
+    (cl-flet ((refused (why code) (should (string-match-p why (agent-ui-test-aust-refused code)))))
+      (refused "not 2" "(agent-ui-define-handler a \"A.\" #'ignore) (agent-ui-define b \"B.\" :text #'ignore)")
+      (refused "a handler's name is a symbol" "(agent-ui-define-handler \"a\" \"A.\" #'ignore)")
+      (refused "a handler is (agent-ui-define-handler a " "(agent-ui-define-handler a #'ignore)")
+      (refused "a handler is (agent-ui-define-handler a " "(agent-ui-define-handler a \"A.\")")
+      (refused "only definitions belong in a handler's code, not (setq foo 1)"
+               "(setq foo 1) (agent-ui-define-handler a \"A.\" #'ignore)")
+      (refused "a handler's definitions are named agent-ui-a-"
+               "(defun mine () 1) (agent-ui-define-handler a \"A.\" #'ignore)")
+      (refused "a handler may require only" "(require 'url) (agent-ui-define-handler a \"A.\" #'ignore)")
+      (refused "gauge is a type already" "(agent-ui-define-handler gauge \"G.\" #'ignore)")
+      (agent-ui-define-handler dial "The user's." #'ignore)
+      (refused "dial is a handler already" agent-ui-test-aust-dial)
+      (refused "dial is a handler already" "(agent-ui-define-handler dial \"D.\" #'ignore)"))
+    (agent-ui-undefine-handler 'dial)
+    ;; Defined by the user since it was staged: theirs stays.
+    (agent-ui-stage "(agent-ui-define-handler late \"Late.\" #'ignore)")
+    (agent-ui-define-handler late "The user's." #'identity)
+    (should (string-match-p "keep: late is a handler already"
+                            (agent-ui-error-message (should-error (agent-ui-keep 'late) :type 'agent-ui-error))))
+    (should (eq (cdr (agent-ui-handler--find "late")) #'identity))
+    (agent-ui-undefine-handler 'late)
+    (agent-ui-discard 'late)
+    ;; Loaded, it isn't a function: not kept, not defined.
+    (agent-ui-stage "(agent-ui-define-handler three \"Three.\" 3)")
+    (should (string-match-p "isn't a function"
+                            (agent-ui-error-message (should-error (agent-ui-keep 'three) :type 'agent-ui-error))))
+    (should-not (agent-ui-handler-p 'three))
+    (should (string-match-p "tried to keep your handler three, but" (nth 1 (car agent-ui-test-aust-told))))
+    (should (agent-ui-staged-p 'three))))
+
+(ert-deftest agent-ui-staging/a-handler-reviewed ()
+  "In the review's list its kind, in its preview its doc and its code alone,
+nothing of it run; kept from there.  A canvas's header says what waits."
+  (agent-ui-test-aust
+    (let ((agent-ui-test-aust-ran nil))
+      (agent-ui-show '(:id "t" :type "text" :text "x"))
+      (agent-ui-stage agent-ui-test-aust-spin)
+      (with-current-buffer (agent-ui-canvas)
+        (should (string-match-p "1 handler made by the agent to review: spin" (agent-ui-test-aust-header)))
+        (agent-ui-stage agent-ui-test-aust-dial)
+        (should (string-match-p "2 items made by the agent to review: " (agent-ui-test-aust-header))))
+      (save-window-excursion
+        (agent-ui-review)
+        (with-current-buffer agent-ui-review-buffer
+          (should (equal (sort (mapcar (lambda (e) (list (aref (cadr e) 0) (aref (cadr e) 1) (aref (cadr e) 3)))
+                                       tabulated-list-entries)
+                               (lambda (a b) (string< (car a) (car b))))
+                         '(("dial" "type" "A dial: VALUE percent.") ("spin" "handler" "Spin of the knot.")))))
+        (with-current-buffer (agent-ui-review-preview 'spin)
+          (should (equal (buffer-name) "Agent UI handler: spin"))
+          (let ((text (buffer-substring-no-properties (point-min) (point-max))))
+            (should (string-prefix-p "spin, made by the agent\nSpin of the knot.\n\nA handler: " text))
+            (should (string-search "(agent-ui-define-handler spin" text))
+            (should-not (string-match-p "^Properties\\|^Its example" text))))
+        (should-not agent-ui-test-aust-ran)
+        (agent-ui-review-keep 'spin))
+      (should (agent-ui-handler-p 'spin))
+      (should (equal agent-ui-test-aust-ran '(loaded))))
+    (makunbound 'agent-ui-spin--loaded)))
 
 ;; ====== THE REVIEW ======
 
@@ -412,6 +553,15 @@ names cut, its key (R) kept, never wider than the window (74 columns in a
       (should (string-match-p "value must be from 0 to 100"
                               (agent-ui-error-message
                                (should-error (agent-ui-check "dial" '(:value 140)) :type 'agent-ui-error)))))))
+
+(ert-deftest agent-ui-staging/the-skills-handler-right ()
+  "The skill's example of a handler: staged and kept as the agent would."
+  (agent-ui-test-aust
+    (let ((skill (agent-ui-test-agent-ui-skill "references/custom-types.md")))
+      (should (string-match "```elisp\n\\(;;; knot-spin\\(?:.\\|\n\\)*?\\)```" skill))
+      (should (equal (plist-get (agent-ui-stage (match-string 1 skill)) :handler) "knot-spin"))
+      (agent-ui-keep 'knot-spin)
+      (should (agent-ui-handler-p 'knot-spin)))))
 
 (ert-deftest agent-ui-staging/a-comment-after-the-last-form ()
   "A comment after a type's last form is a comment (it was read as one more
