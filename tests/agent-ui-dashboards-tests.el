@@ -1253,6 +1253,55 @@ trusted: sent to that session, as it says (doom-ht6.124)."
                   (kill-buffer canvas)))
             (kill-buffer session)))))))
 
+;; doom-dzvr
+(ert-deftest agent-ui-dashboards/reloaded-untrusted-holds-its-prompts ()
+  "A trusted dashboard whose file changed, read again (r) and refused: its
+new :ui is a file's nobody let run, its buttons (a panel's child's too)
+hold their prompts again, and say so.  Let run: they send as they say."
+  (agent-ui-test-aud
+      '(("act" . "(agent-ui-dashboard :ui (:type \"panel\" :id \"p\" :children ((:type \"text\" :id \"t\" :text \"x\" :actions ((:label \"Go\" :prompt \"go\" :submit t))))) :fetch #'ignore)\n"))
+    (let* ((agent-ui-trust-file (expand-file-name "trusted.eld" (make-temp-file "trust-" t)))
+           (agent-ui-dashboard-allow-function #'agent-ui-dashboards--allowed-p)
+           (file (agent-ui-dashboard-file "act" root))
+           (session (generate-new-buffer "Claude Agent @ act"))
+           (answers nil) (inserted nil))
+      (with-current-buffer session (setq default-directory root))
+      (agent-ui-dashboard-trust file)
+      (cl-letf (((symbol-function 'agent-ui--sessions) (lambda () (list session)))
+                ((symbol-function 'agent-shell-cwd) (lambda () default-directory))
+                ((symbol-function 'agent-shell-insert)
+                 (lambda (&rest args) (push (plist-get args :submit) inserted)))
+                ((symbol-function 'read-multiple-choice) (lambda (&rest _) (list (pop answers)))))
+        (cl-flet ((press ()
+                    (agent-ui--flush)
+                    (goto-char (point-min))
+                    (search-forward "⏵ Go")
+                    (goto-char (match-beginning 0))
+                    (prog1 (get-text-property (point) 'help-echo)
+                      (agent-ui-button-press))))
+          (save-window-excursion
+            (let ((canvas (agent-ui-open-dashboard "act" root)))
+              (unwind-protect
+                  (with-current-buffer canvas
+                    (should (equal (press) "RET: send \"go\""))
+                    (should (equal inserted '(t)))
+                    (with-temp-buffer
+                      (insert-file-contents file)
+                      (goto-char (point-max))
+                      (insert ";; changed\n")
+                      (write-region nil nil file nil 'silent))
+                    (setq answers (list ?n))
+                    (agent-ui-dashboard-reload)
+                    (should agent-ui-actions-held)
+                    (should (equal (press) "RET: put into the prompt \"go\""))
+                    (should (equal inserted '(nil t)))
+                    (setq answers (list ?y))
+                    (agent-ui-dashboard-reload)
+                    (should (equal (press) "RET: send \"go\""))
+                    (should (equal inserted '(t nil t))))
+                (kill-buffer canvas)
+                (kill-buffer session)))))))))
+
 (ert-deftest agent-ui-dashboards/its-buttons-never-to-a-session-above-it ()
   "A dashboard's button: to the latest session working in its project, at its
 root or under it; never to one working above it (~), none then: said

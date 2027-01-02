@@ -904,6 +904,15 @@ an error of it kept and said.  Non-nil if it went well."
   "Non-nil if DASHBOARD's canvas buffer is live."
   (buffer-live-p (agent-ui-dashboards--canvas dashboard)))
 
+(defun agent-ui-dashboards--hold (dashboard held)
+  "Have DASHBOARD's canvas hold its buttons back if HELD, else not.
+See `agent-ui-actions-held'.  Changed: its components drawn anew, what
+their buttons say they do with it."
+  (with-current-buffer (agent-ui-dashboards--canvas dashboard)
+    (unless (eq held agent-ui-actions-held)
+      (setq agent-ui-actions-held held)
+      (maphash (lambda (_ entry) (agent-ui--redraw-anew entry)) agent-ui--entries))))
+
 (defun agent-ui-dashboards--start (dashboard form &optional unasked)
   "DASHBOARD's code started, if it has some and it's allowed.
 FORM (its file's) evaluated, its :ui drawn again with its sources, :start,
@@ -917,11 +926,7 @@ asked; to be, it waits, said on it, until they select it."
   ;; project is trusted (else only put them into the prompt).
   (when (and (agent-ui-dashboards--live-p dashboard)
              (not (agent-ui-dashboards--code-p form (agent-ui-dashboards--ui dashboard))))
-    (with-current-buffer (agent-ui-dashboards--canvas dashboard)
-      (let ((held (not (agent-ui-dashboards--trusted-p dashboard))))
-        (unless (eq held agent-ui-actions-held)
-          (setq agent-ui-actions-held held)
-          (agent-ui--dirty-all)))))
+    (agent-ui-dashboards--hold dashboard (not (agent-ui-dashboards--trusted-p dashboard))))
   (when (and (agent-ui-dashboards--live-p dashboard)
              (agent-ui-dashboards--code-p form (agent-ui-dashboards--ui dashboard))
              (or (let ((agent-ui-dashboard-may-ask (and agent-ui-dashboard-may-ask (not unasked))))
@@ -937,8 +942,7 @@ asked; to be, it waits, said on it, until they select it."
              (agent-ui-dashboards--live-p dashboard))
     (agent-ui-dashboards--well dashboard "its code")
     ;; Let run: trusted, its buttons as they say.
-    (with-current-buffer (agent-ui-dashboards--canvas dashboard)
-      (setq agent-ui-actions-held nil))
+    (agent-ui-dashboards--hold dashboard nil)
     (let ((script (condition-case err
                       (let ((default-directory (agent-ui-dashboards--root dashboard)))
                         (eval form t))
@@ -1098,6 +1102,9 @@ it, it goes on as it was."
                 (agent-ui-dashboards--errors dashboard) nil
                 (agent-ui-dashboards--titles dashboard) nil
                 (agent-ui-dashboards--stale dashboard) nil)
+          ;; Another file's buttons now: held, as when it opens, until its
+          ;; start says it's trusted.
+          (agent-ui-dashboards--hold dashboard t)
           ;; Drawn first, the others removed after: never empty (an empty
           ;; canvas closes its pane).
           (agent-ui-dashboards--draw dashboard (agent-ui-persist--without-sources ui))

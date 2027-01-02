@@ -1336,6 +1336,15 @@ But BUT, an entry or a section drawn now, unless it's to be already."
                    (mapcar #'agent-ui--section-name (remq but agent-ui--sections))))
   (agent-ui--dirty (seq-remove (lambda (id) (eq (gethash id agent-ui--entries) but)) agent-ui--order)))
 
+(defun agent-ui--redraw-anew (entry)
+  "Redraw ENTRY of the current canvas soon, nothing of it as last drawn.
+For what its drawing says besides its component (its canvas's buttons
+held or not): its plist unchanged, a panel drawn again took a child from
+its memo, and an append edited its drawing in place."
+  (setf (agent-ui--entry-memo entry) nil
+        (agent-ui--entry-drawn entry) nil)
+  (agent-ui--dirty (list (agent-ui--entry-id entry))))
+
 (defun agent-ui--redraw-showing (shows-p)
   "Redraw soon the components SHOWS-P holds for, in every canvas.
 SHOWS-P is called with a component, then with those inside it (a
