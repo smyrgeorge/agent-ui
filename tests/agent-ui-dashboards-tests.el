@@ -1302,6 +1302,154 @@ hold their prompts again, and say so.  Let run: they send as they say."
                 (kill-buffer canvas)
                 (kill-buffer session)))))))))
 
+(defvar agent-ui-test-aud-spun nil
+  "What the test dashboards' handlers were called with, the latest first.")
+
+(defconst agent-ui-test-aud-knot
+  "(agent-ui-dashboard
+ :ui (:type \"panel\" :id \"p\"
+      :children ((:type \"slider\" :id \"s\" :min 0 :max 9 :value 1 :handler \"spin\")
+                 (:type \"text\" :id \"t\" :text \"x\" :actions ((:label \"Go\" :handler \"theirs\" :value 7)
+                                                              (:label \"Ask\" :prompt \"ask\" :submit t)))))
+ :handlers ((spin (lambda (value component)
+                    (push (list value (plist-get component :id) default-directory) agent-ui-test-aud-spun)))))
+"
+  "A dashboard whose slider calls a handler of its own, a button the user's.")
+
+(defmacro agent-ui-test-aud-knot (&rest body)
+  "BODY in a project with the dashboard knot, `file'; the user's handlers spin
+and theirs defined; asked for the project's trust, `answers'."
+  (declare (indent 0))
+  `(progn
+     (require 'agent-ui-handler)
+     (agent-ui-test-aud (list (cons "knot" agent-ui-test-aud-knot))
+       (let* ((agent-ui-trust-file (expand-file-name "trusted.eld" (make-temp-file "trust-" t)))
+              (agent-ui-dashboard-allow-function #'agent-ui-dashboards--allowed-p)
+              (agent-ui-handler--registry (make-hash-table :test #'equal))
+              (agent-ui-test-aud-spun nil)
+              (file (agent-ui-dashboard-file "knot" root))
+              (answers nil))
+         (ignore file)
+         (agent-ui-define-handler spin "The user's." (lambda (_v _c) (push 'global agent-ui-test-aud-spun)))
+         (agent-ui-define-handler theirs "The user's." (lambda (v _c) (push (list 'theirs v) agent-ui-test-aud-spun)))
+         (cl-letf (((symbol-function 'read-multiple-choice) (lambda (&rest _) (list (or (pop answers) ?n)))))
+           (save-window-excursion ,@body))))))
+
+(defun agent-ui-test-aud-go ()
+  "Press the button Go of the current canvas: its hover text."
+  (agent-ui--flush)
+  (goto-char (point-min))
+  (search-forward "⏵ Go")
+  (goto-char (match-beginning 0))
+  (prog1 (get-text-property (point) 'help-echo)
+    (agent-ui-button-press)))
+
+(defun agent-ui-test-aud-move ()
+  "Move the slider s of the current canvas a step right."
+  (agent-ui--flush)
+  (goto-char (agent-ui--component-start (current-buffer) "s"))
+  (search-forward "●")
+  (agent-ui-slider-right))
+
+;; doom-dzvr
+(ert-deftest agent-ui-dashboards/its-handlers-its-own ()
+  "A trusted dashboard's :handlers: called by its slider, before the user's so
+named, in the project's folder; the user's others too.  On no other
+canvas; gone once it's closed, a call waiting with it."
+  (agent-ui-test-aud-knot
+    (agent-ui-dashboard-trust file)
+    (let ((canvas (agent-ui-open-dashboard "knot" root)))
+      (unwind-protect
+          (progn
+            (with-current-buffer canvas
+              (should-not agent-ui-actions-held)
+              (agent-ui--flush)
+              (should-not (string-search "⚠" (buffer-string)))
+              (let ((default-directory "/")) (agent-ui-test-aud-move))
+              (should (equal agent-ui-test-aud-spun (list (list 2 "s" root))))
+              (should (equal (agent-ui-test-aud-go) "RET: call the handler theirs with 7 (The user's.)"))
+              (should (equal (car agent-ui-test-aud-spun) '(theirs 7)))
+              (agent-ui-test-aud-move))
+            (kill-buffer canvas)
+            (agent-ui-test-sleep 0.3)
+            (should (= (length agent-ui-test-aud-spun) 2))
+            ;; Another canvas's \"spin\" is the user's.
+            (with-temp-buffer
+              (agent-ui-canvas-mode)
+              (should (equal (agent-ui-handler--find "spin")
+                             (cons nil (cdr (gethash "spin" agent-ui-handler--registry)))))))
+        (when (buffer-live-p canvas) (kill-buffer canvas))))))
+
+(ert-deftest agent-ui-dashboards/untrusted-no-handler-called ()
+  "A dashboard nobody trusted calls no handler, its own or the user's, and
+says why; one with only a button naming the user's too (no code of its
+own, nobody asked)."
+  (agent-ui-test-aud-knot
+    (with-temp-file (expand-file-name "plain.el" (file-name-directory file))
+      (insert "(agent-ui-dashboard :ui (:type \"text\" :id \"t\" :text \"x\" :actions ((:label \"Go\" :handler \"theirs\" :value 7))))\n"))
+    (let ((canvas (agent-ui-open-dashboard "knot" root)))
+      (unwind-protect
+          (with-current-buffer canvas
+            (should agent-ui-actions-held)
+            (agent-ui-test-aud-move)
+            (should (equal (agent-ui-test-aud-go) "RET: the handler theirs isn't called: this dashboard isn't trusted"))
+            (agent-ui--flush)
+            (should (string-search "⚠ Handler spin isn't called: this dashboard isn't trusted" (buffer-string)))
+            (should (string-search "⚠ Handler theirs isn't called: this dashboard isn't trusted" (buffer-string)))
+            (should-not agent-ui-test-aud-spun))
+        (kill-buffer canvas)))
+    (let ((canvas (agent-ui-open-dashboard "plain" root)))
+      (unwind-protect
+          (with-current-buffer canvas
+            (agent-ui-test-aud-go)
+            (should (string-search "⚠ Handler theirs isn't called" (buffer-string)))
+            (should-not agent-ui-test-aud-spun))
+        (kill-buffer canvas)))))
+
+(ert-deftest agent-ui-dashboards/reloaded-untrusted-calls-no-handler ()
+  "A trusted dashboard whose file changed, read again and refused: its
+handlers gone, the user's not called, a call waiting neither.  Let run:
+called again."
+  (agent-ui-test-aud-knot
+    (agent-ui-dashboard-trust file)
+    (let ((canvas (agent-ui-open-dashboard "knot" root)))
+      (unwind-protect
+          (with-current-buffer canvas
+            (agent-ui-test-aud-move)
+            (agent-ui-test-aud-move)
+            (should (= (length agent-ui-test-aud-spun) 1))
+            (with-temp-buffer
+              (insert-file-contents file)
+              (goto-char (point-max))
+              (insert ";; changed\n")
+              (write-region nil nil file nil 'silent))
+            (setq answers (list ?n))
+            (agent-ui-dashboard-reload)
+            (should agent-ui-actions-held)
+            (should-not agent-ui-own-handlers)
+            (agent-ui-test-aud-move)
+            (agent-ui-test-aud-go)
+            (agent-ui-test-sleep 0.3)
+            (should (string-search "⚠ Handler spin isn't called" (buffer-string)))
+            (should (= (length agent-ui-test-aud-spun) 1))
+            (setq answers (list ?y))
+            (agent-ui-dashboard-reload)
+            (agent-ui-test-aud-move)
+            (should-not (string-search "⚠" (buffer-string)))
+            (should (= (length agent-ui-test-aud-spun) 2)))
+        (kill-buffer canvas)))))
+
+(ert-deftest agent-ui-dashboards/wrong-handlers ()
+  "A :handlers that isn't ((NAME FUNCTION)...), refused as it's read.  Alone,
+they're code: the user is asked."
+  (pcase-dolist (`(,handlers . ,why) '(("spin" . "its handlers are ((NAME ")
+                                       ("((spin))" . "a handler is (NAME (lambda ")
+                                       ("((\"spin\" #'ignore))" . "a handler is (NAME (lambda ")
+                                       ("((Spin #'ignore))" . "a handler is (NAME (lambda ")
+                                       ("((a #'ignore) (a #'ignore))" . "its handler a is there twice")))
+    (should (string-search why (agent-ui-test-aud-error (agent-ui-test-aud-dashboard (concat ":handlers " handlers))))))
+  (should (agent-ui-dashboards--code-p '(agent-ui-dashboard :handlers ((a #'ignore))) '(:type "text"))))
+
 (ert-deftest agent-ui-dashboards/its-buttons-never-to-a-session-above-it ()
   "A dashboard's button: to the latest session working in its project, at its
 root or under it; never to one working above it (~), none then: said

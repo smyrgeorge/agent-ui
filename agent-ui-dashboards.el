@@ -40,8 +40,10 @@
 ;; :ui is what it shows, a component (usually a panel of components) with its
 ;; data left out: read as it is, never evaluated, so it's drawn before its
 ;; code is trusted.  :every, :fetch, :start and :stop are its script, which
-;; fills it.  The UI and its code in one file: ids defined and used in one
-;; place.  `agent-ui-dashboard-check' checks a file as the agent writes it.
+;; fills it; :handlers, the functions its sliders and actions call by name
+;; (agent-ui-handler.el), its own: no other canvas's.  The UI and its code in
+;; one file: ids defined and used in one place.  `agent-ui-dashboard-check'
+;; checks a file as the agent writes it.
 
 ;;; Code:
 
@@ -68,7 +70,7 @@
 (defconst agent-ui-dashboard-version 1
   "The dashboard files this Agent UI reads: their :version.")
 
-(defconst agent-ui-dashboards--keys '(:version :ui :every :fetch :start :stop)
+(defconst agent-ui-dashboards--keys '(:version :ui :every :fetch :start :stop :handlers)
   "What a dashboard's form has.")
 
 (defvar agent-ui-dashboard-name-function #'agent-ui-dashboard-default-canvas-name
@@ -96,13 +98,20 @@ Never in a dashboard's script (it runs every so often, in the user's Emacs).
 (defmacro agent-ui-dashboard (&rest props)
   "A project dashboard (see the top of this file).
 PROPS has its :ui as it is (data, not evaluated), the others evaluated
-\(:fetch a function...)."
+\(:fetch a function...); its :handlers, ((NAME FUNCTION)...), their
+functions alone: ((\"NAME\" . FUNCTION)...)."
   (cl-loop for (key _) on props by #'cddr
            unless (memq key agent-ui-dashboards--keys)
            do (error "Agent UI: agent-ui-dashboard has %S: it has %s" key
                      (mapconcat (lambda (k) (substring (symbol-name k) 1)) agent-ui-dashboards--keys ", ")))
   `(list ,@(cl-loop for (key value) on props by #'cddr
-                    append (list key (if (eq key :ui) (list 'quote value) value)))))
+                    append (list key (pcase key
+                                       (:ui (list 'quote value))
+                                       (:handlers
+                                        `(list ,@(mapcar (pcase-lambda (`(,name ,function))
+                                                           `(cons ,(symbol-name name) ,function))
+                                                         value)))
+                                       (_ value))))))
 
 ;; ====== A PROJECT'S DASHBOARDS ======
 
@@ -210,6 +219,22 @@ its own, its functions run as it's checked and drawn; #[...] a function;
                       what (if (string-match-p "\\`[aeiou]" (symbol-name (type-of value))) "n" "")
                       (type-of value))))))
 
+(defun agent-ui-dashboards--check-handlers (handlers what)
+  "Signal an error for WHAT unless HANDLERS is a dashboard's :handlers.
+It is ((NAME FUNCTION)...), each NAME once: read, FUNCTION's form not
+evaluated."
+  (unless (proper-list-p handlers)
+    (agent-ui--fail "%s: its handlers are ((NAME (lambda (value component) ...)) ...)" what))
+  (let ((names nil))
+    (dolist (handler handlers)
+      (unless (and (proper-list-p handler) (= (length handler) 2)
+                   (symbolp (car handler)) (agent-ui--handler-name-p (symbol-name (car handler))))
+        (agent-ui--fail "%s: a handler is (NAME (lambda (value component) ...)), NAME a symbol of a-z, 0-9 and -, not %s"
+                        what (truncate-string-to-width (format "%S" handler) 50 nil nil "…")))
+      (when (memq (car handler) names)
+        (agent-ui--fail "%s: its handler %s is there twice" what (car handler)))
+      (push (car handler) names))))
+
 (defun agent-ui-dashboard-read (file)
   "FILE, a dashboard's (see the top of this file), read, never evaluated.
 The value is a plist, :name (its file's), :file, :ui (its component, right
@@ -241,6 +266,7 @@ what's wrong with it."
       (unless (or (null every) (and (numberp every) (> every 0)))
         (agent-ui--fail "%s: every is how many seconds between fetches, a number above 0, not %s"
                         what (agent-ui--show-value every))))
+    (agent-ui-dashboards--check-handlers (plist-get props :handlers) what)
     (let ((ui (plist-get props :ui)))
       (agent-ui-dashboards--data ui (format "%s: its :ui" what))
       (unless (agent-ui--plist-p ui)
@@ -328,6 +354,7 @@ Returns (:ok t :dashboard NAME :file FILE :type TYPE :every N :warnings [...]
                     "compiling runs its macros, and its code isn't trusted yet: compiled once the user lets it run")))))
 
 (declare-function agent-ui--byte-compile "agent-ui-staging")
+(declare-function agent-ui-handler-forget-calls "agent-ui-handler" ())
 (declare-function agent-ui-pdf-unique-file "agent-ui-snapshot")
 
 ;; ====== OPENING ONE ======
@@ -771,7 +798,7 @@ asked), a yes for the file lets nothing run, remembers nothing."
 (defun agent-ui-dashboards--code-p (form ui)
   "Whether a dashboard has code to run.
 The dashboard's FORM and UI: a script, or a source in its components."
-  (or (cl-some (lambda (key) (plist-get (cdr form) key)) '(:fetch :start :stop))
+  (or (cl-some (lambda (key) (plist-get (cdr form) key)) '(:fetch :start :stop :handlers))
       (let ((found nil))
         (cl-labels ((walk (e)
                       (when (agent-ui--plist-p e)
@@ -913,6 +940,13 @@ their buttons say they do with it."
       (setq agent-ui-actions-held held)
       (maphash (lambda (_ entry) (agent-ui--redraw-anew entry)) agent-ui--entries))))
 
+(defun agent-ui-dashboards--flush (dashboard)
+  "Draw now what changed of DASHBOARD's canvas.
+Opened trusted, it never shows that its handlers aren't called: drawn so
+first, held until its start says."
+  (with-current-buffer (agent-ui-dashboards--canvas dashboard)
+    (agent-ui--flush)))
+
 (defun agent-ui-dashboards--start (dashboard form &optional unasked)
   "DASHBOARD's code started, if it has some and it's allowed.
 FORM (its file's) evaluated, its :ui drawn again with its sources, :start,
@@ -926,7 +960,8 @@ asked; to be, it waits, said on it, until they select it."
   ;; project is trusted (else only put them into the prompt).
   (when (and (agent-ui-dashboards--live-p dashboard)
              (not (agent-ui-dashboards--code-p form (agent-ui-dashboards--ui dashboard))))
-    (agent-ui-dashboards--hold dashboard (not (agent-ui-dashboards--trusted-p dashboard))))
+    (agent-ui-dashboards--hold dashboard (not (agent-ui-dashboards--trusted-p dashboard)))
+    (agent-ui-dashboards--flush dashboard))
   (when (and (agent-ui-dashboards--live-p dashboard)
              (agent-ui-dashboards--code-p form (agent-ui-dashboards--ui dashboard))
              (or (let ((agent-ui-dashboard-may-ask (and agent-ui-dashboard-may-ask (not unasked))))
@@ -948,9 +983,13 @@ asked; to be, it waits, said on it, until they select it."
                         (eval form t))
                     (error (agent-ui-dashboards--failed dashboard "its code" err)))))
       (setf (agent-ui-dashboards--script dashboard) script)
+      ;; Before it's drawn: what it names is there.
+      (with-current-buffer (agent-ui-dashboards--canvas dashboard)
+        (setq agent-ui-own-handlers (cons (agent-ui-dashboards--root dashboard) (plist-get script :handlers))))
       (condition-case err
           (agent-ui-dashboards--draw dashboard (agent-ui-dashboards--ui dashboard))
         (error (agent-ui-dashboards--failed dashboard "its :ui" err)))
+      (agent-ui-dashboards--flush dashboard)
       (when script
         (agent-ui-dashboards--call dashboard :start)
         (agent-ui-dashboards--fetch dashboard)
@@ -1076,7 +1115,13 @@ once Emacs waits for the next command, `this-command' nil)."
   (clrhash (agent-ui-dashboards--loaded dashboard))
   (when (agent-ui-dashboards--script dashboard)
     (agent-ui-dashboards--call dashboard :stop)
-    (setf (agent-ui-dashboards--script dashboard) nil)))
+    (setf (agent-ui-dashboards--script dashboard) nil))
+  ;; Its handlers gone with it, and the calls waiting.
+  (when (agent-ui-dashboards--live-p dashboard)
+    (with-current-buffer (agent-ui-dashboards--canvas dashboard)
+      (setq agent-ui-own-handlers nil)
+      (when (fboundp 'agent-ui-handler-forget-calls)
+        (agent-ui-handler-forget-calls)))))
 
 (defun agent-ui-dashboards--closed ()
   "A dashboard's canvas closes (`kill-buffer-hook'): its script stopped."

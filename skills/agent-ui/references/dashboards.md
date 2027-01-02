@@ -28,6 +28,9 @@ One form, `agent-ui-dashboard`:
   its code. So data only: strings, numbers, symbols, lists and vectors (no `#s(...)`, `#[...]` or `#("..." ...)`).
 - `:every`: seconds between fetches (a number); none: fetched once, when it opens.
 - `:fetch`: a function of the dashboard, filling it; `:start` and `:stop`: run when it opens and closes.
+- `:handlers`: functions its sliders and buttons (`actions`) call by name, its own, called in the project's root:
+  `((knot-spin (lambda (value component) ...)) ...)`, named by `:handler "knot-spin"` in its `:ui` (an action's with a
+  `:value`, no `:prompt`). They're its code: none is called before the user trusts it, and each component says so.
 - `:version`: 1.
 
 ## Its code
