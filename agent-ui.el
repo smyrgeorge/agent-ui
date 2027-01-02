@@ -94,6 +94,8 @@
 (autoload 'agent-ui-define "agent-ui-core" nil nil 'macro)
 ;; Handlers, what a slider and actions call (docs/custom-types.md).
 (autoload 'agent-ui-define-handler "agent-ui-handler" nil nil 'macro)
+;; What it expands to: all a compiled file defining one calls.
+(autoload 'agent-ui--register-handler "agent-ui-handler")
 (autoload 'agent-ui-undefine-handler "agent-ui-handler")
 ;; Loaded when first used, their parts with them: the doctor (loading
 ;; nothing else, there when the rest fails to load), bugs, the types the

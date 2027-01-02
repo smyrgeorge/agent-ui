@@ -58,6 +58,27 @@ refused."
     (should-error (agent-ui--register-handler 'k nil #'ignore) :type 'agent-ui-error)
     (should-error (agent-ui--register-handler 'k "K." 3) :type 'agent-ui-error)))
 
+(ert-deftest agent-ui-handler/defined-by-a-compiled-file ()
+  "A compiled file defining one (an init file, a package) loads, and defines
+it: its macro expanded already, agent-ui-handler.el isn't loaded before.  In
+a fresh Emacs, as it's loaded here."
+  (let* ((dir (make-temp-file (agent-ui-test-tmp-file "handler-") t))
+         (file (expand-file-name "init.el" dir))
+         (byte-compile-verbose nil)
+         (inhibit-message t))
+    (unwind-protect
+        (progn
+          (with-temp-file file
+            (insert ";;; -*- lexical-binding: t; -*-\n(require 'agent-ui)\n"
+                    "(agent-ui-define-handler knot \"Spin of the knot.\" (lambda (value _component) value))\n"))
+          (should (eq (byte-compile-file file) t))
+          (should (equal (agent-ui-test-fresh
+                          `(let ((before (featurep 'agent-ui-handler)))
+                             (load ,(concat file "c") nil t t)
+                             (list before (agent-ui-handler-p 'knot))))
+                         '(nil t))))
+      (delete-directory dir t))))
+
 (ert-deftest agent-ui-handler/a-name-never-code ()
   "A handler that isn't a name is refused, on a slider, an action, and an
 action of a panel's child."
