@@ -217,13 +217,13 @@ drawn.  A list of (PROPERTY VALUE)."
          (agent-ui--fail "%s" (string-replace "key must be" "sort must be" (agent-ui-error-message err))))))
     (when-let* ((actions (plist-get props :row-actions)))
       (condition-case err
-          (agent-ui-check-actions actions)
+          (agent-ui-check-actions actions t)
         (agent-ui-error (agent-ui--fail "table: row-%s" (agent-ui-error-message err)))))
     (when-let* ((open (plist-get props :row-open)))
       (unless (agent-ui--plist-p open)
         (agent-ui--fail "table: row-open is {\"prompt\": ..., \"submit\": ..., \"help\": ...}"))
       (condition-case err
-          (agent-ui-check-actions (list (append (list :label "open") open)))
+          (agent-ui-check-actions (list (append (list :label "open") open)) t)
         (agent-ui-error (agent-ui--fail "table: row-open: %s"
                                         (string-replace "action 1's " "its " (agent-ui-error-message err))))))
     (plist-put props :key (agent-ui-table--key-index (plist-get props :key) columns))

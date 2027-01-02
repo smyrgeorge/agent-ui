@@ -132,13 +132,14 @@ See `agent-ui-ask-waiting-p'.")
 Of a type that asks \(`agent-ui-ask-types': a choice, a confirm, a form,
 a rank, a compare), with select (a table, files, tags), approve (a plan,
 steps) or accept (a diff's hunks), or a slider set by Set (a live one
-sends as it moves: no answer)."
+sends as it moves, one with a handler calls it: no answer)."
   (and (or (member (plist-get component :type) agent-ui-ask-types)
            (plist-get component :select)
            (not (memq (plist-get component :approve) '(nil :false)))
            (not (memq (plist-get component :accept) '(nil :false)))
            (and (equal (plist-get component :type) "slider")
-                (memq (plist-get component :live) '(nil :false))))
+                (memq (plist-get component :live) '(nil :false))
+                (not (plist-get component :handler))))
        t))
 
 (defun agent-ui-ask-waiting-p (component)

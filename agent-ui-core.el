@@ -858,6 +858,34 @@ There, a button's prompt is put into the session's prompt, for the user
 to read and send, whatever its submit says: a project dashboard not
 trusted (agent-ui-dashboards.el), its buttons a repository's file's.")
 
+(defvar-local agent-ui-own-handlers nil
+  "In a canvas: the handlers only its components can call, or nil.
+\(DIRECTORY (NAME . FUNCTION)...): a project dashboard's :handlers
+\(agent-ui-dashboards.el), run in its project's root; each found before one
+of the same name that `agent-ui-define-handler' defined.")
+
+(declare-function agent-ui-handler-press "agent-ui-handler" (name value))
+(declare-function agent-ui-handler-action-help "agent-ui-handler" (action))
+(declare-function agent-ui-handler-notices "agent-ui-handler" (component ctx))
+
+(defun agent-ui--handler-name-p (value)
+  "Whether VALUE names a handler: text of a-z, 0-9 and -, \"knot-spin\".
+Never code: a component's JSON comes from an agent, or a repository."
+  (let ((case-fold-search nil))
+    (and (stringp value) (string-match-p "\\`[a-z][a-z0-9-]*\\'" value) t)))
+
+(defun agent-ui--component-handlers (component)
+  "The handlers COMPONENT names: its own (a slider's), its actions'.
+Their names, each once."
+  (let ((actions (plist-get component :actions)))
+    (delete-dups
+     (append (and (equal (format "%s" (plist-get component :type)) "slider")
+                  (agent-ui--handler-name-p (plist-get component :handler))
+                  (list (plist-get component :handler)))
+             (and actions
+                  (ignore-error agent-ui-error (agent-ui-check-actions actions))
+                  (delq nil (mapcar (lambda (action) (plist-get action :handler)) actions)))))))
+
 (defun agent-ui-action-help (prompt submit help)
   "An action's hover text: what RET does with its PROMPT (sent if SUBMIT).
 Its prompt is named, after its own HELP if it has one: the prompt is what
@@ -873,8 +901,10 @@ says it's put into the prompt."
           (help (format "RET: %s: %s" help does))
           (t (concat "RET: " does)))))
 
-(defun agent-ui-check-actions (actions)
-  "ACTIONS, a component's: an error saying what's wrong, else themselves."
+(defun agent-ui-check-actions (actions &optional prompts-only)
+  "ACTIONS, a component's: an error saying what's wrong, else themselves.
+Each puts a prompt into the session's, or calls a handler: one of them.
+PROMPTS-ONLY: no handler may be called (a table's row actions)."
   (unless (and (listp actions) (not (agent-ui--plist-p actions)))
     (agent-ui--fail "actions: give an array: [{\"label\": ..., \"prompt\": ...}]"))
   (when (> (length actions) 6)
@@ -884,10 +914,25 @@ says it's put into the prompt."
            do (unless (agent-ui--plist-p action)
                 (agent-ui--fail "actions: action %d must be {\"label\": ..., \"prompt\": ...}" i))
            (cl-loop for (k _) on action by #'cddr
-                    unless (memq k '(:label :prompt :submit :help))
-                    do (agent-ui--fail "actions: action %d has %s: an action has label, prompt, submit, help"
+                    unless (memq k (if prompts-only
+                                       '(:label :prompt :submit :help)
+                                     '(:label :prompt :submit :help :handler :value)))
+                    do (agent-ui--fail (if prompts-only
+                                           "actions: action %d has %s: it has label, prompt, submit, help"
+                                         "actions: action %d has %s: an action has label, prompt, submit, help, or handler and value")
                                        i (agent-ui--show-value (substring (symbol-name k) 1))))
-           (dolist (key '(:label :prompt :help))
+           (if (plist-member action :handler)
+               (progn
+                 (dolist (key '(:prompt :submit))
+                   (when (plist-member action key)
+                     (agent-ui--fail "actions: action %d has both handler and %s: a prompt (maybe with submit), or a handler (maybe with value)"
+                                     i (substring (symbol-name key) 1))))
+                 (unless (agent-ui--handler-name-p (plist-get action :handler))
+                   (agent-ui--fail "actions: action %d's handler is a handler's name (a-z, 0-9 and -), never code, not %s"
+                                   i (agent-ui--show-value (plist-get action :handler)))))
+             (when (plist-member action :value)
+               (agent-ui--fail "actions: action %d has a value without a handler to call with it" i)))
+           (dolist (key (if (plist-member action :handler) '(:label :help) '(:label :prompt :help)))
              (let ((value (plist-get action key)))
                (unless (or (and (eq key :help) (null value))
                            (and (stringp value) (not (string-blank-p value))))
@@ -902,16 +947,24 @@ says it's put into the prompt."
 ACTIONS as a row of buttons, broken to WIDTH (`agent-ui-button-row'); nil
 if there are none (or they're wrong).  Hovered, each says what it does
 \=(`agent-ui-action-help'): the prompt it puts into the session's prompt,
-or sends, after its own :help."
+or sends, after its own :help; or the handler it calls."
   (when (and actions (ignore-error agent-ui-error (agent-ui-check-actions actions)))
     (agent-ui-button-row
      (mapcar
       (lambda (action)
         (let ((prompt (plist-get action :prompt))
-              (submit (eq (plist-get action :submit) t)))
-          (agent-ui-button (agent-ui-button-label (plist-get action :label))
-                           (lambda () (funcall agent-ui-action-function prompt submit))
-                           (agent-ui-action-help prompt submit (plist-get action :help)))))
+              (submit (eq (plist-get action :submit) t))
+              (handler (plist-get action :handler))
+              (label (agent-ui-button-label (plist-get action :label))))
+          (if handler
+              (progn
+                (agent-ui--require 'agent-ui-handler)
+                (agent-ui-button label
+                                 (lambda () (agent-ui-handler-press handler (plist-get action :value)))
+                                 (agent-ui-handler-action-help action)))
+            (agent-ui-button label
+                             (lambda () (funcall agent-ui-action-function prompt submit))
+                             (agent-ui-action-help prompt submit (plist-get action :help))))))
       actions)
      width)))
 
@@ -998,17 +1051,29 @@ if it has none, in a still picture (CTX's :still), or beside its Answer
               (buttons (agent-ui--actions (plist-get component :actions) (plist-get ctx :width))))
     (concat "\n" buttons)))
 
+(defun agent-ui--under-text (component ctx)
+  "Return what's drawn under COMPONENT in CTX: its actions, its notices.
+Its handlers' notices (`agent-ui-handler-notices') in a still picture too:
+it says what's wrong there as well.  The newline before them; nil if none."
+  (agent-ui--non-empty
+   (agent-ui--actions-text component ctx)
+   (when (agent-ui--component-handlers component)
+     (agent-ui--require 'agent-ui-handler)
+     (when-let* ((notices (agent-ui-handler-notices component ctx)))
+       (concat "\n" notices)))))
+
 (defun agent-ui-render (component ctx)
   "Draw COMPONENT as text in CTX.
 
 COMPONENT drawn as text, its title above (`agent-ui--title-text') or in
 its frame (`agent-ui--border-title': CTX's :border-title), its actions
-under it: by its type's :gui in a graphic frame (CTX's :graphic) if
-it has one, else :text.  An error (an unknown type, a property wrong, the
-drawing failing) is drawn in its place, so a canvas goes on with its other
-components.  No newline at its end.  The type's drawing itself when
-nothing is added to it (a copy cost an animation's frame a big panel's
-whole text): change it only once copied."
+\(and what's wrong with its handlers) under it: by its type's :gui in a
+graphic frame (CTX's :graphic) if it has one, else :text.  An error (an
+unknown type, a property wrong, the drawing failing) is drawn in its
+place, so a canvas goes on with its other components.  No newline at its
+end.  The type's drawing itself when nothing is added to it (a copy cost
+an animation's frame a big panel's whole text): change it only once
+copied."
   (agent-ui--joined
    (agent-ui--title-text component ctx)
    (condition-case err
@@ -1042,7 +1107,7 @@ whole text): change it only once copied."
            (agent-ui--cap (string-trim-right text "\n+"))))
      (error
       (propertize (concat "⚠ " (agent-ui-error-message err)) 'face 'agent-ui-error)))
-   (agent-ui--actions-text component ctx)))
+   (agent-ui--under-text component ctx)))
 
 (defun agent-ui--joined (before text after)
   "TEXT with BEFORE and AFTER (text, or nil) around it; TEXT itself if none."

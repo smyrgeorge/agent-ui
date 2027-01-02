@@ -33,7 +33,9 @@
 ;; session's prompt (sent at once); then it shows the
 ;; value set, and can't be changed.  LIVE: each value sent once the knob rests
 ;; (`agent-ui-slider-live-delay'), no Set: for a canvas the agent redraws from
-;; it.  Its value is the component's own (:value, saved with the session).
+;; it.  HANDLER: each value calls an Emacs Lisp function
+;; (agent-ui-handler.el), nothing sent, no Set.  Its value is the component's
+;; own (:value, saved with the session).
 ;;
 ;;   Timeout
 ;;    0 ━━━━━━━━━━━●──────────────────── 120   42 ms
@@ -47,6 +49,8 @@
 (require 'agent-ui-core)
 (require 'agent-ui-canvas)
 (require 'agent-ui-ask)
+
+(declare-function agent-ui-handler-move "agent-ui-handler" (name value key))
 
 (defvar agent-ui-slider-live-delay 1.0
   "Seconds a live slider's knob rests before its value is sent.")
@@ -105,18 +109,27 @@ not 0.6000000000000001)."
       (agent-ui--fail "slider: step must be above 0"))
     (when (and value (or (< value min) (> value max)))
       (agent-ui--fail "slider: value %s is outside %s to %s"
-                      (agent-ui-format-number value) (agent-ui-format-number min) (agent-ui-format-number max))))
+                      (agent-ui-format-number value) (agent-ui-format-number min) (agent-ui-format-number max)))
+    (when-let* ((handler (plist-get props :handler))
+                ((not (agent-ui--handler-name-p handler))))
+      (agent-ui--fail "slider: handler is a handler's name (a-z, 0-9 and -), never code, not %s"
+                      (agent-ui--show-value handler))))
   props)
 
 ;; ====== MOVING IT ======
 
 (defun agent-ui-slider--set (props ctx value)
   "The knob of PROPS put at VALUE (snapped), for the component of CTX.
-A live one's value is sent once it rests."
-  (let ((value (agent-ui-slider--snap props value)))
+Its handler called with it, if it has one; else a live one's value is
+sent once it rests."
+  (let ((value (agent-ui-slider--snap props value))
+        (handler (plist-get props :handler)))
     (agent-ui-ask-change ctx (list :value value))
-    (when (plist-get props :live)
-      (agent-ui-slider--send-later props ctx value))))
+    (cond (handler
+           (agent-ui--require 'agent-ui-handler)
+           (agent-ui-handler-move handler value (plist-get ctx :id)))
+          ((plist-get props :live)
+           (agent-ui-slider--send-later props ctx value)))))
 
 (defun agent-ui-slider--send-later (props ctx value)
   "A live slider's VALUE sent once its knob rests.
@@ -209,7 +222,8 @@ It was waiting.  One of `agent-ui--removed-handlers'."
          (min (plist-get props :min))
          (max (plist-get props :max))
          (value (agent-ui-slider--value props))
-         (answered (agent-ui-ask-answered-p props))
+         ;; With a handler, it's a control, not a question: never locked.
+         (answered (and (not (plist-get props :handler)) (agent-ui-ask-answered-p props)))
          (moving (not (or answered (plist-get ctx :still))))
          (low (agent-ui-format-number min))
          (high (agent-ui-format-number max))
@@ -268,7 +282,7 @@ It was waiting.  One of `agent-ui--removed-handlers'."
                                                                           "\n")
                                                             "\n "))
                                    'face 'agent-ui-muted))
-                 (unless (plist-get props :live)
+                 (unless (or (plist-get props :live) (plist-get props :handler))
                    (list (agent-ui-button-row
                           (list (agent-ui-button
                                  (agent-ui-button-label "Set")
@@ -287,7 +301,9 @@ It was waiting.  One of `agent-ui--removed-handlers'."
 LABEL, MIN, MAX, STEP, UNIT, VALUE (where it starts).  They move the knob
 and press Set: \"Answer to slider ID (LABEL): 42 ms\" comes into your prompt
 \(at once).  LIVE: each value, once the knob rests, comes as \"Slider ID
-\(LABEL) set to 42 ms\", no Set: for something you redraw from it."
+\(LABEL) set to 42 ms\", no Set: for something you redraw from it.
+HANDLER: each value calls that Emacs Lisp function as the knob moves, no
+Set, nothing sent to you: for something in Emacs it controls."
   :props ((label string "What it sets")
           (min number "Its lowest value" :required t)
           (max number "Its highest value" :required t)
@@ -295,6 +311,7 @@ and press Set: \"Answer to slider ID (LABEL): 42 ms\" comes into your prompt
           (unit string "Its unit, after the value (ms, %)")
           (value number "Its value: where it starts, then the user's")
           (live boolean "Send each value once the knob rests (no Set)" :default :false)
+          (handler string "The name of an Emacs Lisp handler called with each value: live, nothing sent")
           (answered string "The value set (then it can't be changed)"))
   :example (:title "Before I retry"
             :label "Timeout" :min 0 :max 120 :step 5 :unit "s" :value 30)

@@ -306,6 +306,36 @@ other children, their weights kept."
       (agent-ui--flush)
       (should-not (string-search "⚠" (buffer-string))))))
 
+;; doom-dzvr
+(ert-deftest agent-ui-persist/a-handler-gone-since ()
+  "Sliders and actions naming a handler: saved with its name alone, not what
+went wrong; back without it, a warning on them, gone once it's defined."
+  (require 'agent-ui-handler)
+  (let ((agent-ui-handler--registry (make-hash-table :test #'equal))
+        (component '(:id "s" :type "slider" :min 0 :max 9 :value 3 :handler "knot"
+                     :actions ((:label "Reset" :handler "knot" :value 0)))))
+    (agent-ui-test-aups
+      (agent-ui-define-handler knot "Fails." (lambda (_v _c) (error "Boom")))
+      (agent-ui-show component :canvas name)
+      (let ((canvas (get-buffer (agent-ui-canvas-buffer-name name))))
+        (with-current-buffer canvas
+          (agent-ui-handler-move "knot" 3 "s")
+          (agent-ui--flush)
+          (should (string-search "⚠ Handler knot failed: Boom" (buffer-string))))
+        (agent-ui-persist-save canvas)
+        (should-not (string-search "Boom" (with-temp-buffer (insert-file-contents (agent-ui-test-aups-file))
+                                                             (buffer-string))))
+        (kill-buffer canvas))
+      (agent-ui-undefine-handler 'knot)
+      (should (= (agent-ui-persist-restore session) 1))
+      (with-current-buffer (agent-ui-canvas-buffer-name name)
+        (agent-ui--flush)
+        (should (equal (plist-get (agent-ui-get "s" :canvas name) :handler) "knot"))
+        (should (string-search "⚠ Handler knot isn't defined" (buffer-string)))
+        (agent-ui-define-handler knot "Back." #'ignore)
+        (agent-ui--flush)
+        (should-not (string-search "⚠" (buffer-string)))))))
+
 (ert-deftest agent-ui-persist/nothing-kept-nothing-back ()
   (agent-ui-test-aups
     (should-not (agent-ui-persist-restore session))

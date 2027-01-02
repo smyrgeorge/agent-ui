@@ -163,9 +163,10 @@ its saving (agent-ui-persist.el), its pane (agent-ui-pane.el).")
 It's removed, or its canvas killed.")
 
 (defconst agent-ui--removed-handlers
-  '(agent-ui-slider--removed agent-ui-source-stop)
+  '(agent-ui-slider--removed agent-ui-handler--removed agent-ui-source-stop)
   "Agent UI's own, called first where `agent-ui-removed-functions' runs:
-a slider's (agent-ui-slider.el, once loaded), its source stopped
+a slider's (agent-ui-slider.el, once loaded), its handler's calls
+\(agent-ui-handler.el, once loaded), its source stopped
 \(agent-ui-source.el).")
 
 (defvar agent-ui-close-emptied-functions nil
@@ -1260,7 +1261,9 @@ its type can't (then it's drawn whole)."
       ;; its end before its actions' (lines appended went under them).
       (agent-ui--edit entry edits
                       (cl-count ?\n (or (agent-ui--title-text new ctx) ""))
-                      (cl-count ?\n (or (agent-ui--actions-text new ctx) "")))
+                      (cl-count ?\n (or (agent-ui--under-text
+                                         new (plist-put (copy-sequence ctx) :id (agent-ui--entry-id entry)))
+                                        "")))
       (setf (car (agent-ui--entry-drawn entry)) new)
       t)))
 
@@ -1377,12 +1380,10 @@ took such a child from its memo (`agent-ui-memo'), as it was then
                                           (steps-show (plist-get step :steps)))))))
     (dolist (canvas (agent-ui-canvases))
       (with-current-buffer canvas
-        (agent-ui--dirty
-         (cl-loop for id in agent-ui--order
-                  for entry = (gethash id agent-ui--entries)
-                  when (shows (agent-ui--entry-component entry))
-                  do (setf (agent-ui--entry-memo entry) nil)
-                  and collect id))))))
+        (cl-loop for id in agent-ui--order
+                 for entry = (gethash id agent-ui--entries)
+                 when (shows (agent-ui--entry-component entry))
+                 do (agent-ui--redraw-anew entry))))))
 
 (defun agent-ui--cell-size (ctx)
   "CTX's character cell: (WIDTH HEIGHT) in pixels."
@@ -1989,6 +1990,14 @@ its own place)."
                     agent-ui--entries))
     id))
 
+(defun agent-ui--actions-handled-p (actions)
+  "Whether one of ACTIONS, as given (maybe wrong), names a handler, or a value."
+  (and (proper-list-p actions)
+       (seq-some (lambda (action)
+                   (and (agent-ui--plist-p action)
+                        (or (plist-member action :handler) (plist-member action :value))))
+                 actions)))
+
 (defun agent-ui--checked (component)
   "COMPONENT, if it's right (its type known, its properties right).
 Else an error saying what's wrong.  Its :type a string, as JSON gives
@@ -2004,14 +2013,17 @@ it."
     (when-let* ((source (plist-get component :source)))
       (funcall agent-ui-check-source-function source))
     ;; Its panel's children's too: started once it's in, a wrong one failed
-    ;; then, half shown.
+    ;; then, half shown.  Their handlers as well: wrong actions aren't drawn.
     (dolist (child (agent-ui--descendants component))
-      (when-let* ((source (plist-get child :source)))
-        (condition-case err
-            (funcall agent-ui-check-source-function source)
-          (agent-ui-error
-           (agent-ui--fail "panel: child %s: %s" (or (plist-get child :id) (plist-get child :type))
-                           (agent-ui-error-message err))))))
+      (condition-case err
+          (progn
+            (when-let* ((source (plist-get child :source)))
+              (funcall agent-ui-check-source-function source))
+            (when (agent-ui--actions-handled-p (plist-get child :actions))
+              (agent-ui-check-actions (plist-get child :actions))))
+        (agent-ui-error
+         (agent-ui--fail "panel: child %s: %s" (or (plist-get child :id) (plist-get child :type))
+                         (agent-ui-error-message err)))))
     (when-let* ((actions (plist-get component :actions)))
       (agent-ui-check-actions actions))
     (when-let* ((close (plist-get component :close)))

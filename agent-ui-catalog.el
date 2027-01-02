@@ -498,7 +498,7 @@
               [(:label "Fix the parser" :detail "the root cause")
                "Update the docs" "Release"]))
  (slider :name "slider" :doc
-         "A number the user tunes in a range: a threshold, a timeout, a count.\nLABEL, MIN, MAX, STEP, UNIT, VALUE (where it starts).  They move the knob\nand press Set: \"Answer to slider ID (LABEL): 42 ms\" comes into your prompt\n(at once).  LIVE: each value, once the knob rests, comes as \"Slider ID\n(LABEL) set to 42 ms\", no Set: for something you redraw from it."
+         "A number the user tunes in a range: a threshold, a timeout, a count.\nLABEL, MIN, MAX, STEP, UNIT, VALUE (where it starts).  They move the knob\nand press Set: \"Answer to slider ID (LABEL): 42 ms\" comes into your prompt\n(at once).  LIVE: each value, once the knob rests, comes as \"Slider ID\n(LABEL) set to 42 ms\", no Set: for something you redraw from it.\nHANDLER: each value calls that Emacs Lisp function as the knob moves, no\nSet, nothing sent to you: for something in Emacs it controls."
          :props
          [(:name "label" :kind "string" :doc "What it sets")
           (:name "min" :kind "number" :doc "Its lowest value"
@@ -513,6 +513,8 @@
                  "Its value: where it starts, then the user's")
           (:name "live" :kind "boolean" :doc
                  "Send each value once the knob rests (no Set)")
+          (:name "handler" :kind "string" :doc
+                 "The name of an Emacs Lisp handler called with each value: live, nothing sent")
           (:name "answered" :kind "string" :doc
                  "The value set (then it can't be changed)")]
          :example
