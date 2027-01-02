@@ -94,6 +94,16 @@ button is hovered, as `RET: HELP`. A section hosting a session's canvas still an
 `agent-ui-closes-with`, set (buffer-local) to the key of one of the canvas's components, closes the whole canvas,
 sections too, when that component's countdown ends ([Finished components close](canvas.md#finished-components-close)).
 
+## Handlers
+
+A [handler](canvas.md#handlers) is a named function that a slider or an action calls. Defining one is described in
+[Custom types](custom-types.md#handlers).
+
+| Function | What it does |
+|---|---|
+| `(agent-ui-define-handler NAME DOC FUNCTION)` | A macro: defines the handler NAME, or replaces it. FUNCTION is called with VALUE and COMPONENT. The components naming it are drawn again. |
+| `(agent-ui-undefine-handler 'NAME)` | Forgets it. The components naming it say it isn't defined. |
+
 ## Trust
 
 A project's code runs as you: its dashboards, and what a package built on Agent UI runs from it (agent-workflow's
@@ -187,9 +197,9 @@ With `:still t` in the context too, the graph has no buttons of Agent UI's under
 | `agent-ui-question-waiting-functions` | With the session's buffer, the canvas and the question's id, when a turn ends with a question waiting. |
 | `agent-ui-dashboard-open-hook` | In a project dashboard's canvas, once it has opened (not when it's only shown again). |
 | `agent-ui-bug-filed-functions` | With the issue's id, its title, whether it's new and the issues' directory, once a bug is filed. |
-| `agent-ui-staged-functions` | With a type's name, once the agent staged it. |
-| `agent-ui-kept-functions` | With a type's name and its file, once you kept it. |
-| `agent-ui-type-reviewed-functions` | With a type's name, what to tell the agent that made it, and its session's canvas (or nil), once you kept or discarded it, or it couldn't be kept. |
+| `agent-ui-staged-functions` | With a type's or a handler's name, once the agent staged it. |
+| `agent-ui-kept-functions` | With a type's or a handler's name and its file, once you kept it. |
+| `agent-ui-type-reviewed-functions` | With a type's or a handler's name, what to tell the agent that made it, and its session's canvas (or nil), once you kept or discarded it, or it couldn't be kept. |
 
 The canvas's hooks (shown, removed, changed, title changed), and the staged and reviewed ones, are called once the
 change is done: a function that signals an error is said in `*Messages*`, and the others are called all the same.

@@ -1,7 +1,8 @@
 # Custom types
 
 Each component type is defined once in Lisp, with `agent-ui-define`. You can define your own in your init file, and
-the agent can make one when none of the 30 built-in types fits ([below](#types-the-agent-makes)).
+the agent can make one when none of the 30 built-in types fits ([below](#types-the-agent-makes)). The functions that
+sliders and buttons call, [handlers](#handlers), are defined, and made by the agent, the same way.
 
 ## Defining a type
 
@@ -106,46 +107,76 @@ when a dial is first used:
   (checks a selection). Its state is the component's own `selected`, `note-text` and `answered` properties, saved with
   the session. `choice` is made of them.
 
+## Handlers
+
+A handler is a named function that a [slider](components.md#slider) or a component's
+[action](canvas.md#handlers) calls, to control something in Emacs without the agent. Define yours in your init file:
+
+```elisp
+(agent-ui-define-handler knot-spin
+  "Spin of the 3D knot."
+  (lambda (value _component) (my/knot :spin value)))
+```
+
+```sh
+agent-ui show '{"id":"spin","type":"slider","label":"Spin","min":-5,"max":10,"value":1,"handler":"knot-spin",
+                "actions":[{"label":"Reset","handler":"knot-spin","value":0}]}'
+```
+
+- Its name is a symbol of `a-z`, `0-9` and `-`. Its documentation string says what it does, in a button's hover text.
+  Defining a handler again replaces it.
+- It's called with two arguments, and what it returns is ignored. VALUE is the slider's new number, or the action's
+  `value` (`nil` without one; JSON's `false` is `:false`). COMPONENT is the component it's called from, its properties
+  now, as a plist.
+- It runs in Emacs's only thread, so keep it quick: over 0.1 seconds, its component says how long it took.
+- An error in it is said on the component, and the canvas goes on.
+
+The agent can write one too ([below](#types-the-agent-makes)). A project's dashboard has handlers of its own, in its
+file ([Project dashboards](dashboards.md#its-file)).
+
 ## Types the agent makes
 
 When none of the types fits, the agent can write one: an Emacs Lisp file with one `agent-ui-define` and the
-definitions it uses, like the example above. `agent-ui define FILE` (the MCP tool `define`) stages it:
+definitions it uses, like the example above. It writes a handler the same way, with one `agent-ui-define-handler`
+instead. `agent-ui define FILE` (the MCP tool `define`) stages it:
 
-1. **Checked.** Its forms are read, never evaluated. It must hold exactly one `agent-ui-define`, of a type that isn't
-   already there (built in or kept). Every other form must be a definition (`defun`, `defconst`, `defvar`, `defface`
-   and the like) named after the type, `agent-ui-NAME-...`, or a `require` of one of `agent-ui-staging-requires`
-   (`cl-lib`, `subr-x`, `seq`, `map`, `pcase`, `rx`, `svg`). Nothing else: no `setq`, and no string with text
-   properties (`#("..." ...)`: a `display` property's condition runs as the string is shown, in the review).
+1. **Checked.** Its forms are read, never evaluated. It must hold exactly one `agent-ui-define`, or one
+   `agent-ui-define-handler`, with a name no type or handler has yet. Every other form must be a definition (`defun`,
+   `defconst`, `defvar`, `defface` and the like) named after it, `agent-ui-NAME-...`, or a `require` of one of
+   `agent-ui-staging-requires` (`cl-lib`, `subr-x`, `seq`, `map`, `pcase`, `rx`, `svg`). Nothing else: no `setq`, and no
+   string with text properties (`#("..." ...)`: a `display` property's condition runs as the string is shown, in the
+   review).
 2. **Staged**: written to `agent-ui-staging-directory`, for your review. Nothing of it runs before you keep it: all of it
    is the agent's code (a `defvar`'s value, an `eval-when-compile` the compiler runs, its drawing). The reply says
-   it's waiting; a type staged again under the same name replaces the one waiting.
+   it's waiting; one staged again under the same name replaces the one waiting.
 
-A message says the agent made one, and each canvas's header line lists the types waiting for your review. Keeping one
-is your yes to its code, as you saw it in its preview: a type not previewed yet, or changed since (staged again, or
+A message says the agent made one, and each canvas's header line lists what's waiting for your review. Keeping one
+is your yes to its code, as you saw it in its preview: one not previewed yet, or changed since (staged again, or
 its file written over), is shown (again) instead, for you to keep from there. Then it's:
 
 1. **Checked** as when it was staged (only definitions named after it), its file read once: what's checked is what's
    compiled, loaded and kept.
 2. **Compiled** by the byte compiler, with nothing written. Errors refuse it.
-3. **Loaded**, and **its example drawn.** An example that doesn't draw refuses it.
+3. **Loaded**, and **its example drawn.** An example that doesn't draw refuses it. A handler has no example, and isn't
+   called.
 4. **Kept**: its file moves to `agent-ui-kept-directory`, loaded at each start from now on.
 
 The agent that made it is told in its session's prompt (sent): kept, its example's drawing and the compiler's warnings,
 by line; refused, why (its file stays for your review, nothing of it loaded); discarded, that too. After a restart, the
-session that made a type isn't known: nobody is told.
+session that made one isn't known: nobody is told.
 
 | Key | What it does |
 |---|---|
-| `R` (in a canvas), or `M-x agent-ui-review` | List the types waiting for your review. |
-| `RET` | Preview it, as its file says: what it is, its properties, its example, its code. Nothing of it runs. |
+| `R` (in a canvas), or `M-x agent-ui-review` | List the types and handlers waiting for your review, and which each is. |
+| `RET` | Preview it, as its file says: what it is, its properties, its example, its code (a handler's: what it does and its code). Nothing of it runs. |
 | `a` | Keep it as you saw it, asked first: compiled, loaded, its example drawn, its file moved to `agent-ui-kept-directory`. Not previewed, or changed since: previewed instead. |
 | `x` | Discard it, asked first: its file is deleted. |
 | `v` | Its code, read-only. |
 | `q` | Close the list. |
 
-- Staged types wait in `agent-ui-staging-directory`, after a restart too, listed for your review.
-- Kept types are loaded when `agent-ui-mode` is first turned on. One that fails to load is reported, and the others
+- What's staged waits in `agent-ui-staging-directory`, after a restart too, listed for your review.
+- What you kept is loaded when `agent-ui-mode` is first turned on. One that fails to load is reported, and the others
   still load.
-- `agent-ui-staged-functions` and `agent-ui-kept-functions` run when a type is staged or kept, and
+- `agent-ui-staged-functions` and `agent-ui-kept-functions` run when one is staged or kept, and
   `agent-ui-type-reviewed-functions` with what the agent is told
   ([Customization](customization.md#hooks)).

@@ -17,7 +17,7 @@ its session's pane, and updates each of them in place as the work goes on.
 - [Components](components.md): all 30 component types, the ones that show and the ones that ask, with JSON examples.
 - [Sources](sources.md): components that follow a command, a file or a polled command, updated by Emacs itself.
 - [Project dashboards](dashboards.md): kept in a project's repository and opened again later.
-- [Custom types](custom-types.md): defining a component type with `agent-ui-define`, and the types the agent makes,
+- [Custom types](custom-types.md): defining a component type with `agent-ui-define`, and the types and handlers the agent makes,
   staged for your review.
 - [Bugs in Agent UI](bugs.md): reporting a problem with Agent UI itself, by you or by the agent.
 - [Emacs Lisp interface](lisp.md): the operations from Lisp, sections, and hooks.

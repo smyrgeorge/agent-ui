@@ -68,6 +68,7 @@ ids are written and used in one place.
 | `:every` | The seconds between fetches. Without it, the dashboard is fetched once, when it opens. |
 | `:fetch` | A function of the dashboard that fills it. |
 | `:start`, `:stop` | Functions of the dashboard, run when it opens and when it closes. |
+| `:handlers` | Functions its sliders and buttons call, `((NAME (lambda (value component) ...)) ...)` ([below](#its-handlers)). |
 | `:version` | `1`. |
 
 `agent-ui check NAME` (the MCP tool `check`) checks a file as it's written, and runs nothing: one of the project's
@@ -117,6 +118,25 @@ Code in a dashboard should never wait: Emacs is frozen meanwhile, at every fetch
 `url-retrieve-synchronously`. Emacs's own state (its buffers, `project-current`, `vc`, Flymake's diagnostics) can be
 read at once.
 
+### Its handlers
+
+A slider or a button of the dashboard can call a function ([Handlers](canvas.md#handlers)). The dashboard defines its
+own in `:handlers`:
+
+```elisp
+(agent-ui-dashboard
+ :version 1
+ :ui (:type "slider" :id "spin" :label "Spin" :min -5 :max 10 :value 1 :handler "knot-spin"
+      :actions ((:label "Reset" :handler "knot-spin" :value 0)))
+ :handlers ((knot-spin (lambda (value _component) (my/knot :spin value)))))
+```
+
+- They're this dashboard's only: no other canvas calls them, and they're gone once it closes. They're called in the
+  project's root.
+- A name is looked up in `:handlers` first, then among the handlers you defined or kept, which a dashboard can use too.
+- They're part of its code: you're asked before they run. Until the dashboard is trusted, no slider or button of it
+  calls a handler, not even one of yours, and each says so.
+
 ## While it's open
 
 - While it's hidden (another buffer in its window, another tab or workspace), it isn't fetched. Shown again, it's
@@ -149,7 +169,8 @@ read at once.
   its queries (`AGENT_UI_WAIT` seconds at most, 10 by default).
 - A dashboard's buttons put their prompt into the project's agent session, the latest one working in it (at its root or
   under it; never one working above it, in `~`). While the dashboard isn't trusted (its file or its project), a button
-  never sends its prompt: it's put into the session's prompt, for you to read and send.
+  never sends its prompt: it's put into the session's prompt, for you to read and send. One whose file changed and that
+  you refused when it was read again (`r`) isn't trusted either.
 - `S` on a canvas saves the component at point as one of the project's dashboards. Its file is written with the
   component as it was first shown, before its updates and its sources' changes, so with no data. Its sources are left
   out: their commands are the agent's, and you never saw them, so they aren't trusted with the file; what they ran goes

@@ -605,6 +605,15 @@ taking you to the session: the window you're in stays selected.
  "min": 0, "max": 120, "step": 5, "unit": "s", "value": 30}
 ```
 
+With a `handler`, the name of an Emacs Lisp function ([Handlers](canvas.md#handlers)), it controls something in Emacs
+and sends nothing to the agent: no Set button, and it's never locked. The handler is called with the new value at the
+first move, then at most every 0.25 seconds while the knob moves, always with the last value in the end. After a slow
+call, the next one waits at least as long as that call took. The agent changing its `value` doesn't call it.
+
+```json
+{"id": "spin", "type": "slider", "label": "Spin", "min": -5, "max": 10, "value": 1, "handler": "knot-spin"}
+```
+
 ### todo
 
 A checklist you and the agent both tick: `items`, labels or `{"label", "done"}`. The agent ticks items by appending

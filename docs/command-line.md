@@ -42,7 +42,7 @@ agent-ui doctor                # what Agent UI needs, checked
 | `batch` | `[JSON]` | Several operations at once ([below](#batches)). |
 | `render` | `[--ansi] [JSON]` | A component drawn as text, as the canvas would draw it, without showing it. |
 | `snapshot` | `ID` | The component as an SVG image, with a Markdown link for a reply ([The canvas](canvas.md#in-the-conversation)). |
-| `define` | `[FILE]` | Stages a type of the agent's own, from FILE or stdin, for the user's review: nothing of it runs before they keep it ([Custom types](custom-types.md)). |
+| `define` | `[FILE]` | Stages a type or a [handler](custom-types.md#handlers) of the agent's own, from FILE or stdin, for the user's review: nothing of it runs before they keep it ([Custom types](custom-types.md)). Replies with its name as `type` or `handler`. |
 | `bug` | `[JSON]` | Reports a bug in Agent UI itself ([Bugs in Agent UI](bugs.md)). |
 | `dashboards` | | The project's dashboards: `{"dashboards": [{"name", "open"}]}` ([Project dashboards](dashboards.md)). |
 | `open` | `NAME` | Opens one of the project's dashboards in your Emacs. |
@@ -88,7 +88,7 @@ The JSON is written to a temporary file that Emacs reads, so it's never quoted i
 | `title` | Optional, any type: a heading above the component, wrapped if it's too long. |
 | `caption` | Optional, any type: a muted line under the title. |
 | `source` | Optional, any type: a command, file or poll the component follows ([Sources](sources.md)). |
-| `actions` | Optional, any type: buttons that put a prompt into the session's prompt ([Actions](canvas.md#actions)). |
+| `actions` | Optional, any type: buttons that put a prompt into the session's prompt, or call a handler ([Actions](canvas.md#actions)). |
 | `close` | Optional, for `steps`, `todo` and `progress`: the seconds it stays once it finished well, or `false` to keep it ([Finished components close](canvas.md#finished-components-close)). |
 | `with` | Optional, any type: the id of the question it's shown with. It goes when that question is answered ([A question waiting](canvas.md#a-question-waiting)). |
 | `canvas` | Optional: the session's other canvas to show it on ([below](#which-canvas)). |

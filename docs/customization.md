@@ -106,13 +106,13 @@ to bind one with `let` before that, `(require 'agent-ui-parts)` first ([Getting 
 | `agent-ui-dashboard-loading-delay` | `0.5` | Seconds a refreshing query runs before its component says it's loading. |
 | `agent-ui-dashboard-slow` | `0.1` | Seconds a dashboard's fetch may take itself before it's said to be slow. |
 
-## Types the agent makes
+## Types and handlers the agent makes
 
 | Option | Default | What it does |
 |---|---|---|
-| `agent-ui-staging-directory` | `~/.emacs.d/agent-ui/staged/` | Where the types the agent made wait for your review. |
-| `agent-ui-kept-directory` | `~/.emacs.d/agent-ui/kept/` | Where the types you kept are, loaded at each start. |
-| `agent-ui-staging-requires` | `(cl-lib subr-x seq map pcase rx svg)` | What a type the agent made may `require`. |
+| `agent-ui-staging-directory` | `~/.emacs.d/agent-ui/staged/` | Where the types and handlers the agent made wait for your review. |
+| `agent-ui-kept-directory` | `~/.emacs.d/agent-ui/kept/` | Where the types and handlers you kept are, loaded at each start. |
+| `agent-ui-staging-requires` | `(cl-lib subr-x seq map pcase rx svg)` | What a type or a handler the agent made may `require`. |
 
 ## Bugs
 

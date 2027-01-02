@@ -156,12 +156,34 @@ text; at the prompt's end if your cursor is above it), a newline after it, your 
 - `RET` or a click on a button puts its prompt into the session's prompt. With `"submit": true`, the prompt is sent at
   once.
 - Hovering a button shows the prompt it puts there or sends, after its `help` if it has one.
+- A button can call an Emacs Lisp function instead: see [Handlers](#handlers).
 - A component has at most 6 actions, checked when it's shown.
 - A question's buttons (a choice's, a comparison's, a rank's) sit beside its Answer button, on its row, until it's
   answered.
 - While the agent works, a prompt sent at once is queued until it's done. A prompt put into the prompt is offered to
   queue, and you can change it first.
 - A snapshot leaves the buttons out; they stay on the canvas.
+
+### Handlers
+
+An action, and a [slider](components.md#slider), can name a `handler` instead: an Emacs Lisp function that controls
+something in Emacs at once, without the agent. You define it in your init file, or the agent writes it and you keep it
+([Custom types](custom-types.md#handlers)).
+
+```json
+{"id": "spin", "type": "slider", "label": "Spin", "min": -5, "max": 10, "value": 1, "handler": "knot-spin",
+ "actions": [{"label": "Reset", "handler": "knot-spin", "value": 0}]}
+```
+
+- Pressing the button calls the handler with the action's `value` (any JSON), or `nil` without one. Nothing goes to the
+  chat. Hovering it names the handler, its value and what it does.
+- An action has a `prompt` or a `handler`, never both. `submit` goes with a `prompt`, `value` with a `handler`. A
+  table's `row-actions` take prompts only.
+- `handler` is a name, never code.
+- What's wrong is said under the component: the handler isn't defined (until it is), it failed, with its error, or it
+  took over 0.1 seconds, with its time, since Emacs is frozen meanwhile. The last two go after its next good call. They
+  aren't saved with the session.
+- On a [project dashboard](dashboards.md) you haven't trusted, no handler is called, and its components say so.
 
 ## A question waiting
 
